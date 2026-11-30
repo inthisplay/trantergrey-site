@@ -8,7 +8,8 @@ function maxResolutionRank(value: string | null) {
   const explicit = normalized.match(/(2160|1440|1080|720|540|480|360|270)p?/);
   if (explicit) return Number(explicit[1]);
   if (normalized.includes('uhd') || normalized.includes('4k')) return 2160;
-  if (normalized.includes('hd')) return 1080;
+  if (normalized === 'fhd') return 1080;
+  if (normalized === 'hd') return 720;
   if (normalized.includes('sd')) return 480;
   return null;
 }

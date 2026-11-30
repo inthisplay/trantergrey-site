@@ -71,7 +71,7 @@ function normalize(asset: MuxAsset): MuxLibraryAsset | null {
     createdAt: asset.created_at ? new Date(asset.created_at * 1000).toISOString() : null,
     aspectRatio: asset.aspect_ratio || null,
     resolution: asset.max_stored_resolution || asset.resolution_tier || null,
-    maxResolution: asset.max_resolution_tier || asset.max_stored_resolution || asset.resolution_tier || null,
+    maxResolution: asset.resolution_tier || asset.max_stored_resolution || asset.max_resolution_tier || null,
     playbackId: playback?.id || null,
     playbackPolicy: playback?.policy || null,
     thumbnailUrl: publicPlaybackId ? muxThumbnailUrl(publicPlaybackId) : null,
