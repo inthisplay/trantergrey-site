@@ -10,7 +10,7 @@ console.log('Local archive worker started.');
 while(!stopped) {
   let worked=false;
   try {
-    const response=await fetch(endpoint,{method:'POST',headers:{Authorization:`Bearer ${secret}`},signal:AbortSignal.timeout(110000)});
+    const response=await fetch(endpoint,{method:'POST',headers:{Authorization:`Bearer ${secret}`,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(110000)});
     if(!response.ok)throw new Error(`Archive worker returned HTTP ${response.status}.`);
     worked=(await response.json()).worked;lastError='';
   }catch(error){const message=error instanceof Error?error.message:'Archive worker unavailable.';if(message!==lastError)console.error(message);lastError=message;}

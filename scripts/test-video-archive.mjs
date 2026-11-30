@@ -9,7 +9,7 @@ import {build} from 'esbuild';
 import {parseCsv} from './import-video-archive.mjs';
 const dir=await mkdtemp(join(tmpdir(),'tg-archive-'));
 const modules={};
-for(const [key,file] of Object.entries({driver:'workers/archive-driver/index.ts',labels:'functions/_lib/archive-clients.ts',matching:'lib/video-archive.ts',core:'functions/_lib/video-archive.ts',api:'functions/api/admin/archive.ts',worker:'functions/api/internal/archive-worker.ts',oauth:'functions/_lib/client-drive-oauth.ts'})) {
+for(const [key,file] of Object.entries({driver:'workers/archive-driver/index.ts',safety:'functions/_lib/request-safety.ts',labels:'functions/_lib/archive-clients.ts',matching:'lib/video-archive.ts',core:'functions/_lib/video-archive.ts',api:'functions/api/admin/archive.ts',worker:'functions/api/internal/archive-worker.ts',oauth:'functions/_lib/client-drive-oauth.ts'})) {
  const output=join(dir,key+'.mjs');await build({entryPoints:[file],bundle:true,platform:'node',format:'esm',outfile:output});modules[key]=await import(pathToFileURL(output));
 }
 after(()=>rm(dir,{recursive:true,force:true}));
@@ -185,10 +185,21 @@ test('multiple archive labels merge in one undoable edit, including an existing 
 });
 
 test('production driver stops on idle or busy, bounds work and reports failure',async()=>{
- const original=globalThis.fetch;const env={ARCHIVE_WORKER_SECRET:'test',ARCHIVE_ENDPOINT:'https://local.test/worker'};
+ const original=globalThis.fetch;const env={ARCHIVE_WORKER_SECRET:'test',ARCHIVE_ENDPOINT:'https://local.test/api/internal/archive-worker'};
  try{
   let calls=0;
-  globalThis.fetch=async(url,init)=>{assert.equal(url,env.ARCHIVE_ENDPOINT);assert.equal(init.headers.Authorization,'Bearer test');assert.equal(init.redirect,'manual');calls++;return Response.json({worked:true});};
+  globalThis.fetch=async(url,init)=>{
+   assert.equal(url,env.ARCHIVE_ENDPOINT);
+   assert.equal(init.headers.Authorization,'Bearer test');
+   assert.equal(init.redirect,'manual');
+   // Cloudflare can expose an empty POST as a readable body stream.
+   const request=new Request(url,{...init,body:new ReadableStream({start(controller){controller.close();}}),duplex:'half'});
+   const denied=await modules.safety.requestSafety(request,env);
+   if(denied)return denied;
+   calls++;
+   assert.deepEqual(JSON.parse(init.body),{});
+   return Response.json({worked:true});
+  };
   await modules.driver.default.scheduled(null,env);assert.equal(calls,40);
   for(const result of [{worked:false},{busy:true}]){calls=0;globalThis.fetch=async()=>{calls++;return Response.json(result);};await modules.driver.default.scheduled(null,env);assert.equal(calls,1);}
   for(const status of [302,503]){globalThis.fetch=async()=>new Response('',{status});await assert.rejects(()=>modules.driver.default.scheduled(null,env),new RegExp(String(status)));}
