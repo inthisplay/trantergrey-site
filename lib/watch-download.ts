@@ -1,7 +1,8 @@
-export type DownloadQuality = 'highest' | '1080p' | '720p' | '540p';
-export const downloadQualities: DownloadQuality[] = ['highest', '1080p', '720p', '540p'];
-const qualityRank: Record<Exclude<DownloadQuality, 'highest'>, number> = { '1080p': 1080, '720p': 720, '540p': 540 };
-const explicitQualities: Array<Exclude<DownloadQuality, 'highest'>> = ['1080p', '720p', '540p'];
+import type { MuxLibraryAsset } from './mux-shared';
+
+const explicitQualities = ['2160p', '1440p', '1080p', '720p', '540p'] as const;
+export type DownloadQuality = 'highest' | typeof explicitQualities[number];
+export const downloadQualities: DownloadQuality[] = ['highest', ...explicitQualities];
 
 function maxResolutionRank(value: string | null) {
   const normalized = value?.toLowerCase() || '';
@@ -16,7 +17,22 @@ function maxResolutionRank(value: string | null) {
 
 export function availableDownloadQualities(maxResolution: string | null) {
   const max = maxResolutionRank(maxResolution);
-  return ['highest', ...explicitQualities.filter((quality) => max !== null && qualityRank[quality] <= max)] as DownloadQuality[];
+  return ['highest', ...explicitQualities.filter((quality) => max !== null && Number.parseInt(quality, 10) <= max)] as DownloadQuality[];
+}
+
+export function selectDownloadRendition(asset: Pick<MuxLibraryAsset, 'maxResolution' | 'staticRenditions'>, requested: DownloadQuality) {
+  const standard = asset.staticRenditions.find((item) => item.resolution === 'highest' || item.name === 'highest.mp4');
+  const legacy = ['high.mp4', 'capped-1080p.mp4', 'medium.mp4', 'low.mp4']
+    .flatMap((name) => asset.staticRenditions.filter((item) => item.name === name));
+  const highest = standard ?? legacy.find((item) => item.status === 'ready' && item.url) ?? legacy[0];
+
+  if (requested === 'highest' && highest) {
+    return { target: 'highest' as const, rendition: highest, highestOnly: true, legacy: !standard };
+  }
+
+  const target = requested === 'highest' ? availableDownloadQualities(asset.maxResolution)[1] ?? 'highest' : requested;
+  const rendition = asset.staticRenditions.find((item) => !legacy.includes(item) && (item.resolution === target || item.name === `${target}.mp4`));
+  return { target, rendition, highestOnly: Boolean(highest), legacy: false };
 }
 
 export function qualityLabel(quality: DownloadQuality) {

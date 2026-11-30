@@ -1,5 +1,6 @@
 import { cleanupCatalogSnapshots } from './catalog-retention';
 import { normalizeProcessing } from '../../lib/mux-upload-status';
+import type { DownloadQuality } from '../../lib/watch-download';
 import type { AdminEnvironment } from './admin';
 import type { MuxLibraryAsset } from '../../lib/mux-shared';
 export type { MuxLibraryAsset } from '../../lib/mux-shared';
@@ -211,7 +212,7 @@ export async function deleteMuxPlaybackId(env: AdminEnvironment, assetId: string
   return muxFetch(env, `assets/${assetId}/playback-ids/${playbackId}`, { method: 'DELETE' });
 }
 
-export async function createMuxStaticRendition(env: AdminEnvironment, assetId: string, resolution: 'highest' | '1080p' | '720p' | '540p' = 'highest') {
+export async function createMuxStaticRendition(env: AdminEnvironment, assetId: string, resolution: DownloadQuality = 'highest') {
   validId(assetId);
   const asset = await getMuxLibraryAsset(env, assetId);
   const hasLegacyMp4Support = asset.staticRenditions.some((rendition) => !rendition.id && /^(?:high|medium|low|capped-1080p)\.mp4$/i.test(rendition.name || ''));

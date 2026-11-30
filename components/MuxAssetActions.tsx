@@ -5,11 +5,13 @@ import { useThumbnailPreview } from './useThumbnailPreview';
 import { thumbnailFrameTime } from '@/lib/thumbnail-preview';
 import { MuxProcessingProgress } from './MuxProcessingProgress';
 
+import { selectDownloadRendition } from '@/lib/watch-download';
+import type { MuxLibraryAsset } from '@/lib/mux-shared';
 import { UiIcon } from '@/components/UiIcon';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-type Rendition = { name: string | null; status: string; url: string | null };
+type Rendition = MuxLibraryAsset['staticRenditions'][number];
 type ReplacementProgress = { fileName: string; progress: number; stage: 'uploading' | 'processing' | 'swapping'; processing?: ProcessingProgress | null };
 
 async function postJson(url: string, body: object) {
@@ -35,12 +37,13 @@ function muxThumbnailUrl(playbackId: string, time: number) {
   return `https://image.mux.com/${playbackId}/thumbnail.jpg?time=${time}&width=960`;
 }
 
-export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, staticRenditions, projectId, projectSlug, unbrandedPublicPage, duration, thumbnailTime, thumbnailUrl, downloadsEnabled }: {
+export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, staticRenditions, maxResolution, projectId, projectSlug, unbrandedPublicPage, duration, thumbnailTime, thumbnailUrl, downloadsEnabled }: {
   assetId: string;
   title: string;
   playbackId: string | null;
   playbackPolicy: string | null;
   staticRenditions: Rendition[];
+  maxResolution: string | null;
   projectId: string | null;
   projectSlug: string | null;
   unbrandedPublicPage: boolean;
@@ -60,8 +63,9 @@ export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, st
   const [publicDownloadsEnabled, setPublicDownloadsEnabled] = useState(downloadsEnabled);
   const pageSlug = projectSlug;
   const unbrandedPage = Boolean(playbackId && playbackPolicy === 'public');
-  const readyDownload = renditions.find((rendition) => rendition.status === 'ready' && rendition.url);
-  const pendingDownload = renditions.some((rendition) => ['preparing', 'processing'].includes(rendition.status));
+  const { rendition: selectedDownload } = selectDownloadRendition({ maxResolution, staticRenditions: renditions }, 'highest');
+  const readyDownload = selectedDownload?.status === 'ready' ? selectedDownload : undefined;
+  const pendingDownload = selectedDownload && ['preparing', 'processing'].includes(selectedDownload.status);
   const publicPlayback = playbackPolicy === 'public' && Boolean(playbackId);
   const sharePath = `/watch/${pageSlug || assetId}`;
   const unbrandedPath = `/watch/u/${pageSlug || assetId}`;
@@ -90,14 +94,15 @@ export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, st
         if (cancelled) return;
         const next = payload.staticRenditions ?? [];
         setRenditions(next);
-        const ready = next.find((rendition) => rendition.status === 'ready' && rendition.url);
-        if (ready?.url) {
+        const { rendition } = selectDownloadRendition({ maxResolution, staticRenditions: next }, 'highest');
+        if (rendition?.status === 'ready' && rendition.url) {
           setDownloadRequested(false);
           setMessage('Download ready.');
-          triggerDownload(ready.url, title);
+          triggerDownload(rendition.url, title);
           window.location.reload();
           return;
         }
+        if (rendition && ['errored', 'skipped'].includes(rendition.status)) throw new Error('Mux could not prepare the highest-quality MP4.');
         timer = setTimeout(check, 3000);
       } catch (error) {
         if (cancelled) return;
@@ -107,7 +112,7 @@ export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, st
     };
     void check();
     return () => { cancelled = true; if (timer) clearTimeout(timer); };
-  }, [assetId, downloadRequested]);
+  }, [assetId, downloadRequested, maxResolution, title]);
 
   async function run(name: string, work: () => Promise<unknown>, success: string) {
     setBusy(name);

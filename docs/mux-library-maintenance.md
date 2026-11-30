@@ -97,3 +97,7 @@ actual Workers/R2 streaming), 53 MCP tests, gallery/security/media/client regres
 suites, TypeScript, Pages release checks and Worker dry run passed. Live production
 OAuth renewal/rotation/revocation and 28-tool discovery/read checks passed without
 business-record mutations. No preview configuration changed.
+
+## 4K MP4 downloads
+
+Replacement uploads use the same 2160p ingest setting as new direct uploads. The watch page offers 2160p and 1440p for eligible assets, and **Highest available** and the admin MP4 button request the top supported fixed resolution when an asset uses fixed renditions. For assets with a standard or legacy MP4, these actions reuse that rendition family. Downloads are prepared on demand. The scoped API and MCP video tools continue to provide watch links without requesting MP4 generation.
