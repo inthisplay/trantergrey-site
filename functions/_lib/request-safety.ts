@@ -13,7 +13,10 @@ export async function requestSafety(request: Request, env: AdminEnvironment): Pr
     if ((origin && origin !== url.origin) || request.headers.get('sec-fetch-site') === 'cross-site') return error('This request must come from the same site.', 403);
   }
   if (unsafe && request.body && !binary.test(path) && !path.startsWith('/api/webhooks/') && !path.startsWith('/api/auth/')) {
-    if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) return error('Send JSON.', 415);
+    const isJson = request.headers.get('content-type')?.toLowerCase().startsWith('application/json');
+    // Older upload tabs send an empty refresh POST, which can arrive as a body stream.
+    const acceptsEmptyBody = path === '/api/admin/mux-refresh' && request.method === 'POST';
+    if (!isJson && !acceptsEmptyBody) return error('Send JSON.', 415);
     const limit = path === '/api/admin/production-board/import' ? 32 * 1024 * 1024 : 1024 * 1024;
     if (Number(request.headers.get('content-length')) > limit) return error('This request is too large.', 413);
     const reader = request.clone().body!.getReader();
@@ -23,6 +26,7 @@ export async function requestSafety(request: Request, env: AdminEnvironment): Pr
         const { value, done } = await reader.read();
         if (done) break;
         bytes += value.byteLength;
+        if (!isJson && bytes) { void reader.cancel().catch(() => {}); return error('Send JSON.', 415); }
         if (bytes > limit) { void reader.cancel().catch(() => {}); return error('This request is too large.', 413); }
       }
     } finally { reader.releaseLock(); }

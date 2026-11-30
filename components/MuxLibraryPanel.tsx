@@ -1,6 +1,6 @@
 'use client';
 
-import { createMuxLibraryRefresh, excludeDeletedMuxAssets } from '@/lib/mux-library-refresh';
+import { createMuxLibraryRefresh, excludeDeletedMuxAssets, requestMuxLibraryRefresh } from '@/lib/mux-library-refresh';
 import { MuxUploadDeckPicker } from './MuxUploadDeckPicker';
 import { MuxUploadTitle } from './MuxUploadTitle';
 import { MuxRecentUploadsBar } from './MuxRecentUploadsBar';
@@ -720,7 +720,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       // The upload-start refresh can still be finishing while an editor saves
       // a new client. Rebuild after metadata is persisted so that older refresh
       // cannot leave this newly saved video displayed as “Unassigned”.
-      const catalogRefresh = await fetch('/api/admin/mux-refresh', { method: 'POST', cache: 'no-store' });
+      const catalogRefresh = await requestMuxLibraryRefresh();
       const catalogPayload = await jsonResponse<{ error?: string }>(catalogRefresh);
       if (!catalogRefresh.ok) throw new Error(catalogPayload.error || 'Video details saved, but the Mux library could not refresh.');
       const groupedIds = new Set(effectiveRatioGroups.flatMap((group) => group.uploadIds));

@@ -1,3 +1,13 @@
+export function requestMuxLibraryRefresh() {
+  return fetch('/api/admin/mux-refresh', {
+    method: 'POST',
+    cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+    signal: AbortSignal.timeout(60000),
+  });
+}
+
 /** One fresh snapshot per mounted library, shared by concurrent/filter reads. */
 export function createMuxLibraryRefresh() {
   let initial: Promise<void> | undefined;
@@ -5,7 +15,7 @@ export function createMuxLibraryRefresh() {
   function refresh() {
     if (!inFlight) {
       inFlight = (async () => {
-        const response = await fetch('/api/admin/mux-refresh', { method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(60000) });
+        const response = await requestMuxLibraryRefresh();
         if (!response.ok) throw new Error('The Mux cache could not be refreshed. Displayed videos may be out of date.');
       })().finally(() => { inFlight = undefined; });
     }
