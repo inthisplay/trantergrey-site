@@ -1115,3 +1115,48 @@ textarea.production-inline-title { box-sizing: border-box; min-width: 0; resize:
 .mux-thumbnail-placeholder{display:grid;place-items:center;width:100%;aspect-ratio:16/9;background:#090909;color:#ccc;font:400 13px var(--sans)}
 .mux-thumbnail-action .mux-thumbnail-preview-status{font:400 12px/1.5 var(--sans)}
 .mux-thumbnail-preview-status button{margin-top:8px}
+
+.mux-collection-create-ratio-dialog {
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  padding: clamp(20px, 4vw, 32px);
+  color: var(--paper);
+  background: #171314;
+}
+.mux-collection-create-ratio-dialog::backdrop {
+  background: rgb(0 0 0 / 65%);
+}
+.mux-collection-create-ratio-dialog h3 {
+  margin: 0;
+  font-size: clamp(1.6rem, 4vw, 2.5rem);
+}
+.mux-collection-create-ratio-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.mux-collection-create-ratio-actions button[type='submit']:enabled {
+  background: var(--bright);
+  color: #fff;
+}
+.mux-collection-create-ratio-actions button:disabled {
+  cursor: default;
+  opacity: .5;
+}
+.mux-admin[data-theme='light'] .mux-collection-create-ratio-dialog {
+  background: #fff;
+}
+.mux-collection-workspace-tools {
+  margin-bottom: 22px;
+}
+.mux-collection-workspace-tools .mux-collection-manager-head {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0;
+  border: 0;
+}
+.mux-theme-workspace[data-theme='light'] .mux-collection-create-ratio-dialog {
+  background: #fff;
+}

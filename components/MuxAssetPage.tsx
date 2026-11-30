@@ -4,6 +4,7 @@ import { UiIcon } from '@/components/UiIcon';
 
 import { useEffect, useState } from 'react';
 import { SiteHeader } from './SiteHeader';
+import { CollectionRatioManager } from './CollectionRatioManager';
 import { MuxAssetActions } from './MuxAssetActions';
 import { MuxThemeToggle } from './MuxThemeToggle';
 import { MuxProcessingProgress } from './MuxProcessingProgress';
@@ -61,6 +62,20 @@ export function MuxAssetPage() {
     const representative = collectionProject.variants.map((variant) => assets.find((item) => item.id === variant.assetId)).find((item): item is Asset => Boolean(item));
     return representative ? [{ project: collectionProject, representative }] : [];
   }) : [];
+  const collectionEntries = collection ? projects.filter((item) => item.collectionIds.includes(collection.id)).map((item) => ({
+    project: item,
+    assets: item.variants.flatMap((variant) => {
+      const matchingAsset = assets.find((row) => row.id === variant.assetId);
+      return matchingAsset ? [{ asset: matchingAsset, variant }] : [];
+    }),
+  })) : [];
+  async function refreshCollectionGroups() {
+    const response = await fetch('/api/admin/video-projects', { cache: 'no-store' });
+    const payload = await response.json() as { projects?: VideoProject[]; error?: string };
+    if (!response.ok || !payload.projects) throw new Error(payload.error || 'Could not refresh collection groups.');
+    setProjects(payload.projects);
+    setProject(payload.projects.find((item) => item.variants.some((variant) => variant.assetId === asset?.id)) ?? null);
+  }
   const managementHref = (nextAssetId: string) => `/admin/mux/${nextAssetId}${collection ? `?collection=${encodeURIComponent(collection.id)}` : ''}`;
   const selectRatio = (nextAsset: Asset) => {
     setAsset(nextAsset);
@@ -73,6 +88,10 @@ export function MuxAssetPage() {
   };
   return <main className="admin-detail mux-asset-page mux-theme-workspace"><SiteHeader adminArea /><section><div className="mux-asset-toolbar"><a className="admin-back" href="/admin/mux"><UiIcon name="back" /> Mux library</a><MuxThemeToggle /></div><div className="mux-asset-workspace"><div className="mux-asset-main">
     {collection && <nav className="mux-collection-workspace" aria-label={`${collection.name} videos`}><header><span>Collection workspace</span><strong>{collection.name}</strong></header><div>{collectionProjects.map(({ project: collectionProject, representative }) => <button key={collectionProject.id} type="button" aria-selected={project?.id === collectionProject.id} onClick={() => selectCollectionProject(collectionProject, representative)}><span>{representative.thumbnailUrl ? <img src={representative.thumbnailUrl} alt="" /> : <i>Preview unavailable</i>}{collectionProject.variants.length > 1 && <b>{collectionProject.variants.length} ratios</b>}</span><em>{collectionProject.title}</em></button>)}</div></nav>}
+    {collection && <div className="mux-collection-workspace-tools"><CollectionRatioManager
+      key={collection.id} collectionId={collection.id} entries={collectionEntries}
+      videoCount={collectionEntries.reduce((count, entry) => count + entry.project.variants.length, 0)}
+      createOnly onSaved={refreshCollectionGroups} /></div>}
     {isRatioWorkspace && <nav className="mux-ratio-tabs" aria-label="Ratio versions">{ratioAssets.map(({ asset: ratioAsset, label }) => <button key={ratioAsset.id} type="button" aria-selected={asset.id === ratioAsset.id} onClick={() => selectRatio(ratioAsset)}><span>{label}</span><small>{ratioAsset.resolution || ratioAsset.aspectRatio || 'Mux version'}</small></button>)}</nav>}
     <div className="mux-asset-player">{asset.status === 'ready' && asset.playbackId && asset.playbackPolicy === 'public' ? <MuxVideoPlayer key={asset.id} assetId={asset.id} playbackId={asset.playbackId} poster={asset.thumbnailUrl} title={asset.title} /> : asset.status === 'errored' ? <p>Mux could not prepare playback for this video.</p> : asset.status !== 'ready' ? <div><p>Upload received. Playback will appear here when ready.</p><MuxProcessingProgress processing={asset.processing} /></div> : <p>Public playback is not available for this asset.</p>}</div>
     <div className="mux-asset-heading"><div><p className="eyebrow">{asset.client || 'Unassigned'} / {asset.status} / {asset.hasCustomThumbnail ? 'Thumbnail selected' : 'Needs thumbnail'}{isRatioWorkspace ? ` / ${asset.aspectRatio || 'Ratio version'}` : ''}</p><h1>{isRatioWorkspace ? project?.title : asset.title}</h1></div>{project && <a href={`/watch/${project.slug}`} target="_blank" rel="noreferrer">Open shareable page <UiIcon name="external" /></a>}</div>

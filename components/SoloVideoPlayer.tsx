@@ -325,7 +325,7 @@ function arrangeRatioGroup(ratios: number[], availableWidth: number, availableHe
   return { width: height * ratio, height, tiles: [{ left: 0, top: 0, width: height * ratio, height }] };
 }
 
-function selectorLabel(variant: SoloVideoVariant) {
+export function selectorLabel(variant: Pick<SoloVideoVariant, 'aspectRatio' | 'label'>) {
   const value = variant.aspectRatio?.replace(/\s/g, '');
   if (value === '9:16' || value === '9/16' || value === '4:5' || value === '4/5') return 'Vert';
   if (value === '1:1' || value === '1/1') return 'Sqr';

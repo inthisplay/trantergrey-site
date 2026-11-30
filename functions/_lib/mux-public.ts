@@ -50,7 +50,13 @@ export async function publicCollectionData(env: AdminEnvironment, slug: string) 
   ));
   const cards = projects.flatMap((project) => {
     const variants = project.variants.filter(({ assetId }) => publicAssets.has(assetId));
-    return variants.length ? [{ ...project, variants, thumbnailUrl: publicAssets.get(variants[0].assetId)?.thumbnailUrl ?? null }] : [];
+    if (!variants.length) return [];
+    const covers = variants.flatMap(({ assetId }) => {
+      const asset = publicAssets.get(assetId);
+      return asset?.thumbnailUrl ? [asset] : [];
+    });
+    const cover = covers.find((asset) => ratioLabel(asset.aspectRatio) === '16:9') ?? covers[0];
+    return [{ ...project, variants, thumbnailUrl: cover?.thumbnailUrl ?? null, thumbnailAspectRatio: cover?.aspectRatio ?? null }];
   });
   const downloadAssetIds = assetIds.filter((id) => publicAssets.has(id) && metadata[id]?.downloadsEnabled !== false);
   return { collection, projects: cards, downloadAssetIds };

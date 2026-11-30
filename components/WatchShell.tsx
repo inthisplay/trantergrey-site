@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { WatchDownloadIcon, WatchShareIcon } from './WatchActionIcons';
 import { WatchHeaderActions } from './WatchHeader';
-import { SoloVideoPlayer, type SoloVideoVariant } from './SoloVideoPlayer';
+import { SoloVideoPlayer, selectorLabel, type SoloVideoVariant } from './SoloVideoPlayer';
 import { ExternalLink } from 'pixelarticons/react';
 import { CollectionDownloads } from './CollectionDownloads';
 import { VideoModal, type ModalVideo } from './VideoModal';
-import type { VideoProjectCollection, VideoProjectVariant } from '@/lib/video-projects-shared';
+import { ratioLabel, type VideoProjectCollection, type VideoProjectVariant } from '@/lib/video-projects-shared';
 
 type VideoData = { pending?: boolean; clientLogoUrl?: string | null; title: string; client: string | null; description: string | null; unbrandedPublicPage: boolean; variants: SoloVideoVariant[]; collections: VideoProjectCollection[] };
-type CollectionData = { collection: VideoProjectCollection; downloadAssetIds: string[]; projects: Array<{ id: string; title: string; slug: string; client: string | null; variants: VideoProjectVariant[]; thumbnailUrl: string | null }> };
+type CollectionData = { collection: VideoProjectCollection; downloadAssetIds: string[]; projects: Array<{ id: string; title: string; slug: string; client: string | null; variants: VideoProjectVariant[]; thumbnailUrl: string | null; thumbnailAspectRatio?: string | null }> };
 
 export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlayer = false, headerActions = false }: { unbranded?: boolean; linkBase?: string; compactPlayer?: boolean; headerActions?: boolean }) {
   const [logoFailed, setLogoFailed] = useState(false);
@@ -27,19 +27,21 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     }
   }
   const [error, setError] = useState('');
-  const [preview, setPreview] = useState<(ModalVideo & { variants: SoloVideoVariant[]; href: string }) | null>(null);
+  const [preview, setPreview] = useState<(ModalVideo & { variants: SoloVideoVariant[]; href: string; previewAssetId?: string }) | null>(null);
   const [previewError, setPreviewError] = useState('');
   const [loadingSlug, setLoadingSlug] = useState('');
   const previewRequest = useRef<AbortController | null>(null);
-  const previewTrigger = useRef<HTMLAnchorElement | null>(null);
+  const previewTrigger = useRef<HTMLAnchorElement | HTMLButtonElement | null>(null);
 
   const closePreview = useCallback(() => {
+    previewRequest.current?.abort();
+    setLoadingSlug('');
     setPreview(null);
     previewTrigger.current?.focus();
   }, []);
 
-  async function openPreview(event: React.MouseEvent<HTMLAnchorElement>, project: CollectionData['projects'][number]) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  async function openPreview(event: React.MouseEvent<HTMLAnchorElement | HTMLButtonElement>, project: CollectionData['projects'][number], previewAssetId?: string) {
+    if (event.currentTarget instanceof HTMLAnchorElement && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
     event.preventDefault();
     previewTrigger.current = event.currentTarget;
     previewRequest.current?.abort();
@@ -50,10 +52,11 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     try {
       const response = await fetch(`/api/watch/${encodeURIComponent(project.slug)}`, { signal: controller.signal });
       const { video } = await response.json() as { video?: VideoData };
-      const variant = video?.variants[0];
+      const variants = previewAssetId ? video?.variants.filter((item) => item.assetId === previewAssetId) : video?.variants;
+      const variant = variants?.[0];
       if (!response.ok || !video || !variant) throw new Error('Video unavailable');
       if (!controller.signal.aborted) {
-        setPreview({ id: variant.assetId, title: video.title, client: video.client || project.client || 'TranterGrey', thumbnail: variant.thumbnailUrl || project.thumbnailUrl || '', muxPlaybackId: variant.playbackId, variants: video.variants, href: `${linkBase}/${project.slug}` });
+        setPreview({ id: variant.assetId, title: video.title, client: video.client || project.client || 'TranterGrey', thumbnail: variant.thumbnailUrl || project.thumbnailUrl || '', muxPlaybackId: variant.playbackId, variants: variants!, previewAssetId, href: `${linkBase}/${project.slug}` });
       }
     } catch {
       if (!controller.signal.aborted) setPreviewError(`Could not open “${project.title}.” Try again or open its video page.`);
@@ -98,7 +101,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
         const response = await fetch(`/api/watch/${encodeURIComponent(slug)}`, { cache: 'no-store', signal: controller.signal });
         if (response.ok) {
           const { video } = await response.json() as { video?: VideoData };
-          if (video && !controller.signal.aborted) setPreview(current => current?.href === href ? { ...current, variants: video.variants } : current);
+          if (video && !controller.signal.aborted) setPreview(current => current?.href === href ? { ...current, variants: current.previewAssetId ? video.variants.filter((item) => item.assetId === current.previewAssetId) : video.variants } : current);
           if (video && video.variants.every(variant => !variant.status || ['ready', 'errored'].includes(variant.status))) return;
         }
       } catch { /* Keep the received state and retry after temporary outages. */ }
@@ -106,7 +109,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     };
     timer = setTimeout(poll, 5000);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [preview?.href]);
+  }, [preview?.href, preview?.previewAssetId]);
 
   if (video && !video.variants.length) return <section className="solo-video-shell"><h1>{video.title}</h1><p role="status">{video.pending ? 'Video received. Preparing playback… This page will update automatically.' : 'Playback is not available for this video.'}</p></section>;
 
@@ -123,13 +126,32 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     {previewError && <p role="alert">{previewError}</p>}
     {collection.projects.length ? <div className="solo-collection-grid balanced-video-grid">{collection.projects.map((project) => {
       const href = `${linkBase}/${project.slug}`;
+      const thumbnailRatio = project.thumbnailAspectRatio === undefined ? project.variants[0]?.aspectRatio : project.thumbnailAspectRatio;
+      const [width, height] = ratioLabel(thumbnailRatio ?? null).split(':').map(Number);
+      const portraitThumbnail = Boolean(project.thumbnailUrl && width > 0 && width < height);
       return <article className="solo-collection-card" key={project.id}>
         <a href={href} onClick={(event) => void openPreview(event, project)} aria-haspopup="dialog" aria-busy={loadingSlug === project.slug}>
-          <span>{project.thumbnailUrl ? <img src={project.thumbnailUrl} alt="" /> : <i>Preview unavailable</i>}</span>
-          <small>{project.client || 'TranterGrey'} · {project.variants.length} {project.variants.length === 1 ? 'ratio' : 'ratios'}</small>
+          <span className={portraitThumbnail ? 'solo-collection-portrait-thumbnail' : undefined}>
+            {project.thumbnailUrl ? <>
+              {portraitThumbnail && <img className="solo-collection-thumbnail-backdrop" src={project.thumbnailUrl} alt="" />}
+              <img className={portraitThumbnail ? 'solo-collection-thumbnail-artwork' : undefined} src={project.thumbnailUrl} alt="" />
+            </> : <i>Preview unavailable</i>}
+            {project.variants.length > 1 && <span className="solo-collection-ratio-chip">{project.variants.length} ratios</span>}
+          </span>
+          <small>{project.client || 'TranterGrey'}</small>
           <h2>{project.title}</h2>
         </a>
         <div className="solo-collection-actions">
+        {project.variants.length > 1 && <div className="solo-collection-ratio-previews" role="group" aria-label={`Preview ${project.title}`}>
+          {project.variants.map((variant) => <button type="button" key={variant.assetId}
+            aria-haspopup="dialog" aria-label={`Preview ${project.title} — ${selectorLabel(variant)}`}
+            onClick={(event) => void openPreview(event, project, variant.assetId)}>
+            {selectorLabel(variant)}
+          </button>)}
+          <button type="button" aria-haspopup="dialog" aria-label={`Preview ${project.title} — all ratios`}
+            onClick={(event) => void openPreview(event, project)}>All ratios</button>
+        </div>}
+
           <a className="solo-collection-open" href={href} target="_blank" rel="noopener" aria-label={`Open ${project.title} in a new tab`}>
             <ExternalLink aria-hidden="true" />
             <span aria-hidden="true">Open video page in a new tab</span>
@@ -139,7 +161,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     })}</div> : <p className="solo-video-unavailable">No videos have been added to this collection yet.</p>}
     <VideoModal video={preview} onClose={closePreview}>
       {preview && <div className="video-ratio-preview">
-        <SoloVideoPlayer key={preview.href} title={preview.title} variants={preview.variants} standaloneHref={preview.href} compact={compactPlayer} />
+        <SoloVideoPlayer key={`${preview.href}:${preview.previewAssetId ?? 'all'}`} title={preview.title} variants={preview.variants} standaloneHref={preview.href} compact={compactPlayer} />
       </div>}
     </VideoModal>
   </section>;
