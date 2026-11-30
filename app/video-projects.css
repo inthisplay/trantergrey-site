@@ -562,7 +562,7 @@
   height: 18px;
 }
 
-.solo-collection-download [role='status'] {
+.solo-collection-download > [role='status'] {
   max-width: 240px;
   margin-top: 8px;
   font-size: 13px;
@@ -613,8 +613,8 @@
 .watch-header-actions:empty{display:none}
 .watch-header-actions .solo-video-actions{position:static}
 .watch-header-actions .solo-collection-download{position:relative;margin:0}
-.watch-header-actions .solo-collection-download [role='status']:empty{display:none}
-.watch-header-actions .solo-collection-download [role='status']:not(:empty){position:absolute;right:0;top:100%;width:min(340px,85vw);padding:12px;background:#171717}
+.watch-header-actions .solo-collection-download > [role='status']:empty{display:none}
+.watch-header-actions .solo-collection-download > [role='status']:not(:empty){position:absolute;right:0;top:100%;width:min(340px,85vw);padding:12px;background:#171717}
 .solo-video-page:has(>.watch-header)>.solo-video-shell{padding-top:48px}
 .solo-video-player.has-header-actions{padding-top:0}
 @media(max-width:620px){

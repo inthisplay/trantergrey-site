@@ -18,6 +18,21 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
   const [collection, setCollection] = useState<CollectionData | null>(null);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [copyNotice, setCopyNotice] = useState('');
+  useEffect(() => {
+    if (!downloadsOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDownloadsOpen(false);
+    };
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Element && !event.target.closest('.solo-collection-download')) setDownloadsOpen(false);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    document.addEventListener('pointerdown', closeOutside);
+    return () => {
+      document.removeEventListener('keydown', closeOnEscape);
+      document.removeEventListener('pointerdown', closeOutside);
+    };
+  }, [downloadsOpen]);
   async function copyCollectionUrl() {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -118,11 +133,11 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
       <div className="solo-video-heading"><p className="eyebrow">TranterGrey collection</p><h1>{collection.collection.name}</h1>{collection.collection.description && <p>{collection.collection.description}</p>}</div>
       <WatchHeaderActions enabled={headerActions}><div className="solo-collection-download"><div className="solo-video-action-buttons">
         <button type="button" onClick={() => void copyCollectionUrl()}><WatchShareIcon />{copyNotice === 'Copied!' ? 'Copied!' : 'Copy URL'}</button>
-        {collection.downloadAssetIds.length > 0 && <button type="button" aria-expanded={downloadsOpen} onClick={() => setDownloadsOpen(open => !open)}><WatchDownloadIcon />{downloadsOpen ? 'Close downloads' : 'Download videos'}</button>}</div>
+        {collection.downloadAssetIds.length > 0 && <button type="button" aria-expanded={downloadsOpen} onClick={() => setDownloadsOpen(open => !open)}><WatchDownloadIcon />{downloadsOpen ? 'Close downloads' : 'Download all'}</button>}</div>
         <div role="status">{copyNotice}</div>
+        {downloadsOpen && <CollectionDownloads items={Array.from(new Map(collection.projects.flatMap(project => project.variants.filter(variant => collection.downloadAssetIds.includes(variant.assetId)).map(variant => [variant.assetId, {assetId: variant.assetId, label: `${project.title} — ${selectorLabel(variant)}`} ] as const))).values())} />}
       </div>
     </WatchHeaderActions></header>
-    {downloadsOpen && <CollectionDownloads items={Array.from(new Map(collection.projects.flatMap(project => project.variants.filter(variant => collection.downloadAssetIds.includes(variant.assetId)).map(variant => [variant.assetId, {assetId: variant.assetId, label: `${project.title} — ${variant.label || variant.aspectRatio || 'Video'}`} ] as const))).values())} />}
     {previewError && <p role="alert">{previewError}</p>}
     {collection.projects.length ? <div className="solo-collection-grid balanced-video-grid">{collection.projects.map((project) => {
       const href = `${linkBase}/${project.slug}`;
