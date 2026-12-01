@@ -1011,7 +1011,12 @@ test('event sessions accept valid permission combinations and reject substring l
 test('primary microsite consent, draft ownership, atomic publish retries, admin parity and revocable previews',async t=>{
  const f=fixture(t);
  const connect=async(scope)=>{const tokens=await f.token(undefined,scope);const client=new Client({name:'microsite-release',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());return {client,tokens,call:async(name,args={})=>client.callTool({name,arguments:args})};};
- const old=await connect('tg:personal');assert.equal((await old.call('list_pages')).isError,true);assert.equal((await old.call('search_microsite_videos')).isError,true);
+ const old=await connect('tg:personal');
+ const deniedTools=[['check_page_slug',{slug:'tg-grey-test'}],['get_design_options',{}],['list_pages',{}],['search_microsite_videos',{}],['save_page_draft',{title:'Denied',slug:'denied',files:[{path:'index.html',content:'<h1>No consent</h1>'}],requestId:crypto.randomUUID()}]];
+ for(const [name,args] of deniedTools){const denied=await old.call(name,args);assert.equal(denied.isError,true);assert.match(denied.content[0].text,/Reconnect TranterGrey/);const challenge=denied._meta['mcp/www_authenticate'][0];assert.match(challenge,/error="insufficient_scope"/);assert.match(challenge,/error_description="[^"]+"/);assert.match(challenge,/scope="tg:personal microsites:manage"/);assert.ok(challenge.includes(f.env.MCP_ORIGIN+'/.well-known/oauth-protected-resource'));}
+ assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_drafts').get().n,0);
+ assert.equal((await old.call('list_deck_columns')).isError,undefined);
+ const stored=f.auth.prepare("SELECT data FROM oauth_records WHERE kind='session'").get();assert.equal(JSON.parse(stored.data).scope,'tg:personal');
  const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,43);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
  const input={title:'Release fixture',slug:'release-fixture',files:[{path:'index.html',content:'<h1>Private draft</h1><iframe src="https://player.mux.com/publicVideo"></iframe>'}],requestId:crypto.randomUUID()};
  const saved=await a.call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved));const draft=saved.structuredContent.draft;

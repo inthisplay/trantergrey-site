@@ -24,7 +24,7 @@ const instructions = 'TranterGrey personal MCP manages live Deck cards, videos a
 const securitySchemes = [{ type: 'oauth2', scopes: ['tg:personal'] }];
 
 export function createServer(env: TrialEnvironment, actor: ApiActor = mcpActor(), sessionId?: string) {
-  const server = new McpServer({ name: 'trantergrey-deck-trial', version: '0.9.0' }, { instructions: instructions + (env.MICROSITE_DATA ? '\n'+onboardingInstructions+'\nUse save_page_draft for clickable private previews. Read the current draft before editing; save the same draftId/current expectedRevision to refresh it. Use publish_page_draft after separate publication approval. For existing pages create a draft with pageId and the unchanged slug. If the brief mentions Mux or video, open search_microsite_videos. Use the fixed original-image get_design_options gallery; never substitute other images. Microsite tools require microsites:manage consent; if denied ask the user to reconnect with that permission. Limits: 16 files, 16 KiB per file, 20 KiB source, 32 KiB whole MCP request. Bundle dependencies. Published pages are public/unlisted, without passwords.' : '') });
+  const server = new McpServer({ name: 'trantergrey-deck-trial', version: '0.9.1' }, { instructions: instructions + (env.MICROSITE_DATA ? '\n'+onboardingInstructions+'\nUse save_page_draft for clickable private previews. Read the current draft before editing; save the same draftId/current expectedRevision to refresh it. Use publish_page_draft after separate publication approval. For existing pages create a draft with pageId and the unchanged slug. If the brief mentions Mux or video, open search_microsite_videos. Use the fixed original-image get_design_options gallery; never substitute other images. Microsite tools require microsites:manage consent; if denied ask the user to reconnect with that permission. Limits: 16 files, 16 KiB per file, 20 KiB source, 32 KiB whole MCP request. Bundle dependencies. Published pages are public/unlisted, without passwords.' : '') });
   registerDeckWidget(server, env.DECK_ORIGIN);
   server.registerTool('list_deck_columns', {
     title: 'List Deck columns', description: 'Get active Deck column names and IDs before creating a card. Does not read existing cards.',
@@ -60,7 +60,7 @@ export function createServer(env: TrialEnvironment, actor: ApiActor = mcpActor()
   registerTools(server, env, actor);
   registerNotificationTools(server, env, actor);
   registerEvents(server, env, sessionId);
-  if(env.MICROSITE_DATA && env.MICROSITE_FILES && env.MICROSITE_CONTENT_ORIGIN) registerMicrositeTools(server,micrositeEnvironment(env,sessionId),actor,createMuxLibraryProvider(env,actor,env.DECK_ORIGIN));
+  if(env.MICROSITE_DATA && env.MICROSITE_FILES && env.MICROSITE_CONTENT_ORIGIN) registerMicrositeTools(server,micrositeEnvironment(env,sessionId),actor,createMuxLibraryProvider(env,actor,env.DECK_ORIGIN),env.MCP_ORIGIN);
   return server;
 }
 

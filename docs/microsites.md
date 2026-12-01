@@ -156,3 +156,17 @@ the user's acceptance test after reconnecting.
 Reconnect and approve the new publishing permission before the first Business
 chat trial. Real ChatGPT follow-up execution and the first approved production
 microsite remain the user's acceptance test.
+
+## Missing-permission recovery
+
+A connection authorized with only `tg:personal` cannot use microsite tools.
+Microsite tool failures now include an `insufficient_scope` OAuth challenge
+(`_meta["mcp/www_authenticate"]`, including an error description, required scopes
+and the current server's resource-metadata URL). This lets ChatGPT request
+explicit `microsites:manage` consent instead of only displaying Permission denied.
+The challenge covers page tools, the inspiration gallery and the draft/video
+widget adapters. It does not edit tokens, sessions or invitation permissions.
+Teammates need a fresh invitation code when reconnecting because invitations are
+single-use. Approval creates a new grant; existing Deck access remains usable.
+No tool schemas, HTTP business contracts, database schema or website changes are
+required. Only the primary MCP Worker needs deployment.

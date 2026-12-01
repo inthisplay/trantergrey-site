@@ -43,6 +43,13 @@ try {
   const events=await client.request({method:'events/list',params:{}},z.object({events:z.array(z.object({name:z.string()}))}));
   assert.deepEqual(events.events.map(e=>e.name),['mux.asset.ready']);console.log('Authenticated event capability and discovery: passed');
   async function call(name,args={}) { const r=await client.callTool({name,arguments:args});assert.ok(!r.isError,`${name} failed`);console.log(`${name}: passed`);return r.structuredContent; }
+  if(!process.argv.includes('--microsites')) {
+    const denied=await client.callTool({name:'check_page_slug',arguments:{slug:'readonly-permission-check'}});
+    assert.equal(denied.isError,true);const challenge=denied._meta?.['mcp/www_authenticate']?.[0];
+    assert.match(challenge,/error="insufficient_scope"/);assert.match(challenge,/error_description="[^"]+"/);assert.match(challenge,/scope="tg:personal microsites:manage"/);
+    assert.ok(challenge.includes(origin+'/.well-known/oauth-protected-resource'));
+    console.log('Base-only grant correctly requests explicit microsite reauthorization.');
+  }
   if(process.argv.includes('--microsites')) {
     await call('list_pages');await call('list_page_drafts');
     const references=await client.callTool({name:'get_design_options',arguments:{}});assert.ok(!references.isError);assert.equal(references.content.filter(x=>x.type==='image').length,5);

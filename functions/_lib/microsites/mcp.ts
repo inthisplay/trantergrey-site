@@ -1,3 +1,4 @@
+import { micrositeAuthorizationRequired } from './authorization';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ApiActor } from '../internal-api';
 import { z } from 'zod';
@@ -8,8 +9,8 @@ import {registerEditorTools} from './editor-tools';
 import {workbenchUri} from './workbench-widget';
 import {listDrafts,publishDraft,publishDraftSchema,type DraftEnvironment} from './drafts';
 import type {MuxProvider} from './mux-picker';
-export function registerMicrositeTools(server: McpServer, env: Storage & DesignEnvironment & DraftEnvironment, actor: ApiActor, mux?: MuxProvider) {
-  registerEditorTools(server, env, actor, mux);
+export function registerMicrositeTools(server: McpServer, env: Storage & DesignEnvironment & DraftEnvironment, actor: ApiActor, mux?: MuxProvider, mcpOrigin = 'https://trantergrey-deck-mcp-trial.t-jackson.workers.dev') {
+  registerEditorTools(server, env, actor, mux, mcpOrigin);
   const _meta = { securitySchemes: [{ type: 'oauth2', scopes: ['tg:personal','microsites:manage'] }] };
   const annotations = (write: boolean) => ({ readOnlyHint: !write, destructiveHint: write, idempotentHint: true, openWorldHint: write });
   const wrap = (run: (input: never) => Promise<unknown>) => async (input: unknown) => {
@@ -19,6 +20,7 @@ export function registerMicrositeTools(server: McpServer, env: Storage & DesignE
       const result = await run(input as never); return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
     } catch (error) {
       if (!(error instanceof MicrositeError) || error.status>=500 || error.message === 'Permission denied.') await recordIntegrationEvent({TG_DATA:env.TG_DATA ?? env.MICROSITE_DATA}, 'mcp', 'microsites', error instanceof MicrositeError && error.message === 'Permission denied.' ? 'auth_rejected' : 'server_error', error instanceof MicrositeError && error.message === 'Permission denied.' ? 403 : 500);
+      if (error instanceof MicrositeError && error.message === 'Permission denied.') return micrositeAuthorizationRequired(mcpOrigin);
       return { isError: true, content: [{ type: 'text' as const, text: error instanceof MicrositeError ? error.message : 'Microsite publishing failed. Retry with the same requestId.' }] };
     }
   };
@@ -30,6 +32,7 @@ export function registerMicrositeTools(server: McpServer, env: Storage & DesignE
       return await getDesignOptions(env, actor, input.optionId);
     } catch (error) {
       await recordIntegrationEvent({TG_DATA:env.TG_DATA ?? env.MICROSITE_DATA}, 'mcp', 'design_options', error instanceof MicrositeError && error.message === 'Permission denied.' ? 'auth_rejected' : 'server_error', error instanceof MicrositeError && error.message === 'Permission denied.' ? 403 : 500);
+      if (error instanceof MicrositeError && error.message === 'Permission denied.') return micrositeAuthorizationRequired(mcpOrigin);
       return { isError: true, content: [{ type: 'text' as const, text: error instanceof MicrositeError ? error.message : 'Unable to load design references.' }] };
     }
   });

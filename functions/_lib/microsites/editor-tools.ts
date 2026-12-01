@@ -1,3 +1,4 @@
+import { micrositeAuthorizationRequired } from './authorization';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ApiActor } from '../internal-api';
@@ -8,7 +9,7 @@ import { draftSchema, changeSchema, saveDraft, readDraft, previewTicket, request
 import { chooseMuxVideo, findMuxVideos, type MuxProvider } from './mux-picker';
 import { registerWorkbench, workbenchUri } from './workbench-widget';
 
-export function registerEditorTools(server: McpServer, env: DraftEnvironment, actor: ApiActor, mux?: MuxProvider) {
+export function registerEditorTools(server: McpServer, env: DraftEnvironment, actor: ApiActor, mux?: MuxProvider, mcpOrigin = 'https://trantergrey-deck-mcp-trial.t-jackson.workers.dev') {
   registerWorkbench(server, env.CONTENT_ORIGIN ?? env.MICROSITE_ORIGIN);
   const securitySchemes = [{ type: 'oauth2', scopes: ['tg:personal', 'microsites:manage'] }];
   const uiMeta = { securitySchemes, ui: { resourceUri: workbenchUri }, 'openai/outputTemplate': workbenchUri };
@@ -23,6 +24,7 @@ export function registerEditorTools(server: McpServer, env: DraftEnvironment, ac
     } catch (error) {
       const forbidden = error instanceof MicrositeError && (error.message === 'Permission denied.' || error.message === 'Video access is required.');
       if (!(error instanceof MicrositeError) || error.status>=500 || forbidden) await recordIntegrationEvent({ TG_DATA: env.TG_DATA ?? env.MICROSITE_DATA }, 'mcp', operation, forbidden ? 'auth_rejected' : 'server_error', forbidden ? 403 : 500);
+      if (error instanceof MicrositeError && error.message === 'Permission denied.') return micrositeAuthorizationRequired(mcpOrigin);
       return { isError: true, content: [{ type: 'text' as const, text: error instanceof MicrositeError ? error.message : 'The draft editor is temporarily unavailable. Retry with the same requestId for writes.' }] };
     }
   };
