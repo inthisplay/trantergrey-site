@@ -14,10 +14,6 @@ uses a bearer credential with a scoped integration identity. Responses use
 
 ## Read endpoints
 
-Video detail reads add `embedLinks` with `iframeUrl`, `mp4Url`, `mp4Status`, resolution, optional dimensions, and a notice. Public, ready playback is required. MP4 URLs appear only for a ready rendition and use its actual filename. These fields use the existing catalog snapshot. Reading them never starts MP4 preparation or changes visibility. Existing `videos:read` grants apply.
-
-The Manage dialog explicitly prepares MP4s through session-only `POST /api/admin/mux-assets/static-rendition` with `{assetId,purpose:"embed"}` and reads live status through the same path with `?assetId=...&purpose=embed`. Migration 0067 supplies durable asset/resolution request IDs and actor audits. Same-origin checks, shared rate limits and privacy-safe Connection health cover preparation. Scoped API/MCP preparation remains unavailable because it is a billable admin action requiring explicit consent. Existing admin Download requests keep their highest-available behavior. See `docs/mux-library-maintenance.md` for retries, legacy assets and lower-resolution handling.
-
 - `GET /videos?query=&client=&status=&createdAfter=&linked=&cursor=&limit=`
 - `GET /videos/:assetId`
 - `GET /videos/:assetId/cards`
@@ -70,8 +66,8 @@ credential before distributing MCP access.
 ## MCP integration
 
 The owner-and-invited-teammate MCP server in `workers/deck-mcp` runs separately from
-Pages and exposes 26 conversation tools across Deck, videos, Client HQ and move
-reporting, plus one app-only video preview tool. It reuses scoped route handlers and shared commands in-process under
+Pages and exposes 40 conversation tools across Deck, videos, Client HQ and move
+reporting, plus three app-only widget tools. It reuses scoped route handlers and shared commands in-process under
 an authenticated integration actor, with a separate OAuth store and persistent
 refresh-token renewal. See [the tool inventory](deck-mcp-tools.md) for current
 capabilities, authentication and known gaps; `docs/deck-mcp-trial.md` is historical.
@@ -137,7 +133,7 @@ an online connection. The existing admin route remains `/admin/clients`.
 
 ## Personal MCP adapter
 
-The standalone Worker now exposes 28 tools for the owner and invited teammates; see [the full tool inventory](deck-mcp-tools.md). Existing scoped route handlers are reused in-process via an authenticated request-scoped integration actor. HTTP callers retain normal bearer/session checks. Shared client item commands in `functions/_lib/client-items.ts` provide partial updates, optimistic concurrency and a durable retry ledger (migration 0053) to MCP, the internal API, and the admin website. Calendar reporting reads structured local edit history. These Worker changes do not deploy new main-site REST endpoints automatically.
+The standalone Worker now exposes 43 tools for the owner and invited teammates; see [the full tool inventory](deck-mcp-tools.md). Existing scoped route handlers are reused in-process via an authenticated request-scoped integration actor. HTTP callers retain normal bearer/session checks. Shared client item commands in `functions/_lib/client-items.ts` provide partial updates, optimistic concurrency and a durable retry ledger (migration 0053) to MCP, the internal API, and the admin website. Calendar reporting reads structured local edit history. These Worker changes do not deploy new main-site REST endpoints automatically.
 
 ## ChatGPT preview presentation
 

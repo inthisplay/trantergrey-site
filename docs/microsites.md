@@ -102,7 +102,7 @@ service binding that checks preview validity against the primary MCP. It has
 no Deck/client database, OAuth database or Mux credentials. Preview validation
 returns only a boolean for an unguessable capability hash. OAuth revocation,
 invitation revocation and session invalidation make connected previews fail
-immediately. Admin-issued previews are 15-minute bearer links without an OAuth
+immediately. HTTP-issued previews (including admin) are 15-minute bearer links without an OAuth
 family. Keep all preview links private; anyone holding a valid link can view it.
 Responses use no-store/no-referrer/noindex. Published pages are public/unlisted,
 not password protected. They are not added to site navigation or sitemaps.
@@ -132,3 +132,27 @@ MCP and the content Worker. After release run the read-only
 `node scripts/check-deck-mcp-live.mjs --microsites`; business mutations belong
 only in isolated fixtures. Native Business-chat follow-up/embedding still needs
 the user's acceptance test after reconnecting.
+
+## Verified release — December 1, 2026
+
+- Source: `codex/microsites-primary`, implementation commit `1ec3080`.
+- Pages: `bf95d217-c294-401e-8cff-20c44bf23763` (production `main`).
+- Primary MCP Worker: `7f8ae36c-1990-4f01-b560-476bfb79980b`.
+- Content Worker: `cad81597-7af0-4200-bc41-feb6d8fcbfaf`.
+- 57 MCP/API/OAuth regression and microsite tests passed; TypeScript, Worker
+  dry-runs and the Cloudflare website release check passed.
+- Local browser QA used the real admin component and shared HTTP commands with
+  isolated fixtures: listing/details, title save, private preview and publishing
+  a saved draft passed. No production business records were mutated by tests.
+- Live primary MCP checks found 43 tools; original JPEG gallery, production URL
+  availability, live Mux search and exact public asset selection passed. Existing
+  Deck/video/client reads, renewal/rotation and revocation passed.
+- The production Pages deployment retained all 22 secret bindings and its
+  existing database/archive bindings. New D1/R2 resources are separate; the R2
+  public domain is disabled and it has no custom domains.
+- Unrelated in-progress Mux UI/MP4 changes were excluded from the release.
+  The isolated test endpoint and its existing pages were not redeployed/migrated.
+
+Reconnect and approve the new publishing permission before the first Business
+chat trial. Real ChatGPT follow-up execution and the first approved production
+microsite remain the user's acceptance test.

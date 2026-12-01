@@ -1,5 +1,7 @@
 # AI microsite publishing: validation and local proof
 
+Production promotion is now authorized and released. See [the current primary MCP/admin release](microsites.md). The findings below describe the earlier proof stages.
+
 Update: the user subsequently authorized an isolated hosted endpoint. See
 [test setup and deployed resource separation](microsite-test-setup.md). The
 original local-proof findings below remain historical; company-chat transfer,
