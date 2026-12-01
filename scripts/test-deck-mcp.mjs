@@ -1070,3 +1070,19 @@ test('microsite drafts cannot cross owners or change linked URLs; pagination and
  const changed=await call('request_page_change',{draftId:draft.id,expectedRevision:draft.revision,path:'index.html',elementId:'e999',change:'Wrong element',requestId:crypto.randomUUID()});assert.equal(changed.isError,true);
  const forbidden=await call('save_page_draft',{title:'Traversal',slug:'traversal',files:[{path:'../index.html',content:'x'}],requestId:crypto.randomUUID()});assert.equal(forbidden.isError,true);
 });
+
+test('invited teammate reauthorizes with a fresh code and explicit microsite scope',async t=>{
+ const f=fixture(t),manage=management(f);
+ const invite=async()=>{const response=await manage({action:'invite',email:'taylor@trantergrey.com',requestId:crypto.randomUUID()});assert.equal(response.status,201);return response.json();};
+ const first=await invite(),base=await f.token(first.code);
+ const client=async tokens=>{const c=new Client({name:'teammate-scope-recovery',version:'1'});await c.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>c.close());return c;};
+ const old=await client(base),denied=await old.callTool({name:'check_page_slug',arguments:{slug:'teammate-draft'}});
+ assert.equal(denied.isError,true);assert.match(denied._meta['mcp/www_authenticate'][0],/scope="tg:personal microsites:manage"/);
+ const reused=await f.grant(first.code,'tg:personal microsites:manage');assert.equal((await reused.approve()).status,403);
+ const next=await invite(),approved=await f.token(next.code,'tg:personal microsites:manage');
+ const fresh=await client(approved),available=await fresh.callTool({name:'check_page_slug',arguments:{slug:'teammate-draft'}});assert.ok(!available.isError);assert.equal(JSON.parse(available.content[0].text).available,true);
+ const rotation=await f.form('/token',{grant_type:'refresh_token',refresh_token:approved.refresh,client_id:approved.grant.client_id,resource:f.env.MCP_ORIGIN+'/mcp'});assert.equal(rotation.status,200);assert.equal((await rotation.json()).scope,'tg:personal microsites:manage');
+ assert.equal((await old.callTool({name:'check_page_slug',arguments:{slug:'still-no-consent'}})).isError,true);
+ assert.equal((await old.callTool({name:'list_deck_columns',arguments:{}})).isError,undefined);
+ assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
+});

@@ -170,3 +170,12 @@ Teammates need a fresh invitation code when reconnecting because invitations are
 single-use. Approval creates a new grant; existing Deck access remains usable.
 No tool schemas, HTTP business contracts, database schema or website changes are
 required. Only the primary MCP Worker needs deployment.
+
+Permission-recovery update verified December 1: primary MCP version
+`db536163-aed2-4605-966d-8a7e7f66b01f` (server 0.9.1). All 58 tests passed,
+including an invited teammate denied under the base scope, rejection of the
+used invitation, approval with a fresh invitation and the microsite scope, and
+refresh preserving that new scope. TypeScript and Worker dry-run passed. Live
+checks verified the base-scope OAuth challenge, approved microsite reads/Mux
+selection and normal Deck operations, rotation and revocation. No existing
+teammate grant was edited and no business records were changed.
