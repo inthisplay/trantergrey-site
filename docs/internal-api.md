@@ -627,4 +627,7 @@ Existing OAuth scopes, persistent renewal and revocation remain compatible.
 Public preview availability is covered by the live smoke check. Signed/private
 preview playback retains its existing requirement for `MUX_PREVIEW_SIGNING_KEY`,
 which is not currently provisioned. No new signing key or permission was created
-by this alignment work. Current deployment IDs are recorded in the task handoff.
+by this alignment work. The aligned MCP Worker version is `128c6d07-cc01-4946-ab32-84136dfe5bef`;
+production smoke confirmed all 27 tools, widget discovery, public player playback,
+OAuth renewal and revocation. Website deployment and Git revision are recorded in
+the task handoff.
