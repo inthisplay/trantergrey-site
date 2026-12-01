@@ -1,0 +1,8 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "tg-microsite-local-proof-only",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "d1_databases": [{"binding":"POC_DB","database_name":"tg-microsite-local-proof-only","database_id":"00000000-0000-0000-0000-000000000000","remote":false}],
+  "r2_buckets": [{"binding":"POC_FILES","bucket_name":"tg-microsite-local-proof-only","remote":false}]
+}

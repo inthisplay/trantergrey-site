@@ -9,7 +9,7 @@ export type TrialEnvironment = AdminEnvironment & {
   TEST_ACCESS_CODE: string;
 };
 const scope = 'tg:personal';
-const supportedScopes = [scope, 'notifications:send'];
+const supportedScopes = [scope, 'notifications:send', 'microsites:manage'];
 // Accept historical grants for uninterrupted renewal; deletion grants confer no capability.
 const recognizedScopes = [...supportedScopes, 'clients:delete'];
 function validScope(value: string) { const parts = value.split(' '); return parts[0] === scope && new Set(parts).size === parts.length && parts.every(part => recognizedScopes.includes(part)); }
@@ -68,10 +68,10 @@ export async function authorized(request: Request, env: TrialEnvironment) {
     const invitation = await activeInvitation(env, invitationId);
     if (!invitation) return false;
     await env.MCP_AUTH.prepare('UPDATE mcp_invitations SET last_used_at=? WHERE id=?').bind(new Date().toISOString(), invitationId).run();
-    return mcpActor(invitation, token.scope.split(' ').includes('notifications:send'), token.scope.split(' ').includes('clients:delete'));
+    return mcpActor(invitation, token.scope.split(' ').includes('notifications:send'), token.scope.split(' ').includes('clients:delete'), token.scope.split(' ').includes('microsites:manage'));
   }
   if (token.family) await env.MCP_AUTH.prepare("UPDATE oauth_records SET data=json_set(data,'$.lastUsedAt',?) WHERE kind='session' AND id=?").bind(now(), token.family).run();
-  return mcpActor(undefined, token.scope.split(' ').includes('notifications:send'), token.scope.split(' ').includes('clients:delete'));
+  return mcpActor(undefined, token.scope.split(' ').includes('notifications:send'), token.scope.split(' ').includes('clients:delete'), token.scope.split(' ').includes('microsites:manage'));
 }
 
 // Called after authorized() succeeds; retain the OAuth family so event delivery
@@ -121,7 +121,7 @@ export async function oauth(request: Request, env: TrialEnvironment): Promise<Re
     const transaction = random();
     const cookieName = consentCookieName(transaction);
     await put(env, 'pending', await digest(transaction), grant, 600);
-    const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect TranterGrey personal MCP</title><body><main><h1>Connect TranterGrey personal MCP</h1><p>This connection can read Deck cards and history, move and create cards, add comments, read videos and public share links, subscribe to new Mux asset events, link videos to cards, and read and manage Client HQ clients, notes and to-dos, without deletion. MCP cannot delete clients, notes, to-dos or other records. These actions affect <strong>live TranterGrey data</strong>.</p>${grant.scope.includes('notifications:send') ? '<p>This connection can also list team notification recipients and send inbox and push notifications to selected teammates.</p>' : ''}<p>This connection stays authorized until revoked. ChatGPT can renew access automatically without asking you to sign in every hour. With a teammate invitation, actions are recorded under the name assigned to that invitation. Keep your code private; it grants access as that person.</p><form method="post" action="/authorize"><input type="hidden" name="transaction" value="${escape(transaction)}"><label>Access code <input name="access_code" type="password" required autocomplete="off"></label><p><button type="submit">Allow TranterGrey personal MCP access</button></p></form><p>Close this window to cancel. Never enter your Google or ChatGPT password here.</p></main></body></html>`;
+    const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connect TranterGrey personal MCP</title><body><main><h1>Connect TranterGrey personal MCP</h1><p>This connection can read Deck cards and history, move and create cards, add comments, read videos and public share links, subscribe to new Mux asset events, link videos to cards, and read and manage Client HQ clients, notes and to-dos, without deletion. MCP cannot delete clients, notes, to-dos or other records. These actions affect <strong>live TranterGrey data</strong>.</p>${grant.scope.includes('microsites:manage') ? '<p>This connection can also read microsites, save private drafts, and publish, update, unpublish or restore public unlisted pages on TranterGrey.com after your approval. Existing microsites can be changed by this connection.</p>' : ''}${grant.scope.includes('notifications:send') ? '<p>This connection can also list team notification recipients and send inbox and push notifications to selected teammates.</p>' : ''}<p>This connection stays authorized until revoked. ChatGPT can renew access automatically without asking you to sign in every hour. With a teammate invitation, actions are recorded under the name assigned to that invitation. Keep your code private; it grants access as that person.</p><form method="post" action="/authorize"><input type="hidden" name="transaction" value="${escape(transaction)}"><label>Access code <input name="access_code" type="password" required autocomplete="off"></label><p><button type="submit">Allow TranterGrey personal MCP access</button></p></form><p>Close this window to cancel. Never enter your Google or ChatGPT password here.</p></main></body></html>`;
     // Browser form POSTs need their same-site Origin; no-referrer makes it opaque (null).
     // same-origin still suppresses referrers when redirecting back to ChatGPT.
     // form-action also governs redirects in browsers: allow only the validated callback.
@@ -230,4 +230,11 @@ export async function oauth(request: Request, env: TrialEnvironment): Promise<Re
     return json({ access_token: accessToken, refresh_token: refreshToken, token_type: 'Bearer', expires_in: accessLifetime, scope: grant.scope });
   }
   return null;
+}
+
+// Narrow preview authorization. Returns no OAuth tokens or session contents.
+export async function micrositeSessionActive(env: TrialEnvironment, family: string) {
+  const session = await get<{ invitationId?: string; scope?: string }>(env, 'session', family);
+  if (!session || !session.scope?.split(' ').includes('microsites:manage')) return false;
+  return !session.invitationId || Boolean(await activeInvitation(env, session.invitationId));
 }

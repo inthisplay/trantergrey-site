@@ -44,6 +44,7 @@ function AdminMenu() {
       <a href="/admin/production">The Deck</a>
       <a href="/admin/rolodex">The Rolodex</a>
       <a href="/admin/clients">Client HQ</a>
+      <a href="/admin/microsites">Microsites</a>
     </div>
   </div>;
 }

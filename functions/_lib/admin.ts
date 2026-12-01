@@ -37,6 +37,11 @@ export type AdminEnvironment = {
   TG_DATA: { prepare(query: string): Statement; batch(statements: Statement[]): Promise<unknown> };
   MCP_AUTH?: AdminEnvironment['TG_DATA'];
   PRODUCTION_ARCHIVE?: PrivateBucket;
+  MICROSITE_DATA?: AdminEnvironment['TG_DATA'];
+  MICROSITE_FILES?: PrivateBucket;
+  MICROSITE_CONTENT_ORIGIN?: string;
+  MICROSITE_AUTH?: { fetch(request: Request): Promise<Response> };
+  DESIGN_ASSETS?: { fetch(request: Request): Promise<Response> };
   MEDIA_OPTIMIZER?: { fetch(url: string, init?: RequestInit): Promise<Response> };
 };
 

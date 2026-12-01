@@ -1,0 +1,134 @@
+# Microsites in the primary TG MCP
+
+Microsites are available through the existing primary MCP, a shared internal API
+and **Admin → Microsites** (`/admin/microsites`). The isolated test remains
+separate; test pages and grants are not migrated automatically.
+
+## Connection and conversation
+
+Refresh the primary TG plugin's metadata, reconnect and explicitly approve
+`microsites:manage`, then start a new chat. Existing `tg:personal` grants keep
+their original capabilities and renewal behavior; they do not gain page access.
+The owner can use their existing owner code. A teammate reconnecting after a
+single-use invitation was redeemed needs a fresh invitation from Admin Access.
+The MCP URL stays
+`https://trantergrey-deck-mcp-trial.t-jackson.workers.dev/mcp`.
+
+Ask to start a microsite. ChatGPT asks for its name, checks a short `/p/` slug,
+asks for URL approval, collects the brief, and displays the five original design
+references in a fixed gallery. If the brief mentions Mux/video, it opens the
+existing video catalog with thumbnail search, client filtering, pagination,
+preview and explicit selection. Selecting a video rechecks its exact ID and
+requires ready public playback; private videos are never made public.
+
+Draft previews have an edit mode: select an element, describe a change and send
+the request to ChatGPT. The model reads the latest source and saves a new
+revision. Refresh loads the latest revision. A separate explicit approval is
+required before publishing. `publish_page_draft` publishes the exact saved
+revision, links it atomically to its page, and updates the same URL thereafter.
+Updates require both current draft and page revisions. A retry with the same
+requestId/input returns the original result without a duplicate page.
+
+## Admin management
+
+Verified website admins can list all team drafts and published/unpublished
+pages, rename a page, change its checked URL, copy its URL, open private previews, publish saved drafts, create an edit draft from
+an existing page, unpublish and publish a retained version. An unpublish stops
+both the `/p/` wrapper and its assets. Version restoration publishes immediately
+after confirmation. Creation and source editing remain in ChatGPT; the admin
+screen is a review/management interface, not a second visual builder. No
+password protection, deletion or inspiration-library editor is included in this release.
+
+MCP integrations can read/edit their own private drafts; website admins can
+review all drafts with server-only `pages:admin`. Authorized publishers can
+manage existing public pages. Invitation management stays owner-only and
+outside MCP.
+
+## API and tool inventory
+
+`GET /api/internal/v1/microsites` lists all published and unpublished pages.
+`?kind=drafts` lists accessible drafts. Both accept an integer `offset` and
+return 20 items, `total` and `nextOffset` (null at the end). Draft totals count
+only accessible drafts; page totals count all microsites. `?id=<UUID>` returns
+page source, revision and 20 retained versions (`versionsOffset` paginates).
+`?draftId=<UUID>` returns accessible draft source/revision and a private preview
+capability. `?slug=<slug>` checks the exact production namespace without
+reserving it. All reads require `pages:read`.
+
+POST uses `{action,...input}` and also requires `pages:publish`. Actions:
+`save-draft`, `draft-from-page`, `publish-draft`, `publish`, `update`,
+`unpublish`, `restore`, `details`. File inputs and revision/retry/approval contracts match
+the corresponding MCP tools. `draft-from-page` takes exact `id` and UUID
+`requestId`; it reads current page source and saves a separate linked draft.
+Ordinary integrations can already do this with `get_page` + `save_page_draft`.
+`save-draft` uses optional `draftId` + `expectedRevision` for edits, optional
+`pageId` for an existing-page draft, and complete `title`, `slug`, `files`,
+UUID `requestId`. Files are complete replacements; omitted files are removed.
+`publish-draft` takes `draftId`, `expectedRevision`, optional
+`pageExpectedRevision` (required for linked pages), `approved:true`, requestId.
+`update`, `unpublish` and `restore` require exact `id` and `expectedRevision`;
+restore additionally takes a retained `version`. Validation is shared by all
+adapters. Expected conflicts return 409; authorization failures return 403.
+
+The session-only `/api/admin/microsites` uses the same commands. It rejects
+integration credentials and requires exact same-origin POSTs. Existing API
+grants and the legacy full-scope token do not gain page scopes automatically.
+
+The primary MCP has **43 tools**: its previous 27 plus these 16:
+
+| Tool | Behavior |
+| --- | --- |
+| `check_page_slug` | Read exact production `/p/` availability |
+| `get_design_options` | Fixed gallery of the five supplied originals |
+| `list_pages` / `get_page` | Read pages, source and version history |
+| `publish_page` / `update_page` | Publish approved complete source |
+| `update_page_details` | Change an approved title/path; preserve source and status |
+| `unpublish_page` / `restore_page` | Disable or publish a retained version |
+| `save_page_draft` / `get_page_draft` | Private source and clickable preview |
+| `list_page_drafts` | Paginated accessible drafts |
+| `publish_page_draft` | Publish the exact saved draft atomically |
+| `request_page_change` | App-only canonical element change request |
+| `search_microsite_videos` | Live read-only Mux thumbnail picker |
+| `get_microsite_video` | App-only verified public asset selection |
+
+## Storage and isolation
+
+Published URLs are `https://trantergrey.com/p/<slug>/`. Pages Functions serves
+only a trusted wrapper; generated content runs on
+`https://trantergrey-microsite-content.t-jackson.workers.dev` in an iframe with
+`sandbox="allow-scripts"`, no same-origin permission, and a restrictive CSP.
+The content Worker has only dedicated microsite D1/R2 bindings and a narrow
+service binding that checks preview validity against the primary MCP. It has
+no Deck/client database, OAuth database or Mux credentials. Preview validation
+returns only a boolean for an unguessable capability hash. OAuth revocation,
+invitation revocation and session invalidation make connected previews fail
+immediately. Admin-issued previews are 15-minute bearer links without an OAuth
+family. Keep all preview links private; anyone holding a valid link can view it.
+Responses use no-store/no-referrer/noindex. Published pages are public/unlisted,
+not password protected. They are not added to site navigation or sitemaps.
+
+Dedicated live D1: `trantergrey-microsites`
+(`307cab7b-f1ba-4fd2-b3a0-4f04a1e6bdff`). Private R2:
+`trantergrey-microsites`. Schema: `workers/microsite-content/schema.sql`, applied
+only to that new database. No historical TG migrations are bulk-applied.
+Pages preview uses the same bindings as production, like the existing app;
+it is not an isolated mutation-test environment. Tests use local fixtures.
+
+Source limits remain 16 files, 16 KiB/file, 20 KiB decoded total, 32 KiB per MCP
+or microsite API request. Static HTML/CSS/JS only; bundle dependencies. No
+server code, secrets, package execution, ZIP ingestion or arbitrary URL fetch.
+Draft previews inline local files; external scripts/network fetches, forms,
+cookies/storage and unrestricted external media are unsupported. Native Sites
+export is not established. Shared rate limiting and privacy-safe Connection
+health cover Pages/MCP failures; generated-content failures use the separate
+microsite health store. Draft/version/approval ledgers record actor/action/time;
+logs exclude source, tokens and record contents.
+
+## Release checks
+
+Run the MCP regression suite, TypeScript, both Worker dry-runs and
+`npm run check:cloudflare-release`. Deployment is separate for Pages, the primary
+MCP and the content Worker. After release run the read-only
+`node scripts/check-deck-mcp-live.mjs --microsites`; business mutations belong
+only in isolated fixtures. Native Business-chat follow-up/embedding still needs
+the user's acceptance test after reconnecting.

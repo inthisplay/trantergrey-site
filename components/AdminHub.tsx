@@ -11,8 +11,9 @@ const links = [
   { href: '/admin/mux', number: '01', title: 'Mux library', description: 'Build solo pages, ratio sets, and campaign collections.' },
   { href: '/admin/production', number: '02', title: 'The Deck', description: 'Basecamp production archive and working board.' },
   { href: '/admin/clients', number: '03', title: 'Client HQ', description: 'Client workspaces for to-dos, notes, and files.' },
-  { href: '/admin/contacts', number: '04', title: 'Contact notes', description: 'Review new-project submissions.' },
-  { href: '/admin/access', number: '05', title: 'Admin access', description: 'Name the team and manage website sessions.' },
+  { href: '/admin/microsites', number: '04', title: 'Microsites', description: 'Review drafts, publish pages and manage retained versions.' },
+  { href: '/admin/contacts', number: '05', title: 'Contact notes', description: 'Review new-project submissions.' },
+  { href: '/admin/access', number: '06', title: 'Admin access', description: 'Name the team and manage website sessions.' },
 ];
 
 export function AdminHub() {

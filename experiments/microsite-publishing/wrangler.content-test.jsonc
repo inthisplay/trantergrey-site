@@ -1,0 +1,16 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "tg-microsite-test-content",
+  "account_id": "a90605e4d2ba86cb9f66a3e93614dedc",
+  "main": "content.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "POC_ORIGIN": "https://tg-microsite-test.t-jackson.workers.dev",
+    "CONTENT_ORIGIN": "https://tg-microsite-test-content.t-jackson.workers.dev"
+  },
+  "d1_databases": [{ "binding": "POC_DB", "database_name": "tg-microsite-test-data", "database_id": "2621f788-59b1-46e2-8c27-5196071253c3" }],
+  "r2_buckets": [{ "binding": "POC_FILES", "bucket_name": "tg-microsite-test-files" }],
+  "observability": { "enabled": true, "redact_query_string": true, "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 }, "traces": { "enabled": true, "head_sampling_rate": 0.01 } }
+}

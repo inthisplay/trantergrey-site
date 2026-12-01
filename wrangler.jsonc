@@ -13,12 +13,21 @@
       "binding": "MCP_AUTH",
       "database_name": "trantergrey-deck-mcp-trial-auth",
       "database_id": "964917e4-e007-4b5f-9d8c-c1d2c202795d"
+    },
+    {
+      "binding": "MICROSITE_DATA",
+      "database_name": "trantergrey-microsites",
+      "database_id": "307cab7b-f1ba-4fd2-b3a0-4f04a1e6bdff"
     }
   ],
   "r2_buckets": [
     {
       "binding": "PRODUCTION_ARCHIVE",
       "bucket_name": "trantergrey-production-archive"
+    },
+    {
+      "binding": "MICROSITE_FILES",
+      "bucket_name": "trantergrey-microsites"
     }
   ],
   "env": {
@@ -33,12 +42,21 @@
           "binding": "MCP_AUTH",
           "database_name": "trantergrey-deck-mcp-trial-auth",
           "database_id": "964917e4-e007-4b5f-9d8c-c1d2c202795d"
+        },
+        {
+          "binding": "MICROSITE_DATA",
+          "database_name": "trantergrey-microsites",
+          "database_id": "307cab7b-f1ba-4fd2-b3a0-4f04a1e6bdff"
         }
       ],
       "r2_buckets": [
         {
           "binding": "PRODUCTION_ARCHIVE",
           "bucket_name": "trantergrey-production-archive"
+        },
+        {
+          "binding": "MICROSITE_FILES",
+          "bucket_name": "trantergrey-microsites"
         }
       ],
       "services": [
@@ -46,7 +64,10 @@
           "binding": "MEDIA_OPTIMIZER",
           "service": "trantergrey-media-optimizer"
         }
-      ]
+      ],
+      "vars": {
+        "MICROSITE_CONTENT_ORIGIN": "https://trantergrey-microsite-content.t-jackson.workers.dev"
+      }
     }
   },
   "services": [
@@ -54,5 +75,8 @@
       "binding": "MEDIA_OPTIMIZER",
       "service": "trantergrey-media-optimizer"
     }
-  ]
+  ],
+  "vars": {
+    "MICROSITE_CONTENT_ORIGIN": "https://trantergrey-microsite-content.t-jackson.workers.dev"
+  }
 }

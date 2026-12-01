@@ -11,7 +11,10 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const temp = await mkdtemp(join(tmpdir(), 'tg-deck-mcp-'));
-await build({ entryPoints: ['functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
+await build({ entryPoints: ['functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
+const {micrositeHttp}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/http.mjs')));
+const contentWorker=(await import(pathToFileURL(join(temp,'workers/microsite-content/index.mjs')))).default;
+const micrositeSchema=await readFile('workers/microsite-content/schema.sql','utf8');
 const worker = (await import(pathToFileURL(join(temp, 'workers/deck-mcp/index.mjs')))).default;
 const { onRequestPost } = await import(pathToFileURL(join(temp, 'functions/api/internal/v1/cards.mjs')));
 const { onRequest: manageConnections } = await import(pathToFileURL(join(temp, 'functions/api/admin/mcp-connections.mjs')));
@@ -45,6 +48,7 @@ function binding(db) {
   } };
 }
 function fixture(t) {
+  const micro=new DatabaseSync(':memory:');micro.exec(micrositeSchema);
   const db = new DatabaseSync(':memory:'); const auth = new DatabaseSync(':memory:');
   for (const schema of schemas) db.exec(schema);
   auth.exec(authSchema);
@@ -62,7 +66,10 @@ function fixture(t) {
   db.exec("CREATE TABLE mux_asset_deletions(asset_id TEXT PRIMARY KEY,deleted_at TEXT); CREATE TABLE mux_asset_observations(asset_id TEXT PRIMARY KEY,value TEXT); CREATE TABLE mux_catalog_control(id TEXT PRIMARY KEY,revision INTEGER DEFAULT 0,refresh_token TEXT,refresh_until INTEGER DEFAULT 0,reconciled_at INTEGER DEFAULT 0); INSERT INTO mux_catalog_control(id) VALUES('library');");
   db.exec("CREATE TABLE deck_board_state(id TEXT PRIMARY KEY,revision INTEGER NOT NULL DEFAULT 0); INSERT INTO deck_board_state(id) VALUES('board');");
   const env = { TG_DATA: binding(db), MCP_AUTH: binding(auth), MCP_ORIGIN: 'https://mcp.test', DECK_ORIGIN: 'https://deck.test', TEST_ACCESS_CODE: 'trial-only-test-secret-1234567890123456789', TEST_EXPIRES_AT: new Date(Date.now() + 86400000).toISOString() };
-  t.after(() => { db.close(); auth.close(); });
+  const objects=new Map();env.MICROSITE_DATA=binding(micro);env.MICROSITE_CONTENT_ORIGIN='https://content.test';
+  env.MICROSITE_FILES={async put(key,value){objects.set(key,Buffer.from(value));},async get(key){const bytes=objects.get(key);return bytes?{body:new Response(bytes).body,size:bytes.length}:null;},async head(key){return objects.has(key)?{size:objects.get(key).length}:null;}};
+  env.DESIGN_ASSETS={async fetch(request){return new Response(await readFile('workers/deck-mcp/design-images'+new URL(request.url).pathname));}};
+  t.after(() => { db.close(); auth.close(); micro.close(); });
   const fetch = (path, options = {}) => worker.fetch(new Request(new URL(path, env.MCP_ORIGIN), options), env);
   const form = (path, body, headers = {}) => fetch(path, { method: 'POST', headers, body: new URLSearchParams(body) });
   async function grant(accessCode = env.TEST_ACCESS_CODE, scope = 'tg:personal') {
@@ -86,7 +93,7 @@ function fixture(t) {
     const r = await form('/token', exchange); assert.equal(r.status, 200);
     const tokens = await r.json(); return { access: tokens.access_token, refresh: tokens.refresh_token, exchange, grant: g };
   }
-  return { db, auth, env, fetch, form, grant, token };
+  return { db, auth, micro, env, fetch, form, grant, token };
 }
 
 test('OAuth discovery, PKCE, resource binding, consent CSRF, and single-use codes', async t => {
@@ -125,13 +132,13 @@ test('separate consent tabs survive retries and clear only their own cookie', as
   assert.equal((await submit(first, first.cookie)).status, 400);
 });
 
-test('real MCP client discovers 27 tools and creates one audited card across retries', async t => {
+test('real MCP client discovers 43 tools and creates one audited card across retries', async t => {
   const f = fixture(t); const { access } = await f.token();
   const client = new Client({ name: 'deck-test', version: '1.0' });
   const transport = new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${access}` } }, fetch: (url, options) => f.fetch(url, options) });
   await client.connect(transport);
   try {
-    const tools = await client.listTools(); assert.equal(tools.tools.length, 27); assert.equal(new Set(tools.tools.map(x => x.name)).size, 27); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
+    const tools = await client.listTools(); assert.equal(tools.tools.length, 43); assert.equal(new Set(tools.tools.map(x => x.name)).size, 43); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
     const widgetUri = tools.tools.find(tool => tool.name === 'get_deck_card')._meta.ui.resourceUri;
     assert.equal(tools.tools.find(tool => tool.name === 'get_video')._meta.ui.resourceUri, widgetUri);
     assert.deepEqual(tools.tools.find(tool => tool.name === 'load_video_preview')._meta.ui.visibility, ['app']);
@@ -319,9 +326,11 @@ test('video tools search newest uploads, return public links and refuse private 
     CREATE TABLE archive_videos(vimeo_id TEXT,title TEXT,created_at TEXT,client TEXT,folder TEXT);
     INSERT INTO mux_asset_metadata VALUES('newvideo','VGA','VGA fall','[]','published',NULL,1),('oldvideo','VGA','VGA spring','[]','published',NULL,1);`);
   f.db.prepare('INSERT INTO mux_library_snapshot_state VALUES(?,?,?)').run('library','fixture',new Date().toISOString());
-  for(const [id,date] of [['oldvideo','2026-04-01'],['newvideo','2026-11-01']]) f.db.prepare("INSERT INTO mux_library_assets(asset_id,refresh_id,value,refreshed_at) VALUES(?,?,?,'now')").run(id,'fixture',JSON.stringify({id,title:id,createdAt:date,duration:30,playbackId:'play'+id,playbackPolicy:'public',thumbnailUrl:null}));
+  for(const [id,date] of [['oldvideo','2026-04-01'],['newvideo','2026-11-01']]) f.db.prepare("INSERT INTO mux_library_assets(asset_id,refresh_id,value,refreshed_at) VALUES(?,?,?,'now')").run(id,'fixture',JSON.stringify({id,title:id,status:'ready',createdAt:date,duration:30,playbackId:'play'+id,playbackPolicy:'public',thumbnailUrl:null,maxResolution:'1080p',staticRenditions:[{id:'mp4',name:'1080p.mp4',status:'ready',resolution:'1080p',url:'https://stream.mux.com/play'+id+'/1080p.mp4'}]}));
   const search=await call('search_videos',{client:'VGA',limit:1}); assert.equal(search.isError,undefined); assert.equal(search.structuredContent.data[0].id,'newvideo');
   const next=await call('search_videos',{client:'VGA',limit:1,cursor:search.structuredContent.meta.nextCursor}); assert.equal(next.structuredContent.data[0].id,'oldvideo');
+  const detail=await call('get_video',{assetId:'newvideo'});
+  assert.equal(detail.isError,undefined);
   f.env.MUX_TOKEN_ID='fixture';f.env.MUX_TOKEN_SECRET='fixture';
   const originalFetch=globalThis.fetch;
   const requests=[];
@@ -997,4 +1006,62 @@ test('event sessions accept valid permission combinations and reject substring l
   assert.equal(Boolean(await liveSession(f.env,id)),scope!=='not-tg:personal');
  }
  await pruneSubscriptions(f.env);
+});
+
+test('primary microsite consent, draft ownership, atomic publish retries, admin parity and revocable previews',async t=>{
+ const f=fixture(t);
+ const connect=async(scope)=>{const tokens=await f.token(undefined,scope);const client=new Client({name:'microsite-release',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());return {client,tokens,call:async(name,args={})=>client.callTool({name,arguments:args})};};
+ const old=await connect('tg:personal');assert.equal((await old.call('list_pages')).isError,true);assert.equal((await old.call('search_microsite_videos')).isError,true);
+ const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,43);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
+ const input={title:'Release fixture',slug:'release-fixture',files:[{path:'index.html',content:'<h1>Private draft</h1><iframe src="https://player.mux.com/publicVideo"></iframe>'}],requestId:crypto.randomUUID()};
+ const saved=await a.call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved));const draft=saved.structuredContent.draft;
+ assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
+ const previewEnv={MICROSITE_DATA:f.env.MICROSITE_DATA,MICROSITE_FILES:f.env.MICROSITE_FILES,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
+ assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),previewEnv)).status,200);
+ const pub={draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true};
+ f.micro.exec("CREATE TRIGGER fail_publish BEFORE INSERT ON microsite_audit WHEN NEW.action='publish' BEGIN SELECT RAISE(ABORT,'fixture');END");
+ assert.equal((await a.call('publish_page_draft',pub)).isError,true);assert.equal(f.micro.prepare('SELECT page_id FROM microsite_drafts').get().page_id,null);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
+ f.micro.exec('DROP TRIGGER fail_publish');const first=await a.call('publish_page_draft',pub);assert.ok(!first.isError,JSON.stringify(first));const page=JSON.parse(first.content[0].text);assert.equal(page.url,'https://trantergrey.com/p/release-fixture/');
+ const retry=await a.call('publish_page_draft',pub);assert.equal(JSON.parse(retry.content[0].text).id,page.id);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,1);
+ assert.equal((await contentWorker.fetch(new Request('https://content.test/s/release-fixture/index.html'),previewEnv)).status,200);
+ const latest=(await a.call('get_page_draft',{draftId:draft.id})).structuredContent.draft;assert.equal(latest.page_id,page.id);
+ const updated=await a.call('save_page_draft',{...input,requestId:crypto.randomUUID(),draftId:draft.id,expectedRevision:draft.revision,files:[{path:'index.html',content:'<h1>Edited draft</h1>'}]});assert.ok(!updated.isError);const next=updated.structuredContent.draft;
+ assert.equal((await a.call('publish_page_draft',{...pub,requestId:crypto.randomUUID(),expectedRevision:next.revision})).isError,true);
+ const final=await a.call('publish_page_draft',{...pub,requestId:crypto.randomUUID(),expectedRevision:next.revision,pageExpectedRevision:page.revision});assert.ok(!final.isError,JSON.stringify(final));assert.equal(JSON.parse(final.content[0].text).id,page.id);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,1);
+ assert.equal((await a.call('publish_page_draft',{...pub,requestId:crypto.randomUUID(),expectedRevision:next.revision,pageExpectedRevision:page.revision})).isError,true);
+ assert.equal((await a.call('check_page_slug',{slug:page.slug})).isError,undefined);
+ const current=JSON.parse(final.content[0].text);const details=await a.call('update_page_details',{id:page.id,expectedRevision:current.revision,title:'Renamed fixture',slug:'renamed-fixture',approved:true,requestId:crypto.randomUUID()});assert.ok(!details.isError,JSON.stringify(details));const renamed=JSON.parse(details.content[0].text);assert.equal(renamed.version,current.version);assert.equal(renamed.status,'published');assert.equal((await contentWorker.fetch(new Request('https://content.test/s/release-fixture/index.html'),previewEnv)).status,404);assert.equal((await contentWorker.fetch(new Request('https://content.test/s/renamed-fixture/index.html'),previewEnv)).status,200);
+ const hidden=await a.call('unpublish_page',{id:page.id,expectedRevision:renamed.revision,approved:true,requestId:crypto.randomUUID()});assert.ok(!hidden.isError);const hiddenPage=JSON.parse(hidden.content[0].text);const renameHidden=await a.call('update_page_details',{id:page.id,expectedRevision:hiddenPage.revision,title:'Still unpublished',approved:true,requestId:crypto.randomUUID()});assert.equal(JSON.parse(renameHidden.content[0].text).status,'unpublished');
+ // Admin reads all team drafts, while a scoped integration cannot read another owner's draft.
+ f.micro.prepare('UPDATE microsite_drafts SET owner=? WHERE id=?').run('other-owner',draft.id);
+ assert.equal((await a.call('get_page_draft',{draftId:draft.id})).isError,true);
+ f.db.prepare('INSERT INTO admin_sessions VALUES(?,?,?,?)').run('admin-fixture','Admin','admin@trantergrey.com','2099-01-01');
+ const adminRequest=(query='',options={})=>new Request('https://trantergrey.com/api/admin/microsites'+query,{...options,headers:{cookie:'tg_admin=admin-fixture',...options.headers}});
+ const all=await micrositeHttp(adminRequest('?kind=drafts'),f.env,true);assert.equal(all.status,200);assert.equal((await all.json()).data.drafts.length,1);
+ const detail=await micrositeHttp(adminRequest('?draftId='+draft.id),f.env,true);assert.equal(detail.status,200);const adminPreview=(await detail.json()).data.preview.url;assert.equal((await contentWorker.fetch(new Request(adminPreview),previewEnv)).status,200);
+ assert.equal((await micrositeHttp(adminRequest('',{method:'POST',headers:{origin:'https://evil.test'},body:'{}'}),f.env,true)).status,403);
+ const denied=await micrositeHttp(new Request('https://trantergrey.com/api/internal/v1/microsites',{headers:{Authorization:'Bearer missing'}}),f.env);assert.equal(denied.status,401);
+ await f.form('/revoke',{token:a.tokens.refresh,client_id:a.tokens.grant.client_id});assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),previewEnv)).status,404);
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM production_cards').get().n,0);
+});
+
+test('microsite drafts cannot cross owners or change linked URLs; pagination and private Mux exclusions',async t=>{
+ const f=fixture(t);const tok=await f.token(undefined,'tg:personal microsites:manage');
+ const client=new Client({name:'microsite-validation',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tok.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());const call=(name,args={})=>client.callTool({name,arguments:args});
+ const result=await call('get_design_options');assert.equal(result.content.filter(x=>x.type==='image').length,5);const uri=(await client.listTools()).tools.find(t=>t.name==='get_design_options')._meta.ui.resourceUri;assert.match(uri,/v2/);
+ const resource=(await client.readResource({uri})).contents[0];assert.ok(resource._meta.ui.csp.frameDomains.includes('https://content.test'));assert.doesNotThrow(()=>new Function(resource.text.split('<script type="module">')[1].split('</script>')[0]));
+ f.db.exec(`CREATE TABLE mux_asset_metadata(asset_id TEXT,client TEXT,title TEXT,tags TEXT,status TEXT,thumbnail_time REAL,downloads_enabled INTEGER);CREATE TABLE mux_video_projects(value TEXT,updated_at TEXT);CREATE TABLE mux_video_collections(value TEXT,updated_at TEXT);CREATE TABLE archive_imports(asset_id TEXT,vimeo_id TEXT,upload_id TEXT);CREATE TABLE archive_videos(vimeo_id TEXT,title TEXT,created_at TEXT,client TEXT,folder TEXT);`);
+ f.db.prepare('INSERT INTO mux_library_snapshot_state VALUES(?,?,?)').run('library','fixture',new Date().toISOString());
+ const video=(id,policy)=>({id,title:id,status:'ready',createdAt:'2026-11-01',duration:30,playbackId:'play'+id,playbackPolicy:policy,thumbnailUrl:null,maxResolution:'1080p',staticRenditions:[]});
+ for(const [id,policy] of [['publicFixture','public'],['privateFixture','signed']])f.db.prepare('INSERT INTO mux_library_assets(asset_id,refresh_id,value,refreshed_at) VALUES(?,?,?,?)').run(id,'fixture',JSON.stringify(video(id,policy)),'now');
+ const videos=await call('search_microsite_videos',{limit:1});assert.ok(!videos.isError,JSON.stringify(videos));assert.equal(videos.structuredContent.enabled,true);assert.equal(videos.structuredContent.videos.length,1);assert.ok(videos.structuredContent.nextCursor);
+ assert.equal((await call('get_microsite_video',{assetId:'privateFixture'})).isError,true);
+ const selected=await call('get_microsite_video',{assetId:'publicFixture'});assert.ok(!selected.isError,JSON.stringify(selected));assert.equal(selected.structuredContent.video.embedUrl,'https://player.mux.com/playpublicFixture');
+ const files=[{path:'index.html',content:'<h1>Source</h1>'}];
+ for(let i=0;i<2;i++)assert.ok(!(await call('save_page_draft',{title:'Draft '+i,slug:'draft-'+i,files,requestId:crypto.randomUUID()})).isError);
+ const one=await call('list_page_drafts',{limit:1});const listing=JSON.parse(one.content[0].text);assert.equal(listing.total,2);assert.equal(listing.nextOffset,1);
+ const draft=(await call('get_page_draft',{draftId:listing.drafts[0].id})).structuredContent.draft;
+ assert.equal((await call('save_page_draft',{title:'Different',slug:'changed',files,requestId:crypto.randomUUID(),draftId:draft.id,expectedRevision:crypto.randomUUID()})).isError,true);
+ const changed=await call('request_page_change',{draftId:draft.id,expectedRevision:draft.revision,path:'index.html',elementId:'e999',change:'Wrong element',requestId:crypto.randomUUID()});assert.equal(changed.isError,true);
+ const forbidden=await call('save_page_draft',{title:'Traversal',slug:'traversal',files:[{path:'../index.html',content:'x'}],requestId:crypto.randomUUID()});assert.equal(forbidden.isError,true);
 });

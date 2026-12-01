@@ -3,18 +3,65 @@
   "name": "trantergrey-deck-mcp-trial",
   "main": "index.ts",
   "compatibility_date": "2026-11-21",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "workers_dev": true,
   "preview_urls": false,
-  "r2_buckets": [{ "binding": "PRODUCTION_ARCHIVE", "bucket_name": "trantergrey-production-archive" }],
+  "r2_buckets": [
+    {
+      "binding": "PRODUCTION_ARCHIVE",
+      "bucket_name": "trantergrey-production-archive"
+    },
+    {
+      "binding": "MICROSITE_FILES",
+      "bucket_name": "trantergrey-microsites"
+    }
+  ],
   "vars": {
     "MCP_ORIGIN": "https://trantergrey-deck-mcp-trial.t-jackson.workers.dev",
-    "DECK_ORIGIN": "https://trantergrey.com"
+    "DECK_ORIGIN": "https://trantergrey.com",
+    "MICROSITE_CONTENT_ORIGIN": "https://trantergrey-microsite-content.t-jackson.workers.dev"
   },
   "d1_databases": [
-    { "binding": "TG_DATA", "database_name": "trantergrey-site-data", "database_id": "a7a66fec-71a4-464a-9c14-104d2e820c17" },
-    { "binding": "MCP_AUTH", "database_name": "trantergrey-deck-mcp-trial-auth", "database_id": "964917e4-e007-4b5f-9d8c-c1d2c202795d" }
+    {
+      "binding": "TG_DATA",
+      "database_name": "trantergrey-site-data",
+      "database_id": "a7a66fec-71a4-464a-9c14-104d2e820c17"
+    },
+    {
+      "binding": "MCP_AUTH",
+      "database_name": "trantergrey-deck-mcp-trial-auth",
+      "database_id": "964917e4-e007-4b5f-9d8c-c1d2c202795d"
+    },
+    {
+      "binding": "MICROSITE_DATA",
+      "database_name": "trantergrey-microsites",
+      "database_id": "307cab7b-f1ba-4fd2-b3a0-4f04a1e6bdff"
+    }
   ],
-  "observability": { "enabled": true, "redact_query_string": true, "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 }, "traces": { "enabled": true, "head_sampling_rate": 0.01 } },
-  "triggers": { "crons": ["17 5 * * *", "* * * * *"] }
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  },
+  "triggers": {
+    "crons": [
+      "17 5 * * *",
+      "* * * * *"
+    ]
+  },
+  "assets": {
+    "directory": "./design-images",
+    "binding": "DESIGN_ASSETS",
+    "run_worker_first": true
+  }
 }

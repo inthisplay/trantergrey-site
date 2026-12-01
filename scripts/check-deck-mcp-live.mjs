@@ -1,4 +1,9 @@
 // Owner-only production smoke check. Exercises OAuth and read tools; does not modify business records.
+// Explicit isolated test mode never calls the production endpoint below.
+if (process.argv.includes('--microsite-test')) {
+  await import('../experiments/microsite-publishing/check-live.mjs');
+  process.exit(0);
+}
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
@@ -12,7 +17,7 @@ const registration=await request('/register',{method:'POST',body:JSON.stringify(
 assert.equal(registration.status,201,'OAuth registration');
 const {client_id}=await registration.json();const verifier=crypto.randomUUID()+crypto.randomUUID();
 const challenge=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))).toString('base64url');
-const parameters={client_id,redirect_uri:redirectUri,response_type:'code',code_challenge_method:'S256',code_challenge:challenge,resource:origin+'/mcp',scope:process.argv.includes('--notifications')?'tg:personal notifications:send':'tg:personal'};
+const parameters={client_id,redirect_uri:redirectUri,response_type:'code',code_challenge_method:'S256',code_challenge:challenge,resource:origin+'/mcp',scope:['tg:personal',...(process.argv.includes('--notifications')?['notifications:send']:[]),...(process.argv.includes('--microsites')?['microsites:manage']:[])].join(' ')};
 const consent=await request('/authorize?'+new URLSearchParams(parameters));assert.equal(consent.status,200,'Consent page');
 const cookie=consent.headers.get('set-cookie').split(';')[0];const transaction=(await consent.text()).match(/name="transaction" value="([^"]+)"/)[1];
 const approved=await request('/authorize',{method:'POST',headers:{origin,cookie},body:new URLSearchParams({transaction,access_code:accessCode})});assert.equal(approved.status,303,'Consent redirect');
@@ -26,7 +31,7 @@ const access_token=renewed.access_token;console.log('Refresh token issued and ro
 const client=new Client({name:'tg-owner-readonly-smoke',version:'0.2.0'});
 try {
   await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${access_token}`}}}));
-  const {tools}=await client.listTools();assert.equal(tools.length,27);console.log('Discovered 27 authenticated tools.');
+  const {tools}=await client.listTools();assert.equal(tools.length,43);console.log('Discovered 43 authenticated tools.');
   const widgetUri=tools.find(tool=>tool.name==='get_deck_card')._meta.ui.resourceUri;
   assert.equal(tools.find(tool=>tool.name==='get_video')._meta.ui.resourceUri,widgetUri);
   assert.equal((await client.readResource({uri:widgetUri})).contents[0].mimeType,'text/html;profile=mcp-app');
@@ -38,6 +43,15 @@ try {
   const events=await client.request({method:'events/list',params:{}},z.object({events:z.array(z.object({name:z.string()}))}));
   assert.deepEqual(events.events.map(e=>e.name),['mux.asset.ready']);console.log('Authenticated event capability and discovery: passed');
   async function call(name,args={}) { const r=await client.callTool({name,arguments:args});assert.ok(!r.isError,`${name} failed`);console.log(`${name}: passed`);return r.structuredContent; }
+  if(process.argv.includes('--microsites')) {
+    await call('list_pages');await call('list_page_drafts');
+    const references=await client.callTool({name:'get_design_options',arguments:{}});assert.ok(!references.isError);assert.equal(references.content.filter(x=>x.type==='image').length,5);
+    const galleryUri=tools.find(t=>t.name==='get_design_options')._meta.ui.resourceUri;assert.equal((await client.readResource({uri:galleryUri})).contents[0].mimeType,'text/html;profile=mcp-app');
+    const check=await client.callTool({name:'check_page_slug',arguments:{slug:'readonly-check-'+crypto.randomUUID().slice(0,8)}});assert.ok(!check.isError);assert.match(JSON.parse(check.content[0].text).url,/^https:\/\/trantergrey.com\/p\//);
+    const picker=await call('search_microsite_videos',{limit:3});assert.equal(picker.enabled,true);
+    const video=picker.videos.find(v=>v.selectable);if(video)await call('get_microsite_video',{assetId:video.assetId});
+    console.log('Microsite listing, original gallery, production URL checks and live Mux picker passed without business writes.');
+  }
   if(process.argv.includes('--notifications'))await call('list_notification_recipients');
   const columns=await call('list_deck_columns');
   const cards=await call('search_deck_cards',{limit:1});

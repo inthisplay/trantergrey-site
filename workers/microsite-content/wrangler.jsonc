@@ -1,0 +1,54 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "trantergrey-microsite-content",
+  "account_id": "a90605e4d2ba86cb9f66a3e93614dedc",
+  "main": "index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "MICROSITE_DATA",
+      "database_name": "trantergrey-microsites",
+      "database_id": "307cab7b-f1ba-4fd2-b3a0-4f04a1e6bdff"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "MICROSITE_FILES",
+      "bucket_name": "trantergrey-microsites"
+    }
+  ],
+  "vars": {
+    "MICROSITE_ORIGIN": "https://trantergrey.com",
+    "CONTENT_ORIGIN": "https://trantergrey-microsite-content.t-jackson.workers.dev",
+    "MCP_ORIGIN": "https://trantergrey-deck-mcp-trial.t-jackson.workers.dev"
+  },
+  "services": [
+    {
+      "binding": "MICROSITE_AUTH",
+      "service": "trantergrey-deck-mcp-trial"
+    }
+  ],
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": false,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  },
+  "triggers": {
+    "crons": [
+      "23 5 * * *"
+    ]
+  }
+}

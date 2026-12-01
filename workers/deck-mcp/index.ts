@@ -1,3 +1,8 @@
+import { registerMicrositeTools } from '../../functions/_lib/microsites/mcp';
+import { micrositeEnvironment } from '../../functions/_lib/microsites/environment';
+import { createMuxLibraryProvider } from '../../functions/_lib/microsites/mux-picker';
+import { onboardingInstructions } from '../../functions/_lib/microsites/onboarding';
+import { micrositeSessionActive } from './auth';
 import { cleanupUnusedLogos, cleanupUnusedOAuthClients } from '../../functions/_lib/resource-retention';
 import { cleanupCatalogSnapshots } from '../../functions/_lib/catalog-retention';
 import { registerNotificationTools } from './notifications';
@@ -19,7 +24,7 @@ const instructions = 'TranterGrey personal MCP manages live Deck cards, videos a
 const securitySchemes = [{ type: 'oauth2', scopes: ['tg:personal'] }];
 
 export function createServer(env: TrialEnvironment, actor: ApiActor = mcpActor(), sessionId?: string) {
-  const server = new McpServer({ name: 'trantergrey-deck-trial', version: '0.8.0' }, { instructions });
+  const server = new McpServer({ name: 'trantergrey-deck-trial', version: '0.9.0' }, { instructions: instructions + (env.MICROSITE_DATA ? '\n'+onboardingInstructions+'\nUse save_page_draft for clickable private previews. Read the current draft before editing; save the same draftId/current expectedRevision to refresh it. Use publish_page_draft after separate publication approval. For existing pages create a draft with pageId and the unchanged slug. If the brief mentions Mux or video, open search_microsite_videos. Use the fixed original-image get_design_options gallery; never substitute other images. Microsite tools require microsites:manage consent; if denied ask the user to reconnect with that permission. Limits: 16 files, 16 KiB per file, 20 KiB source, 32 KiB whole MCP request. Bundle dependencies. Published pages are public/unlisted, without passwords.' : '') });
   registerDeckWidget(server, env.DECK_ORIGIN);
   server.registerTool('list_deck_columns', {
     title: 'List Deck columns', description: 'Get active Deck column names and IDs before creating a card. Does not read existing cards.',
@@ -55,6 +60,7 @@ export function createServer(env: TrialEnvironment, actor: ApiActor = mcpActor()
   registerTools(server, env, actor);
   registerNotificationTools(server, env, actor);
   registerEvents(server, env, sessionId);
+  if(env.MICROSITE_DATA && env.MICROSITE_FILES && env.MICROSITE_CONTENT_ORIGIN) registerMicrositeTools(server,micrositeEnvironment(env,sessionId),actor,createMuxLibraryProvider(env,actor,env.DECK_ORIGIN));
   return server;
 }
 
@@ -85,6 +91,13 @@ export default {
         const body = new Uint8Array(size); let offset = 0;
         for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.length; }
         request = new Request(request.url, { method: 'POST', headers: request.headers, body });
+      }
+      if (url.pathname.startsWith('/microsite-preview-access/')) {
+        const hash=url.pathname.slice('/microsite-preview-access/'.length);
+        if(request.method!=='GET'||!env.MICROSITE_DATA||!/^[a-f0-9]{64}$/.test(hash))return json({active:false},404);
+        const limited=await enforceRateLimit(env,'mcp','microsite_preview','all-preview-visitors',1200,false);if(limited)return limited;
+        const ticket=await env.MICROSITE_DATA.prepare('SELECT session_id FROM microsite_draft_tickets WHERE hash=? AND expires_at>?').bind(hash,Math.floor(Date.now()/1000)).first<{session_id:string}>();
+        return json({active:Boolean(ticket && (!ticket.session_id || await micrositeSessionActive(env,ticket.session_id)))});
       }
       const authResponse = await oauth(request, env);
       if (authResponse) {
@@ -127,6 +140,7 @@ export default {
     await cleanupCatalogSnapshots(env, 10000);
     await env.MCP_AUTH.prepare('DELETE FROM oauth_records WHERE expires_at <= ?').bind(Math.floor(Date.now() / 1000)).run();
     await env.MCP_AUTH.prepare("DELETE FROM oauth_records WHERE kind IN ('refresh','token') AND json_extract(data,'$.family') IS NOT NULL AND NOT EXISTS (SELECT 1 FROM oauth_records s WHERE s.kind='session' AND s.id=json_extract(oauth_records.data,'$.family'))").run();
+    if(env.MICROSITE_DATA)await env.MICROSITE_DATA.prepare('DELETE FROM microsite_draft_tickets WHERE expires_at<=?').bind(Math.floor(Date.now()/1000)).run();
     await cleanupUnusedOAuthClients(env);
     await cleanupUnusedLogos(env);
     } catch { await recordIntegrationEvent(env, 'mcp', 'scheduled_cleanup', 'server_error', 500); throw new Error('Integration cleanup failed'); }
