@@ -1,4 +1,5 @@
 'use client';
+import { createDeckBoardReader } from '@/lib/deck-board-reader';
 import { deckCollision, deckDropPlacement } from '@/lib/deck-drag';
 import { filmingDates } from '@/lib/filming-dates';
 import { cardSignal, type CardSignalFields } from '@/lib/card-signal';
@@ -15,7 +16,7 @@ import { UiIcon } from '@/components/UiIcon';
 import { DndContext, DragEndEvent, DragOverlay, DragOverEvent, DragStartEvent, KeyboardSensor, PointerSensor, TouchSensor, MouseSensor, MeasuringStrategy, useDroppable, useDndContext, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRetryId } from './useRetryId';
 import { useLiveRefresh } from './useLiveRefresh';
 import { ProductionCard } from './ProductionCard';
@@ -142,12 +143,7 @@ export function ProductionBoard() {
   const dragOpenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const mobileSensors = useSensors(useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }), useSensor(MouseSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
-  const loadBoard = useCallback((signal?: AbortSignal) => fetch('/api/admin/production-board', { cache: 'no-store', signal }).then(async (response) => {
-    if (response.status === 401) { location.replace('/login?next=/admin/production'); return null; }
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || 'Unable to open the production board.');
-    return payload as BoardData;
-  }), []);
+  const [loadBoard] = useState(() => createDeckBoardReader<BoardData>());
 
   useEffect(() => {
     setCardId(cardFromLocation());

@@ -1,10 +1,11 @@
+import { recordIntegrationEvent } from '../../_lib/integration-health';
 import { adminResponse, type AdminEnvironment } from '../../_lib/admin';
-import { readEnrichedMuxLibrary, readMuxBrowseAssetsById, readMuxLibraryBrowsePage } from '../../_lib/mux-library';
+import { reconcileMuxLibrary, readEnrichedMuxLibrary, readMuxBrowseAssetsById, readMuxLibraryBrowsePage } from '../../_lib/mux-library';
 import { readVideoProjectStore } from '../../_lib/mux-state';
 import type { MatchedMuxLibraryAsset } from '../../../lib/mux-matching';
 import type { VideoProject } from '../../../lib/video-projects-shared';
 
-type Context = { request: Request; env: AdminEnvironment };
+type Context = { request: Request; env: AdminEnvironment; waitUntil(promise: Promise<unknown>): void };
 
 type CommentItem = {
   id: string; kind: 'video' | 'ratio-group' | 'collection'; title: string; client: string | null; duration: number;
@@ -60,9 +61,10 @@ function commentItems(assets: MatchedMuxLibraryAsset[], projects: VideoProject[]
   return [...collectionItems, ...projectItems, ...looseItems];
 }
 
-export async function onRequestGet({ request, env }: Context) {
+export async function onRequestGet({ request, env, waitUntil }: Context) {
   const denied = await adminResponse(request, env);
   if (denied) return denied;
+  waitUntil(reconcileMuxLibrary(env).catch(() => recordIntegrationEvent(env, 'api', 'mux_catalog_refresh', 'server_error', 503)));
   try {
     const url = new URL(request.url);
     if (url.searchParams.get('commentItems') === '1') {
@@ -101,8 +103,8 @@ export async function onRequestGet({ request, env }: Context) {
     }
     const linkedAssets = await readMuxBrowseAssetsById(env, linkedIds);
     return Response.json({ ...page, assets: linkedAssets, projects: store.projects, collections: store.collections }, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch (error) {
-    console.error('Mux library request failed', error instanceof Error ? error.message : 'Unknown error');
-    return Response.json({ error: error instanceof Error ? error.message : 'Unable to read the Mux library.' }, { status: 502, headers: { 'Cache-Control': 'private, no-store' } });
+  } catch {
+    await recordIntegrationEvent(env, 'api', 'mux_library_read', 'server_error', 502);
+    return Response.json({ error: 'Unable to read the Mux library. Please retry.' }, { status: 502, headers: { 'Cache-Control': 'private, no-store' } });
   }
 }

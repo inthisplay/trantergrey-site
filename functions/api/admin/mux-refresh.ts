@@ -1,3 +1,4 @@
+import { recordIntegrationEvent } from '../../_lib/integration-health';
 import { adminResponse, type AdminEnvironment } from '../../_lib/admin';
 import { refreshMuxLibraryCatalog } from '../../_lib/mux-library';
 
@@ -9,10 +10,16 @@ export async function onRequestPost({ request, env }: Context) {
   if (denied) return denied;
 
   try {
-    const result = await refreshMuxLibraryCatalog(env);
+    // Explicit refreshes (including upload saves) must wait for a complete run.
+    let result = await refreshMuxLibraryCatalog(env);
+    for (let attempt = 0; result.refreshing && attempt < 25; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      result = await refreshMuxLibraryCatalog(env);
+    }
+    if (result.refreshing) return Response.json({ error: 'The catalog is still refreshing. Please retry.' }, { status: 503 });
     return Response.json({ ok: true, assetCount: result.assetCount });
-  } catch (error) {
-    console.error('Manual Mux library refresh failed', error);
+  } catch {
+    await recordIntegrationEvent(env, 'api', 'mux_catalog_refresh', 'server_error', 502);
     return Response.json({ error: 'Could not refresh the Mux cache.' }, { status: 502 });
   }
 }

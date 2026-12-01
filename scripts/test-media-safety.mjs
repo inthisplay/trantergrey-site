@@ -15,6 +15,7 @@ for(const [name,path] of Object.entries({replace:'functions/_lib/replace-video.t
 }
 after(()=>rm(dir,{recursive:true,force:true}));
 const migration=await readFile('migrations/0058_media_safety.sql','utf8');
+const consistency=await readFile('migrations/0064_mux_catalog_consistency.sql','utf8');
 function fixture(){
  const db=new DatabaseSync(':memory:');
  db.exec(`PRAGMA foreign_keys=ON;
@@ -35,6 +36,8 @@ function fixture(){
  INSERT INTO production_card_activity(id,card_id,event_type,occurred_at,actor_type,actor_id,asset_id,link_id) VALUES('history','other','video_linked','now','user','fixture','old','duplicate'),('target-history','other','video_linked','now','user','fixture','new','target');`);
  const project={id:'page',slug:'stable-url',title:'Page',client:'Client',description:'Brief',variants:[{assetId:'old',label:'Horizontal',order:0}],collectionIds:[],createdAt:'now',updatedAt:'now'};
  db.prepare('INSERT INTO mux_video_projects VALUES(?,?,?,?,?)').run(project.id,project.slug,JSON.stringify(project),'now','now');
+ db.exec('CREATE TABLE client_directory(name TEXT PRIMARY KEY)');
+ db.exec(consistency);
  let fail=false,race;
  const env={GOOGLE_CLIENT_ID:'fixture',GOOGLE_CLIENT_SECRET:'fixture',MUX_TOKEN_ID:'fixture',MUX_TOKEN_SECRET:'fixture',TG_DATA:{prepare(sql){let values=[];return {bind(...v){values=v;return this},async first(){return db.prepare(sql).get(...values)||null},async all(){return {results:db.prepare(sql).all(...values)}},async run(){return db.prepare(sql).run(...values)},execute(){return db.prepare(sql).all(...values)}}},async batch(stmts){race?.();race=null;db.exec('BEGIN');try{for(let i=0;i<stmts.length;i++){if(fail&&i===4)throw Error('injected');stmts[i].execute()}db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}}};
  return {db,env,fail:()=>{fail=true},race:fn=>{race=fn}};
@@ -47,6 +50,7 @@ after(()=>{globalThis.fetch=originalFetch});
 test('replacement retains originals, migrates links, preserves history, and retries without another Mux call',async()=>{
  const f=fixture();try{
  const result=await modules.replace.replaceVideo(f.env,'old','new','fixture');
+ assert.equal(JSON.parse(f.db.prepare("SELECT value FROM mux_library_assets WHERE asset_id='new' AND refresh_id='active'").get().value).id,'new');
  assert.equal(result.originalRetained,true);assert.equal(result.project.slug,'stable-url');
  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM production_card_video_links WHERE asset_id='old'").get().n,0);
  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM production_card_video_links WHERE asset_id='new'").get().n,2);

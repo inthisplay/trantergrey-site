@@ -1,3 +1,4 @@
+import { excludeMuxDeletions, muxCatalogRevision, recordMuxDeletion } from './mux-catalog-control';
 import { cleanupCatalogSnapshots } from './catalog-retention';
 import { normalizeProcessing } from '../../lib/mux-upload-status';
 import type { DownloadQuality } from '../../lib/watch-download';
@@ -94,6 +95,10 @@ function normalize(asset: MuxAsset): MuxLibraryAsset | null {
   };
 }
 
+class MuxHttpError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
 export async function muxFetch<T>(env: AdminEnvironment, path: string, init?: RequestInit) {
   const response = await fetch(`https://api.mux.com/video/v1/${path}`, {
     ...init,
@@ -102,7 +107,7 @@ export async function muxFetch<T>(env: AdminEnvironment, path: string, init?: Re
   const text = await response.text();
   const payload = text ? JSON.parse(text) as MuxResponse<T> : null;
   if (!response.ok && !(init?.method === 'DELETE' && response.status === 404)) {
-    throw new Error(payload?.error?.message || payload?.message || `Mux returned ${response.status}.`);
+    throw new MuxHttpError(payload?.error?.message || payload?.message || `Mux returned ${response.status}.`, response.status);
   }
   return payload?.data;
 }
@@ -120,7 +125,9 @@ async function readCachedMuxLibraryAssets(env: AdminEnvironment) {
   return { assets, fresh: refreshedAt > 0 && Date.now() - refreshedAt < muxLibraryCacheLifetimeMs };
 }
 
-async function writeMuxLibrarySnapshot(env: AdminEnvironment, assets: MuxLibraryAsset[]) {
+export class MuxCatalogChanged extends Error {}
+
+async function writeMuxLibrarySnapshot(env: AdminEnvironment, assets: MuxLibraryAsset[], revision: number) {
   const refreshId = crypto.randomUUID();
   const refreshedAt = new Date().toISOString();
   await env.TG_DATA.prepare('INSERT INTO mux_catalog_generations(kind,refresh_id,created_at) VALUES(?,?,?)').bind('snapshot', refreshId, refreshedAt).run();
@@ -131,10 +138,12 @@ async function writeMuxLibrarySnapshot(env: AdminEnvironment, assets: MuxLibrary
       'INSERT INTO mux_library_assets (asset_id, refresh_id, value, refreshed_at) VALUES (?, ?, ?, ?)'
     ).bind(asset.id, refreshId, JSON.stringify(asset), refreshedAt)));
   }
-  await env.TG_DATA.prepare(`INSERT INTO mux_library_snapshot_state (id, refresh_id, refreshed_at) VALUES (?, ?, ?)
+  await env.TG_DATA.prepare(`INSERT INTO mux_library_snapshot_state (id, refresh_id, refreshed_at) SELECT ?, ?, ? WHERE (SELECT revision FROM mux_catalog_control WHERE id='library') = ?
     ON CONFLICT(id) DO UPDATE SET refresh_id=excluded.refresh_id, refreshed_at=excluded.refreshed_at`)
-    .bind('library', refreshId, refreshedAt).run();
+    .bind('library', refreshId, refreshedAt, revision).run();
   await cleanupCatalogSnapshots(env, Math.max(2000, assets.length));
+  const current = await env.TG_DATA.prepare("SELECT refresh_id FROM mux_library_snapshot_state WHERE id='library'").first<MuxSnapshotRow>();
+  return current?.refresh_id === refreshId;
 }
 
 /** Marks the local catalog stale without throwing away the last good snapshot. */
@@ -143,9 +152,10 @@ export async function invalidateMuxLibraryCache(env: AdminEnvironment) {
     .bind('1970-01-01T00:00:00.000Z', 'library').run();
 }
 
-export async function getMuxLibraryAssets(env: AdminEnvironment, options: { forceRefresh?: boolean } = {}) {
+export async function getMuxLibraryAssets(env: AdminEnvironment, options: { forceRefresh?: boolean; allowStale?: boolean; requirePublication?: boolean } = {}) {
   const cached = options.forceRefresh ? null : await readCachedMuxLibraryAssets(env);
-  if (cached?.fresh) return cached.assets;
+  if (cached && (cached.fresh || options.allowStale)) return excludeMuxDeletions(env, cached.assets);
+  const revision = await muxCatalogRevision(env);
   const assets: MuxLibraryAsset[] = [];
   const seen = new Set<string>();
   let cursor: string | null = null;
@@ -159,10 +169,36 @@ export async function getMuxLibraryAssets(env: AdminEnvironment, options: { forc
     cursor = payload.next_cursor || null;
     if (!cursor || pageAssets.length === 0) break;
   }
-  const sorted = assets.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
-  try { await writeMuxLibrarySnapshot(env, sorted); }
-  catch (error) { console.error('Mux catalog snapshot write failed', error instanceof Error ? error.message : 'Unknown error'); }
-  return sorted;
+  const observations = await env.TG_DATA.prepare('SELECT asset_id,value FROM mux_asset_observations').all<{ asset_id: string; value: string }>();
+  const listed = new Map(assets.map(asset => [asset.id, asset]));
+  const acknowledged: Array<{ asset_id: string; value: string }> = [];
+  for (const row of observations.results) {
+    const observed = JSON.parse(row.value) as MuxLibraryAsset;
+    let remote = listed.get(row.asset_id);
+    if (!remote) {
+      // A single-asset read distinguishes list propagation lag from a missed
+      // deletion webhook, without scanning the catalog again.
+      try {
+        const raw = await muxFetch<MuxAsset>(env, `assets/${row.asset_id}`);
+        remote = raw ? normalize(raw) ?? undefined : undefined;
+      } catch (error) {
+        if (!(error instanceof MuxHttpError) || error.status !== 404) throw error;
+        await recordMuxDeletion(env, row.asset_id);
+        continue;
+      }
+      listed.set(row.asset_id, remote ?? observed);
+      continue;
+    }
+    if (observed.status === 'ready' && remote.status !== 'ready') listed.set(row.asset_id, observed);
+    else acknowledged.push(row);
+  }
+  const sorted = [...listed.values()].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const published = await writeMuxLibrarySnapshot(env, sorted, revision);
+  if (published) {
+    for (const row of acknowledged) await env.TG_DATA.prepare('DELETE FROM mux_asset_observations WHERE asset_id=? AND value=?').bind(row.asset_id, row.value).run();
+  }
+  if (!published && options.requirePublication) throw new MuxCatalogChanged('The catalog changed during refresh.');
+  return excludeMuxDeletions(env, sorted);
 }
 
 async function readMuxLibraryPage(env: AdminEnvironment, query: string): Promise<MuxResponse<MuxAsset[]>> {
@@ -192,14 +228,33 @@ async function readMuxLibraryPage(env: AdminEnvironment, query: string): Promise
 
 export async function getMuxLibraryAsset(env: AdminEnvironment, assetId: string) {
   validId(assetId);
+  if (!(await excludeMuxDeletions(env, [{ id: assetId }])).length) throw new Error('Video not found.');
   const raw = await muxFetch<MuxAsset>(env, `assets/${assetId}`);
   const asset = raw ? normalize(raw) : null;
   if (!asset) throw new Error('Mux did not return the requested asset.');
   return asset;
 }
 
+/** Persist a live upload observation so the grid need not wait for a full scan. */
+export async function rememberMuxLibraryAsset(env: AdminEnvironment, asset: MuxLibraryAsset) {
+  await env.TG_DATA.batch([
+    env.TG_DATA.prepare('INSERT INTO mux_asset_observations(asset_id,value) VALUES(?,?) ON CONFLICT(asset_id) DO UPDATE SET value=excluded.value').bind(asset.id, JSON.stringify(asset)),
+    env.TG_DATA.prepare(`INSERT INTO mux_library_assets(asset_id,refresh_id,value,refreshed_at)
+    SELECT ?,refresh_id,?,? FROM mux_library_snapshot_state WHERE id='library' AND refresh_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions WHERE asset_id=?)
+    ON CONFLICT(asset_id,refresh_id) DO UPDATE SET value=excluded.value,refreshed_at=excluded.refreshed_at
+    WHERE mux_library_assets.value<>excluded.value`)
+    .bind(asset.id, JSON.stringify(asset), new Date().toISOString(), asset.id),
+  ]);
+}
+
 export async function deleteMuxAssets(env: AdminEnvironment, ids: string[]) {
-  for (const id of ids) { validId(id); await muxFetch(env, `assets/${id}`, { method: 'DELETE' }); }
+  for (const id of ids) {
+    validId(id);
+    if (!(await excludeMuxDeletions(env, [{ id }])).length) continue;
+    await muxFetch(env, `assets/${id}`, { method: 'DELETE' });
+    await recordMuxDeletion(env, id);
+  }
 }
 
 export async function createMuxPublicPlaybackId(env: AdminEnvironment, assetId: string) {

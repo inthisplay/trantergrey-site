@@ -31,6 +31,8 @@ export async function replaceVideo(env: AdminEnvironment, assetId: string, repla
   const sql = env.TG_DATA;
   const references = "EXISTS (SELECT 1 FROM json_each(mux_video_projects.value,'$.variants') WHERE json_extract(json_each.value,'$.assetId')=?)";
   const statements = [
+    sql.prepare('INSERT INTO mux_asset_observations(asset_id,value) VALUES(?,?) ON CONFLICT(asset_id) DO UPDATE SET value=excluded.value').bind(replacementId,JSON.stringify(replacement)),
+    sql.prepare(`INSERT INTO mux_library_assets(asset_id,refresh_id,value,refreshed_at) SELECT ?,refresh_id,?,? FROM mux_library_snapshot_state WHERE id='library' AND refresh_id IS NOT NULL ON CONFLICT(asset_id,refresh_id) DO UPDATE SET value=excluded.value,refreshed_at=excluded.refreshed_at`).bind(replacementId,JSON.stringify(replacement),now),
     sql.prepare('INSERT INTO mux_asset_replacements(asset_id,replacement_asset_id,result_json,actor_email,created_at) VALUES(?,?,?,?,?)').bind(assetId, replacementId, JSON.stringify(result), actorEmail, now),
     sql.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM mux_video_projects WHERE ${references}) != ? OR EXISTS(SELECT 1 FROM mux_video_projects WHERE ${references}) THEN json('stale replacement') END`).bind(assetId, affected.length, replacementId),
     ...affected.map(p => sql.prepare("SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM mux_video_projects WHERE id=? AND json(value)=json(?)) THEN json('stale replacement') END").bind(p.id, JSON.stringify(p))),

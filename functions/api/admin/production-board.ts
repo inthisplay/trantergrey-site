@@ -1,3 +1,4 @@
+import { deckRevision, deckRevisionMatches } from '../../_lib/deck-revision';
 import { adminResponse, type AdminEnvironment } from '../../_lib/admin';
 import { readClientDirectory } from '../../_lib/client-directory';
 
@@ -6,6 +7,20 @@ type Row = { sourceId: string; name: string; color: string | null; position: num
 
 export async function onRequestGet({ request, env }: Context): Promise<Response> {
   const denied = await adminResponse(request, env); if (denied) return denied;
+  // Retry if a writer commits between the individual board queries. Never label
+  // a mixed or older response with the revision of a newer committed board.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const revision = await deckRevision(env);
+    const etag = `"deck-board-v1-${revision}"`;
+    const headers = { 'ETag': etag, 'Cache-Control': 'private, no-store', 'Vary': 'Cookie, Authorization' };
+    if (deckRevisionMatches(request, etag)) return new Response(null, { status: 304, headers });
+    const board = await readBoard(env);
+    if (await deckRevision(env) === revision) return Response.json(board, { headers });
+  }
+  return Response.json({ error: 'The board is changing. Please try again.' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
+}
+
+async function readBoard(env: AdminEnvironment) {
   const columns = await env.TG_DATA.prepare(`SELECT c.source_id AS sourceId, COALESCE(co.name, c.name) AS name, co.color, c.position, COUNT(p.source_id) AS cardsCount
     FROM production_columns c LEFT JOIN production_column_overrides co ON co.column_source_id = c.source_id
     LEFT JOIN production_cards p ON COALESCE((SELECT o.column_source_id FROM production_card_overrides o WHERE o.card_source_id = p.source_id), p.column_source_id) = c.source_id AND NOT EXISTS (SELECT 1 FROM production_card_overrides deleted WHERE deleted.card_source_id=p.source_id AND deleted.deleted_at IS NOT NULL)
@@ -27,5 +42,5 @@ export async function onRequestGet({ request, env }: Context): Promise<Response>
     env.TG_DATA.prepare('SELECT nickname AS name FROM admin_team_directory').all<{ name: string }>(),
   ]);
   const assignees = [...new Set(teamMembers.results.map((member) => member.name.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  return Response.json({ columns: columns.results, cards: cards.results, clients, assignees });
+  return { columns: columns.results, cards: cards.results, clients, assignees };
 }

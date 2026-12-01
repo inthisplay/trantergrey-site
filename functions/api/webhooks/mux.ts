@@ -1,3 +1,4 @@
+import { recordMuxDeletion } from '../../_lib/mux-catalog-control';
 import { enqueueMuxReady, deliverEvents } from '../../_lib/mcp-events';
 import { recordIntegrationEvent } from '../../_lib/integration-health';
 import { invalidateMuxBrowseIndex, refreshMuxLibraryCatalog } from '../../_lib/mux-library';
@@ -46,10 +47,12 @@ export async function onRequestPost({ request, env, waitUntil }: Context) {
   let event: { type?: string; id?: string; created_at?: string; data?: { id?: string } };
   try {event=JSON.parse(rawBody);if(!event || typeof event.type!=='string')throw new Error();}
   catch {return Response.json({error:'Invalid webhook body.'},{status:400});}
+  if(event.type==='video.asset.deleted' && (typeof event.data?.id !== 'string' || !/^[A-Za-z0-9]{1,255}$/.test(event.data.id))) return Response.json({error:'Invalid asset-deleted event.'},{status:400});
   if(event.type==='video.asset.ready' && (typeof event.id!=='string' || typeof event.data?.id!=='string' || !/^[A-Za-z0-9_-]{1,255}$/.test(event.data.id) || typeof event.created_at!=='string' || !Number.isFinite(Date.parse(event.created_at)))) {
     return Response.json({error:'Invalid asset-ready event.'},{status:400});
   }
   try {
+    if (event.type === 'video.asset.deleted') await recordMuxDeletion(env, event.data!.id!);
     if(event.type==='video.asset.ready') {
       if(!env.MCP_AUTH)throw new Error();
       const eventEnv={...env,MCP_AUTH:env.MCP_AUTH};

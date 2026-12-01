@@ -13,12 +13,11 @@ import { columnColorStyle } from '@/lib/deck-colors';
 import type { CSSProperties } from 'react';
 import { useDeckReturnAnimation } from './useDeckReturnAnimation';
 import { TeamAppCard } from './TeamAppCard';
-import { cardSignal, type CardSignalFields } from '@/lib/card-signal';
+import { cardSignal } from '@/lib/card-signal';
+import { useLiveRefresh } from './useLiveRefresh';
+import { createTeamDeckReader, type TeamDeckColumn as Column, type TeamDeckCard as Card, type TeamDeckBucket as ColumnCards } from '@/lib/team-deck-reader';
 import { filmingDates } from '@/lib/filming-dates';
 
-type Column = { id: string; name: string; cardCount: number; color?: string | null };
-type Card = CardSignalFields & { id: string; title: string; client: string; columnSourceId: string; dueOn: string | null };
-type ColumnCards = { items: Card[]; nextCursor: string | null; loading?: boolean };
 type DropTargetData = { columnSourceId?: string };
 
 function DraggableDeckCard({ card, done }: { card: Card; done: boolean }) {
@@ -38,6 +37,10 @@ export function TeamAppKanban() {
   const { boardRef, prepareReturn } = useDeckReturnAnimation();
   const [colorColumn, setColorColumn] = useState<Column | null>(null);
   const [columns, setColumns] = useState<Column[] | null>(null); const [cardsByColumn, setCardsByColumn] = useState<Record<string, ColumnCards>>({}); const [openColumns, setOpenColumns] = useState<Record<string, boolean>>({}); const [error, setError] = useState(''); const [cardId, setCardId] = useState(''); const [activeDragId, setActiveDragId] = useState(''); const [dropColumnId, setDropColumnId] = useState('');
+  const [reader] = useState(createTeamDeckReader);
+  const appliedSnapshot = useRef<Awaited<ReturnType<typeof reader.read>>>(null);
+  const writeEpoch = useRef(0);
+  const [movingCard, setMovingCard] = useState(false);
   const cardsByColumnRef = useRef<Record<string, ColumnCards>>({});
   useEffect(() => { cardsByColumnRef.current = cardsByColumn; }, [cardsByColumn]);
   const [focusTarget, setFocusTarget] = useState('');
@@ -46,22 +49,30 @@ export function TeamAppKanban() {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 7 } }));
   const touchSensors = useSensors(useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }), useSensor(MouseSensor, { activationConstraint: { distance: 7 } }));
   const loadColumn = useCallback(async (columnId: string, append = false) => {
+    const epoch = writeEpoch.current;
     const previous = cardsByColumnRef.current[columnId]; const cursor = append ? previous?.nextCursor || '' : '';
     if (previous?.loading || (append && !cursor)) return;
     setCardsByColumn((current) => ({ ...current, [columnId]: { ...(current[columnId] || { items: [], nextCursor: null }), loading: true } }));
     try {
       const response = await fetch(`/api/internal/v1/cards?columnId=${encodeURIComponent(columnId)}&limit=30${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { cache: 'no-store' });
       if (response.status === 401) { location.assign(`/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`); return; }
-      const payload = await response.json(); if (!response.ok) throw new Error(payload.error?.message || 'Unable to load cards.');
+      const payload = await response.json(); if (epoch !== writeEpoch.current) return; if (!response.ok) throw new Error(payload.error?.message || 'Unable to load cards.');
       setCardsByColumn((current) => ({ ...current, [columnId]: { items: append ? [...(current[columnId]?.items || []), ...payload.data] : payload.data, nextCursor: payload.meta?.nextCursor || null } }));
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to load cards.'); setCardsByColumn((current) => ({ ...current, [columnId]: { ...(current[columnId] || { items: [], nextCursor: null }), loading: false } })); }
   }, []);
-  const loadBoard = useCallback(async () => {
-    const response = await fetch('/api/internal/v1/boards/production', { cache: 'no-store' }); if (response.status === 401) { location.assign(`/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`); return; }
-    const payload = await response.json(); if (!response.ok) throw new Error(payload.error?.message || 'Unable to load The Deck.'); const nextColumns = payload.data.columns as Column[]; setColumns(nextColumns); await Promise.all(nextColumns.filter((column) => ['in progress', 'edit'].includes(column.name.toLowerCase())).map((column) => loadColumn(column.id)));
-  }, [loadColumn]);
+  const loadBoard = useCallback(async (signal?: AbortSignal) => {
+    const next = await reader.read(cardsByColumnRef.current, signal);
+    if (!next || signal?.aborted) return;
+    setError('');
+    if (next === appliedSnapshot.current) return;
+    appliedSnapshot.current = next;
+    cardsByColumnRef.current = next.cardsByColumn;
+    setCardsByColumn(next.cardsByColumn);
+    setColumns(next.columns);
+  }, [reader]);
   useEffect(() => { const params = new URLSearchParams(location.search); setCardId(params.get('card') || ''); setFocusTarget(params.get('focus') || ''); }, []);
   useEffect(() => { void loadBoard().catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to load The Deck.')); }, [loadBoard]);
+  useLiveRefresh(loadBoard, Boolean(columns) && !cardId && !activeDragId && !movingCard && !colorColumn && !Object.values(cardsByColumn).some(bucket => bucket.loading));
   if (cardId) return <TeamAppCard id={cardId} focusTarget={focusTarget} />;
   const cards = Object.values(cardsByColumn).flatMap((bucket) => bucket.items);
   const moveCard = async (event: DragEndEvent) => {
@@ -71,11 +82,14 @@ export function TeamAppKanban() {
     const sourceIndex = cardsByColumn[card.columnSourceId]?.items.findIndex(item => item.id === card.id) ?? -1;
     const originalOverIndex = cardsByColumn[columnSourceId]?.items.findIndex(item => item.id === event.over?.id) ?? -1;
     const beforeCardId = overIndex < 0 ? undefined : card.columnSourceId === columnSourceId && sourceIndex < originalOverIndex ? destination[overIndex + 1]?.id : destination[overIndex].id;
-    setError(''); try { const response = await fetch(`/api/internal/v1/cards/${encodeURIComponent(card.id)}/move`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ columnSourceId, beforeCardId }) }); const payload = await response.json(); if (!response.ok) throw new Error(payload.error?.message || 'Unable to move this card.'); const moved = ({ ...card, ...payload.data?.card, columnSourceId }) as Card;
+    writeEpoch.current++; reader.invalidate(); setMovingCard(true);
+    setError(''); try { const response = await fetch(`/api/internal/v1/cards/${encodeURIComponent(card.id)}/move`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ columnSourceId, beforeCardId, expectedUpdatedAt: card.updatedAt ?? '' }) }); const payload = await response.json(); if (!response.ok) throw new Error(payload.error?.message || 'Unable to move this card.'); const moved = ({ ...card, ...payload.data?.card, columnSourceId }) as Card;
       setCardsByColumn((current) => { const next = { ...current }; if (next[card.columnSourceId]) next[card.columnSourceId] = { ...next[card.columnSourceId], items: next[card.columnSourceId].items.filter((item) => item.id !== card.id) }; if (next[columnSourceId]) next[columnSourceId] = { ...next[columnSourceId], items: (() => { const items = next[columnSourceId].items.filter(item => item.id !== card.id); const index = beforeCardId ? items.findIndex(item => item.id === beforeCardId) : -1; items.splice(index < 0 ? items.length : index, 0, moved); return items; })() }; return next; }); if (payload.data?.counts) setColumns((current) => current?.map((column) => ({ ...column, cardCount: payload.data.counts[column.id] ?? column.cardCount })) || null);
+      await loadBoard();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to move this card.'); }
+    finally { setMovingCard(false); }
   };
   const activeDragCard = cards.find((card) => card.id === activeDragId);
   const splitDrag = compactTouch && Boolean(activeDragCard);
-  return <section className={`${styles.page} ${styles.deckPage}`}><header className={styles.header}><img src="/favicon.svg" alt="TranterGrey" /><div><p className={styles.eyebrow}>Production workspace</p><h1 className={styles.title}>The Deck</h1></div></header>{error ? <p className={styles.empty}>{error}</p> : !columns ? <p className={styles.empty}>Loading The Deck…</p> : <DndContext sensors={compactTouch ? touchSensors : sensors} measuring={splitDrag ? { droppable: { strategy: MeasuringStrategy.Always } } : undefined} autoScroll={splitDrag ? { canScroll: element => element.classList.contains(deck.cardList), threshold: { x: 0, y: .2 } } : undefined} collisionDetection={args => { const hits = pointerWithin(args); const cardHits = hits.filter(hit => hit.id !== args.active.id && args.droppableContainers.find(container => container.id === hit.id)?.data.current?.type === 'card'); return cardHits.length ? cardHits : hits.some(hit => hit.id === args.active.id) ? hits.filter(hit => hit.id === args.active.id) : hits; }} onDragStart={(event) => { setActiveDragId(String(event.active.id)); setDropColumnId(''); }} onDragOver={(event: DragOverEvent) => setDropColumnId(((event.over?.data.current as DropTargetData | undefined)?.columnSourceId) || '')} onDragCancel={() => { prepareReturn(splitDrag); setActiveDragId(''); setDropColumnId(''); }} onDragEnd={(event) => { prepareReturn(splitDrag); setActiveDragId(''); setDropColumnId(''); void moveCard(event); }}><div ref={boardRef} className={`${styles.board}${splitDrag ? ` ${deck.splitDrag}` : ''}`} style={splitDrag ? { gridTemplateRows: `repeat(${Math.max(1, columns.length - 1)}, minmax(0, 1fr))` } : undefined}>{columns.map((column) => { const isOpen = splitDrag ? column.id === activeDragCard?.columnSourceId : openColumns[column.id] ?? ['in progress', 'edit'].includes(column.name.toLowerCase()); return <DeckColumn column={column} cards={cardsByColumn[column.id]} isOpen={isOpen} isDropTarget={dropColumnId === column.id} activeDragColumnId={activeDragCard?.columnSourceId || ''} onToggle={(open) => { if (splitDrag) return; setOpenColumns((current) => ({ ...current, [column.id]: open })); if (open && !cardsByColumn[column.id]) void loadColumn(column.id); }} onChangeColor={() => setColorColumn(column)} onLoadMore={() => void loadColumn(column.id, true)} key={column.id} />; })}</div><DragOverlay dropAnimation={null} zIndex={1200}>{activeDragCard && <article className={`${styles.card} ${deck.dragOverlay}`}><b>{activeDragCard.title}</b><small>{activeDragCard.client || 'Internal'}</small></article>}</DragOverlay></DndContext>}{colorColumn && <ColumnColorDialog columnId={colorColumn.id} name={colorColumn.name} color={colorColumn.color} onClose={() => setColorColumn(null)} onSaved={(color) => setColumns((current) => current?.map((column) => column.id === colorColumn.id ? { ...column, color } : column) || null)} />}</section>;
+  return <section className={`${styles.page} ${styles.deckPage}`}><header className={styles.header}><img src="/favicon.svg" alt="TranterGrey" /><div><p className={styles.eyebrow}>Production workspace</p><h1 className={styles.title}>The Deck</h1></div></header>{error ? <p className={styles.empty}>{error}</p> : !columns ? <p className={styles.empty}>Loading The Deck…</p> : <DndContext sensors={compactTouch ? touchSensors : sensors} measuring={splitDrag ? { droppable: { strategy: MeasuringStrategy.Always } } : undefined} autoScroll={splitDrag ? { canScroll: element => element.classList.contains(deck.cardList), threshold: { x: 0, y: .2 } } : undefined} collisionDetection={args => { const hits = pointerWithin(args); const cardHits = hits.filter(hit => hit.id !== args.active.id && args.droppableContainers.find(container => container.id === hit.id)?.data.current?.type === 'card'); return cardHits.length ? cardHits : hits.some(hit => hit.id === args.active.id) ? hits.filter(hit => hit.id === args.active.id) : hits; }} onDragStart={(event) => { writeEpoch.current++; reader.invalidate(); setActiveDragId(String(event.active.id)); setDropColumnId(''); }} onDragOver={(event: DragOverEvent) => setDropColumnId(((event.over?.data.current as DropTargetData | undefined)?.columnSourceId) || '')} onDragCancel={() => { prepareReturn(splitDrag); setActiveDragId(''); setDropColumnId(''); }} onDragEnd={(event) => { prepareReturn(splitDrag); setActiveDragId(''); setDropColumnId(''); void moveCard(event); }}><div ref={boardRef} className={`${styles.board}${splitDrag ? ` ${deck.splitDrag}` : ''}`} style={splitDrag ? { gridTemplateRows: `repeat(${Math.max(1, columns.length - 1)}, minmax(0, 1fr))` } : undefined}>{columns.map((column) => { const isOpen = splitDrag ? column.id === activeDragCard?.columnSourceId : openColumns[column.id] ?? ['in progress', 'edit'].includes(column.name.toLowerCase()); return <DeckColumn column={column} cards={cardsByColumn[column.id]} isOpen={isOpen} isDropTarget={dropColumnId === column.id} activeDragColumnId={activeDragCard?.columnSourceId || ''} onToggle={(open) => { if (splitDrag) return; setOpenColumns((current) => ({ ...current, [column.id]: open })); if (open && !cardsByColumn[column.id]) void loadColumn(column.id); }} onChangeColor={() => setColorColumn(column)} onLoadMore={() => void loadColumn(column.id, true)} key={column.id} />; })}</div><DragOverlay dropAnimation={null} zIndex={1200}>{activeDragCard && <article className={`${styles.card} ${deck.dragOverlay}`}><b>{activeDragCard.title}</b><small>{activeDragCard.client || 'Internal'}</small></article>}</DragOverlay></DndContext>}{colorColumn && <ColumnColorDialog columnId={colorColumn.id} name={colorColumn.name} color={colorColumn.color} onClose={() => setColorColumn(null)} onSaved={(color) => { writeEpoch.current++; reader.invalidate(); setColumns((current) => current?.map((column) => column.id === colorColumn.id ? { ...column, color } : column) || null); }} />}</section>;
 }

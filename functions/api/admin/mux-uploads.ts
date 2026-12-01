@@ -1,5 +1,6 @@
+import { recordIntegrationEvent } from '../../_lib/integration-health';
 import { adminResponse, adminSession, origin, type AdminEnvironment } from '../../_lib/admin';
-import { createMuxDirectUpload, getMuxDirectUploadStatus, getMuxLibraryAsset, invalidateMuxLibraryCache } from '../../_lib/mux';
+import { createMuxDirectUpload, getMuxDirectUploadStatus, getMuxLibraryAsset, rememberMuxLibraryAsset, invalidateMuxLibraryCache } from '../../_lib/mux';
 import { invalidateMuxBrowseIndex, refreshMuxLibraryCatalog } from '../../_lib/mux-library';
 
 type Context = { request: Request; env: AdminEnvironment; waitUntil(promise: Promise<unknown>): void };
@@ -13,9 +14,7 @@ async function refreshCatalogAtUploadMilestone(env: AdminEnvironment, waitUntil:
   waitUntil((async () => {
     await Promise.all([invalidateMuxLibraryCache(env), invalidateMuxBrowseIndex(env)]);
     await refreshMuxLibraryCatalog(env);
-  })().catch(() => {
-    console.error(`Mux ${milestone} catalog refresh failed`);
-  }));
+  })().catch(() => recordIntegrationEvent(env, 'api', 'mux_catalog_refresh', 'server_error', 503)));
 }
 
 export async function onRequestPost({ request, env }: Context) {
@@ -41,6 +40,7 @@ export async function onRequestGet({ request, env, waitUntil }: Context) {
     if (!/^[A-Za-z0-9]+$/.test(requestedAsset || uploadId)) return Response.json({ error: 'Invalid upload or asset ID.' }, { status: 400 });
     if (requestedAsset) {
       const asset = await getMuxLibraryAsset(env, requestedAsset);
+      await rememberMuxLibraryAsset(env, asset);
       return Response.json({ assetId: asset.id, ready: asset.status === 'ready' && asset.playbackPolicy === 'public' && Boolean(asset.playbackId), status: asset.status, processing: asset.processing, playbackId: asset.playbackId, playbackPolicy: asset.playbackPolicy, duration: asset.duration }, { headers: { 'Cache-Control': 'private, no-store' } });
     }
     const upload = await getMuxDirectUploadStatus(env, uploadId);
@@ -50,6 +50,7 @@ export async function onRequestGet({ request, env, waitUntil }: Context) {
     // from the library (or did not have public playback yet).
     if (!assetId) return Response.json({ assetId: null, ready: false, status: upload.status }, { headers: { 'Cache-Control': 'private, no-store' } });
     const asset = await getMuxLibraryAsset(env, assetId);
+    await rememberMuxLibraryAsset(env, asset);
     const ready = asset.status === 'ready' && asset.playbackPolicy === 'public' && Boolean(asset.playbackId);
     await env.TG_DATA.prepare('UPDATE mux_asset_ingests SET asset_id = ? WHERE upload_id = ?').bind(assetId, uploadId).run();
     // During encoding, the first rebuild lets the library render its existing

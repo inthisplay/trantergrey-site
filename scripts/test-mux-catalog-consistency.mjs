@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { test, after } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+const dir = await mkdtemp(join(tmpdir(), 'tg-catalog-'));
+await build({ entryPoints: ['functions/_lib/mux.ts', 'functions/_lib/mux-library.ts', 'functions/_lib/mux-state.ts', 'functions/api/mux/library.ts'], bundle: true, platform: 'node', format: 'esm', outbase: 'functions', outdir: dir });
+const mux = await import(pathToFileURL(join(dir, '_lib/mux.js')));
+const library = await import(pathToFileURL(join(dir, '_lib/mux-library.js')));
+const route = await import(pathToFileURL(join(dir, 'api/mux/library.js')));
+const state = await import(pathToFileURL(join(dir, '_lib/mux-state.js')));
+after(() => rm(dir, { recursive: true, force: true }));
+const migrations = await Promise.all(['0018_mux_library_snapshot', '0019_mux_library_browse_index', '0058_media_safety', '0064_mux_catalog_consistency'].map(name => readFile(`migrations/${name}.sql`, 'utf8')));
+function fixture(t) {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(`CREATE TABLE mux_asset_metadata(asset_id TEXT PRIMARY KEY,client TEXT,title TEXT,tags TEXT,status TEXT,thumbnail_time REAL,downloads_enabled INTEGER,updated_at TEXT);
+    CREATE TABLE mux_video_projects(id TEXT PRIMARY KEY,slug TEXT,value TEXT,created_at TEXT,updated_at TEXT);
+    CREATE TABLE mux_video_collections(id TEXT PRIMARY KEY,slug TEXT,value TEXT,created_at TEXT,updated_at TEXT);
+    CREATE TABLE client_directory(name TEXT PRIMARY KEY);
+    CREATE TABLE archive_imports(asset_id TEXT,vimeo_id TEXT,upload_id TEXT);
+    CREATE TABLE archive_videos(vimeo_id TEXT,title TEXT,created_at TEXT,client TEXT,folder TEXT);`);
+  migrations.forEach(sql => db.exec(sql));
+  let hook = () => {};
+  const env = { MUX_TOKEN_ID: 'fixture', MUX_TOKEN_SECRET: 'fixture', TG_DATA: {
+    prepare(sql) {
+      let values = [];
+      return { bind(...args) { values = args; return this; },
+        async first() { hook(sql); return db.prepare(sql).get(...values) ?? null; },
+        async all() { hook(sql); return { results: db.prepare(sql).all(...values) }; },
+        async run() { hook(sql); return db.prepare(sql).run(...values); },
+        execute() { return db.prepare(sql).all(...values); },
+      };
+    },
+    async batch(statements) {
+      db.exec('BEGIN');
+      try { const results = statements.map(statement => statement.execute()); db.exec('COMMIT'); return results; }
+      catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+  }};
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async url => {
+    calls++;
+    if (!String(url).includes('assets?')) return Response.json({data:{id:String(url).split('/').at(-1),status:'ready',created_at:1,meta:{name:'Original'},playback_ids:[{id:'play',policy:'public'}]}});
+    return Response.json({ data: [{ id: 'asset', status: 'ready', created_at: 1, meta: { name: 'Original' }, playback_ids: [{ id: 'play', policy: 'public' }] }] });
+  });
+  return { env, db, hook(fn) { hook = fn; }, calls: () => calls };
+}
+test('saved metadata and collection/group edits survive an older index publication and reload', async t => {
+  const f = fixture(t);
+  await mux.getMuxLibraryAssets(f.env);
+  await library.readMuxLibraryBrowsePage(f.env, {});
+  await state.patchMuxMetadata(f.env, 'asset', { title: 'Saved title', tags: ['saved'], status: 'published' });
+  let raced = false;
+  f.hook(sql => {
+    if (!raced && sql.startsWith('INSERT INTO mux_library_browse_state')) {
+      raced = true;
+      f.db.prepare("UPDATE mux_asset_metadata SET title='Newest title' WHERE asset_id='asset'").run();
+      f.db.prepare('INSERT INTO mux_video_collections VALUES(?,?,?,?,?)').run('collection','collection',JSON.stringify({id:'collection',name:'New collection',slug:'collection',tags:['new']}),'now','now');
+      f.db.prepare('INSERT INTO mux_video_projects VALUES(?,?,?,?,?)').run('group','group',JSON.stringify({id:'group',slug:'group',title:'New group',variants:[{assetId:'asset'}],collectionIds:['collection']}),'now','now');
+    }
+  });
+  const page = await library.readMuxLibraryBrowsePage(f.env, {});
+  assert.equal(raced, true);
+  assert.equal(page.assets[0].title, 'Newest title');
+  assert.equal(page.assets[0].libraryStatus, 'published');
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env, { query: 'New group' })).total, 1);
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).assets[0].title, 'Newest title');
+  assert.equal(f.calls(), 1, 'edits and reloads use the local snapshot');
+});
+test('confirmed deletion survives stale Mux listings, concurrent refreshes, and a fresh reader', async t => {
+  const f = fixture(t);
+  await mux.getMuxLibraryAssets(f.env);
+  await library.readMuxLibraryBrowsePage(f.env, {});
+  await mux.deleteMuxAssets(f.env, ['asset']);
+  assert.deepEqual(await mux.getMuxLibraryAssets(f.env, { forceRefresh: true }), []);
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).total, 0);
+  await assert.rejects(mux.getMuxLibraryAsset(f.env, 'asset'), /not found/);
+  const calls = f.calls();
+  await mux.deleteMuxAssets(f.env, ['asset']);
+  assert.equal(f.calls(), calls, 'retry skips confirmed deletion');
+});
+test('a snapshot started before an edit cannot publish over the newer revision', async t => {
+  const f = fixture(t);
+  await mux.getMuxLibraryAssets(f.env);
+  const before = f.db.prepare('SELECT refresh_id FROM mux_library_snapshot_state').get().refresh_id;
+  let raced = false;
+  f.hook(sql => {
+    if (!raced && sql.startsWith('INSERT INTO mux_library_snapshot_state')) {
+      raced = true;
+      f.db.exec("INSERT INTO mux_asset_metadata(asset_id,title) VALUES('asset','Saved during refresh')");
+    }
+  });
+  await mux.getMuxLibraryAssets(f.env, { forceRefresh: true });
+  assert.equal(f.db.prepare('SELECT refresh_id FROM mux_library_snapshot_state').get().refresh_id, before);
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).assets[0].title, 'Saved during refresh');
+});
+test('server lease prevents duplicate full refreshes and always releases on failure', async t => {
+  const f = fixture(t);
+  await mux.getMuxLibraryAssets(f.env);
+  await library.readMuxLibraryBrowsePage(f.env, {});
+  f.db.prepare("UPDATE mux_catalog_control SET refresh_until=?").run(Date.now() + 60000);
+  assert.equal((await library.refreshMuxLibraryCatalog(f.env)).refreshing, true);
+  assert.equal(f.calls(), 1);
+  f.db.exec('UPDATE mux_catalog_control SET refresh_until=0');
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('network failure'); });
+  await assert.rejects(library.refreshMuxLibraryCatalog(f.env));
+  assert.equal(f.db.prepare('SELECT refresh_until FROM mux_catalog_control').get().refresh_until, 0);
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).total, 1);
+});
+
+test('warm authenticated page reads finish while background Mux reconciliation is still waiting', async t => {
+  const f = fixture(t);
+  await mux.getMuxLibraryAssets(f.env);
+  await library.readMuxLibraryBrowsePage(f.env, {});
+  f.db.exec("CREATE TABLE admin_sessions(id TEXT,user_name TEXT,user_email TEXT,expires_at TEXT); INSERT INTO admin_sessions VALUES('fixture','Fixture','fixture@trantergrey.com','9999');");
+  f.env.GOOGLE_CLIENT_ID = 'fixture'; f.env.GOOGLE_CLIENT_SECRET = 'fixture';
+  let release;
+  const waiting = new Promise(resolve => { release = resolve; });
+  t.mock.method(globalThis, 'fetch', async () => { await waiting; throw new Error('fixture background failure'); });
+  const tasks = [];
+  const response = await route.onRequestGet({ env: f.env, request: new Request('https://fixture.test/api/mux/library', { headers: { cookie: 'tg_admin=fixture' } }), waitUntil: task => tasks.push(task) });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).assets[0].id, 'asset');
+  assert.equal(tasks.length, 1);
+  release(); await Promise.allSettled(tasks);
+  const denied = await route.onRequestGet({ env: f.env, request: new Request('https://fixture.test/api/mux/library'), waitUntil() { throw new Error('unauthenticated background work'); } });
+  assert.equal(denied.status, 401);
+});
+test('upload observations immediately update the saved grid without another catalog scan', async t => {
+  const f = fixture(t);
+  const [asset] = await mux.getMuxLibraryAssets(f.env);
+  await library.readMuxLibraryBrowsePage(f.env, {});
+  await mux.rememberMuxLibraryAsset(f.env, { ...asset, id: 'newUpload', status: 'ready' });
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).total, 2);
+  assert.equal(f.calls(), 1);
+  const revision = f.db.prepare('SELECT revision FROM mux_catalog_control').get().revision;
+  await mux.rememberMuxLibraryAsset(f.env, { ...asset, id: 'newUpload', status: 'ready' });
+  assert.equal(f.db.prepare('SELECT revision FROM mux_catalog_control').get().revision, revision);
+  await mux.getMuxLibraryAssets(f.env, { forceRefresh: true });
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).total, 2, 'a lagging Mux listing cannot hide an observed upload');
+
+});
+test('reconciliation detects a missed deletion webhook for a pending upload', async t => {
+  const f = fixture(t);
+  const [asset] = await mux.getMuxLibraryAssets(f.env);
+  await mux.rememberMuxLibraryAsset(f.env, { ...asset, id: 'removedUpload' });
+  t.mock.method(globalThis, 'fetch', async url => String(url).includes('assets?')
+    ? Response.json({ data: [] })
+    : Response.json({ error: { message: 'Not found' } }, { status: 404 }));
+  await library.refreshMuxLibraryCatalog(f.env);
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).total, 0);
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM mux_asset_deletions WHERE asset_id='removedUpload'").get().n, 1);
+  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_asset_observations').get().n, 0);
+});
+test('a refresh retries when a save invalidates its input revision', async t => {
+  const f = fixture(t);
+  await mux.getMuxLibraryAssets(f.env);
+  let raced = false;
+  f.hook(sql => {
+    if (!raced && sql.startsWith('INSERT INTO mux_library_snapshot_state')) {
+      raced = true;
+      f.db.exec("INSERT INTO mux_asset_metadata(asset_id,title) VALUES('asset','Saved while refreshing')");
+    }
+  });
+  const result = await library.refreshMuxLibraryCatalog(f.env);
+  assert.equal(result.refreshing, false);
+  assert.equal(f.calls(), 3, 'one initial scan and two attempts for the racing refresh');
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).assets[0].title, 'Saved while refreshing');
+});

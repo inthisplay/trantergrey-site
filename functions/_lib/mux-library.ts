@@ -1,14 +1,15 @@
+import { muxCatalogRevision } from './mux-catalog-control';
 import { cleanupCatalogSnapshots } from './catalog-retention';
 import { matchMuxAssetsToVimeo, type MatchedMuxLibraryAsset, type VimeoMatchCandidate } from '../../lib/mux-matching';
 import { createMuxSearch } from '../../lib/mux-search';
 import type { AdminEnvironment } from './admin';
-import { getMuxLibraryAssets, muxThumbnailUrl } from './mux';
+import { getMuxLibraryAssets, MuxCatalogChanged, muxThumbnailUrl } from './mux';
 import { readMuxMetadata, readVideoProjectStore } from './mux-state';
 import type { VideoProject, VideoProjectCollection } from '../../lib/video-projects-shared';
 import publishedLibrarySeed from '../../lib/published-vimeo-library.json';
 
 const browseIndexLifetimeMs = Number.POSITIVE_INFINITY;
-type BrowseStateRow = { refresh_id: string | null; refreshed_at: string | null; asset_count: number };
+type BrowseStateRow = { refresh_id: string | null; refreshed_at: string | null; asset_count: number; revision: number };
 type BrowseAssetRow = { asset_id: string; value: string };
 type BrowseFacetRow = { client: string; count: number };
 type BrowseStatusRow = { library_status: 'published' | 'unreviewed' | 'hidden'; count: number };
@@ -31,11 +32,11 @@ function parseBrowseAsset(value: string) {
 }
 
 async function browseIndexFresh(env: AdminEnvironment) {
-  const state = await env.TG_DATA.prepare('SELECT refresh_id, refreshed_at, asset_count FROM mux_library_browse_state WHERE id = ?').bind('library').first<BrowseStateRow>();
-  return state?.refresh_id && state.refreshed_at && Date.now() - Date.parse(state.refreshed_at) < browseIndexLifetimeMs ? state : null;
+  const state = await env.TG_DATA.prepare('SELECT refresh_id, refreshed_at, asset_count, revision FROM mux_library_browse_state WHERE id = ?').bind('library').first<BrowseStateRow>();
+  return state?.revision === await muxCatalogRevision(env) && state?.refresh_id && state.refreshed_at && Date.now() - Date.parse(state.refreshed_at) < browseIndexLifetimeMs ? state : null;
 }
 
-async function writeBrowseIndex(env: AdminEnvironment, assets: MatchedMuxLibraryAsset[], projects: VideoProject[], collections: VideoProjectCollection[]) {
+async function writeBrowseIndex(env: AdminEnvironment, assets: MatchedMuxLibraryAsset[], projects: VideoProject[], collections: VideoProjectCollection[], revision: number) {
   const refreshId = crypto.randomUUID(); const refreshedAt = new Date().toISOString();
   await env.TG_DATA.prepare('INSERT INTO mux_catalog_generations(kind,refresh_id,created_at) VALUES(?,?,?)').bind('browse', refreshId, refreshedAt).run();
   const collectionTerms = new Map(collections.map((collection) => [collection.id, [
@@ -65,21 +66,29 @@ async function writeBrowseIndex(env: AdminEnvironment, assets: MatchedMuxLibrary
       ...batch.map((asset) => env.TG_DATA.prepare('INSERT INTO mux_library_browse_search (asset_id, refresh_id, search_text) VALUES (?, ?, ?)').bind(asset.id, refreshId, browseSearchText(asset, [...(groupTermsByAssetId.get(asset.id) || [])]))),
     ]);
   }
-  await env.TG_DATA.prepare(`INSERT INTO mux_library_browse_state (id, refresh_id, refreshed_at, asset_count) VALUES (?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET refresh_id=excluded.refresh_id, refreshed_at=excluded.refreshed_at, asset_count=excluded.asset_count`)
-    .bind('library', refreshId, refreshedAt, assets.length).run();
+  await env.TG_DATA.prepare(`INSERT INTO mux_library_browse_state (id, refresh_id, refreshed_at, asset_count, revision) SELECT ?, ?, ?, ?, ? WHERE (SELECT revision FROM mux_catalog_control WHERE id='library') = ?
+    ON CONFLICT(id) DO UPDATE SET refresh_id=excluded.refresh_id, refreshed_at=excluded.refreshed_at, asset_count=excluded.asset_count, revision=excluded.revision`)
+    .bind('library', refreshId, refreshedAt, assets.length, revision, revision).run();
   await cleanupCatalogSnapshots(env, Math.max(2000, assets.length));
 }
 
 async function ensureBrowseIndex(env: AdminEnvironment) {
   const state = await browseIndexFresh(env);
   if (state) return state;
-  const library = await readEnrichedMuxLibrary(env);
-  await writeBrowseIndex(env, library.assets, library.projects, library.collections);
-  return env.TG_DATA.prepare('SELECT refresh_id, refreshed_at, asset_count FROM mux_library_browse_state WHERE id = ?').bind('library').first<BrowseStateRow>();
+  // Local edits rebuild from the saved Mux snapshot, without waiting for Mux.
+  // A publication is conditional on every input still having the same revision.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const revision = await muxCatalogRevision(env);
+    const library = await readEnrichedMuxLibrary(env, { allowStale: true });
+    await writeBrowseIndex(env, library.assets, library.projects, library.collections, revision);
+    const current = await browseIndexFresh(env);
+    if (current) return current;
+  }
+  throw new Error('The library is changing. Please try again.');
 }
 
 export async function invalidateMuxBrowseIndex(env: AdminEnvironment) {
+  await env.TG_DATA.prepare("UPDATE mux_catalog_control SET revision=revision+1 WHERE id='library'").run();
   await env.TG_DATA.prepare("UPDATE mux_library_browse_state SET refreshed_at = NULL WHERE id = ?")
     .bind('library').run();
 }
@@ -87,7 +96,7 @@ export async function invalidateMuxBrowseIndex(env: AdminEnvironment) {
 export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: MuxBrowseFilters) {
   const state = await ensureBrowseIndex(env);
   if (!state?.refresh_id) throw new Error('The Mux browse index could not be prepared.');
-  const where = ['b.refresh_id = ?']; const values: unknown[] = [state.refresh_id];
+  const where = ['b.refresh_id = ?', 'NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=b.asset_id)']; const values: unknown[] = [state.refresh_id];
   const fts = ftsQuery(filters.query || '');
   if (fts) { where.push('s.refresh_id = ? AND s.search_text MATCH ?'); values.push(state.refresh_id, fts); }
   if (filters.client && filters.client !== 'All') { where.push('b.client = ?'); values.push(filters.client); }
@@ -134,7 +143,7 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
 export async function readMuxBrowseAssetsById(env: AdminEnvironment, ids: Iterable<string>) {
   const state = await ensureBrowseIndex(env); const unique = [...new Set(ids)];
   if (!state?.refresh_id || !unique.length) return [];
-  const rows = await env.TG_DATA.prepare(`SELECT value FROM mux_library_browse_assets WHERE refresh_id = ? AND asset_id IN (${unique.map(() => '?').join(', ')})`).bind(state.refresh_id, ...unique).all<{ value: string }>();
+  const rows = await env.TG_DATA.prepare(`SELECT value FROM mux_library_browse_assets WHERE refresh_id = ? AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=mux_library_browse_assets.asset_id) AND asset_id IN (${unique.map(() => '?').join(', ')})`).bind(state.refresh_id, ...unique).all<{ value: string }>();
   return rows.results.flatMap((row) => { const asset = parseBrowseAsset(row.value); return asset ? [asset] : []; });
 }
 
@@ -145,9 +154,9 @@ type VimeoRecord = VimeoMatchCandidate & {
   libraryStatus?: 'unreviewed' | 'published' | 'hidden';
 };
 
-export async function readEnrichedMuxLibrary(env: AdminEnvironment, options: { forceMuxRefresh?: boolean } = {}) {
+export async function readEnrichedMuxLibrary(env: AdminEnvironment, options: { forceMuxRefresh?: boolean; allowStale?: boolean } = {}) {
   const [muxAssets, metadata, store] = await Promise.all([
-    getMuxLibraryAssets(env, { forceRefresh: options.forceMuxRefresh }),
+    getMuxLibraryAssets(env, { forceRefresh: options.forceMuxRefresh, allowStale: options.allowStale }),
     readMuxMetadata(env),
     readVideoProjectStore(env),
   ]);
@@ -194,7 +203,33 @@ export async function readEnrichedMuxLibrary(env: AdminEnvironment, options: { f
  * replacement is complete.
  */
 export async function refreshMuxLibraryCatalog(env: AdminEnvironment) {
-  const library = await readEnrichedMuxLibrary(env, { forceMuxRefresh: true });
-  await writeBrowseIndex(env, library.assets, library.projects, library.collections);
-  return { assetCount: library.assets.length };
+  const token = crypto.randomUUID();
+  const now = Date.now();
+  const lease = await env.TG_DATA.prepare(`UPDATE mux_catalog_control SET refresh_token=?, refresh_until=?
+    WHERE id='library' AND refresh_until<? RETURNING revision`).bind(token, now + 300000, now).first();
+  if (!lease) {
+    const state = await env.TG_DATA.prepare("SELECT asset_count FROM mux_library_browse_state WHERE id='library'").first<{ asset_count: number }>();
+    return { assetCount: state?.asset_count || 0, refreshing: true };
+  }
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await getMuxLibraryAssets(env, { forceRefresh: true, requirePublication: true });
+        break;
+      } catch (error) {
+        if (!(error instanceof MuxCatalogChanged) || attempt === 2) throw error;
+      }
+    }
+    const state = await ensureBrowseIndex(env);
+    await env.TG_DATA.prepare("UPDATE mux_catalog_control SET reconciled_at=? WHERE id='library' AND refresh_token=?").bind(Date.now(), token).run();
+    return { assetCount: state.asset_count, refreshing: false };
+  } finally {
+    await env.TG_DATA.prepare("UPDATE mux_catalog_control SET refresh_token=NULL, refresh_until=0 WHERE id='library' AND refresh_token=?").bind(token).run();
+  }
+}
+
+/** Reconcile missed webhooks periodically while the library is in use. */
+export async function reconcileMuxLibrary(env: AdminEnvironment) {
+  const state = await env.TG_DATA.prepare("SELECT reconciled_at FROM mux_catalog_control WHERE id='library'").first<{ reconciled_at: number }>();
+  if (!state || Date.now() - state.reconciled_at > 300000) await refreshMuxLibraryCatalog(env);
 }

@@ -490,3 +490,117 @@ without changing business records.
 - Collection downloads use the existing `/api/watch/download` authorization and preparation contract. The website prepares at most two files concurrently and displays individual MP4 links, independent errors/retry, and cancellation of client-side preparation. It no longer fetches media into a browser ZIP. Cancelling/closing stops queued requests and polling; an already requested Mux rendition may finish. This is a presentation change, so no additional scoped API operation or MCP tool is needed.
 
 Release prerequisites: apply only TG_DATA migrations `0061_resource_retention.sql` and `0062_archive_revision.sql`, and apply `workers/deck-mcp/retention-schema.sql` to MCP_AUTH. Deploy Pages and the MCP Worker; the latter needs the existing production R2 bucket binding for scheduled logo cleanup. No grant expansion, tool inventory change, metadata refresh or reconnect is required.
+
+
+## Mux catalog consistency
+
+Migration `0064_mux_catalog_consistency.sql` adds durable deletion confirmations,
+transactional input revisions and a server refresh lease. Metadata, project/ratio
+group, collection and client-directory writes invalidate the derived browse index
+through database triggers, including writes from other adapters. Publication of
+both catalog layers is conditional on the revision captured before reading inputs.
+An older build cannot make an older index current after a save. Rebuilds retry local
+reads up to three times, then return a retryable load error during continuous edits.
+Replacement relationships, retained originals, stable URLs and existing permissions
+keep their current semantics. Confirmed deleted IDs are excluded from list and
+individual asset reads even when Mux still returns them. Signed asset-deleted
+webhooks record the same durable exclusion. IDs are never recycled locally.
+
+Library page loads read the saved catalog immediately. Local edits rebuild the
+browse index from the saved raw snapshot and current local records. Authenticated
+library reads schedule background Mux reconciliation at most once per five minutes
+while the library is in use. Webhooks also request background reconciliation.
+A five-minute database lease prevents duplicate full catalog refreshes; expired
+leases recover after crashes. A cold catalog still needs an initial Mux read.
+Changes made directly in Mux can remain visible until their webhook is processed
+or reconciliation completes. Background failures retain the saved view and are
+recorded in Connection health. The browser polls visible library pages every
+15 seconds and discards reads overlapping its saves.
+
+This changes shared read/cache infrastructure. Upload, replacement and deletion
+remain session-only admin operations under the existing documented integration
+gaps. No endpoints, scopes or MCP tools are added. Apply only migration 0064 before
+releasing affected Pages/shared-code Worker builds. OAuth reconnection and plugin
+metadata refresh are unnecessary. Deployment status is reported in the handoff.
+
+Upload-status observations and validated replacements are saved in the active raw
+snapshot immediately, with a pending observation retained until Mux lists the asset.
+A lagging listing cannot hide that asset. Reconciliation checks an absent pending
+asset individually to detect a missed deletion webhook. Explicit refresh requests
+wait for a concurrent refresh before reporting completion, with a bounded retry
+response if it remains busy. Raw snapshot storage failures propagate to monitoring.
+
+Released November 30, 2026. Only migration 0064 was applied for this change.
+Production Pages deployment `fbe704fc` and MCP Worker version
+`ae0ec30d-2bbc-4c48-ba24-9076ebcc411b` were built from the existing production
+source plus this cache fix, excluding unrelated pending MCP work. The isolated
+release passed 54 MCP/integration tests, 7 media-safety tests, 8 cache-consistency
+tests, TypeScript, the Cloudflare website release check and Worker dry run.
+Production read-only OAuth/MCP checks passed, including renewal and revocation.
+Chrome checks confirmed authenticated library rendering, search and reload.
+Business mutations were tested only in isolated fixtures. Production catalog and
+browse revisions matched after background reconciliation.
+
+
+## Deck board revision checks
+
+Migration `0065_deck_board_revision.sql` adds one board revision and transactional
+triggers on every table read by the website board summary. Card/column records and
+overrides, imported/local comments (including question resolution/deletion), signals,
+gallery media, client names and team names all advance the revision on insert,
+update and delete. Writes through website, internal API, MCP and imports receive
+the same invalidation. Rolled-back writes do not change the committed revision.
+
+Authenticated `GET /api/admin/production-board` returns an opaque `ETag` with its
+existing response. `If-None-Match` receives a bodyless `304` when unchanged, after
+authentication and before any full board query. Responses remain private/no-store.
+A full response is tagged only if its input revision remained stable throughout
+reading. Concurrent writes cause up to three read attempts, followed by a retryable
+503 during continuous changes. The browser retains the accepted body and validator
+in memory and in per-tab sessionStorage, rejects aborted/superseded responses,
+and reuses that body on 304. A saved snapshot is never displayed before the
+authenticated server confirms its revision. Failed reads never advance the validator, and 401 clears it and redirects
+to sign-in. A reload revalidates the per-tab snapshot before displaying it, fetching the full
+board if its revision changed. Missing, malformed or unavailable storage falls
+back to a full read. No board content is stored in a shared HTTP cache.
+
+The existing 15-second/focus/visible-tab updater, pause/cancellation during editing
+and dragging, and card detail refresh continue using their current rules. Per-card
+`expectedUpdatedAt` guards, stale-save 409 responses and preserved drafts continue
+to protect saves separately from this read optimization. No write contract, scope,
+MCP tool or tool metadata changes are required. The scoped API/MCP retain their paginated card readers; their mutations invalidate
+both website boards in the same database transaction. Deploy Pages and the separate
+MCP Worker after applying only migration 0065, since the conditional column handler
+is shared with MCP. No tool metadata refresh or OAuth reconnection is required.
+
+The PWA `/app/deck` uses `GET /api/internal/v1/boards/production` as its revision gate.
+That endpoint now returns `ETag` and accepts `If-None-Match` after `cards:read`
+authorization, using the same revision as the admin board. Its 200 JSON contract is
+unchanged. A per-tab PWA snapshot is shown only after authenticated revalidation.
+Unchanged polls and reloads reuse saved columns/cards. Changed revisions reload
+previously loaded column depths in 30-card pages and recheck the revision after
+paging before publishing the snapshot. Continuous changes retry up to three times.
+Existing Load more behavior and column controls are retained. The PWA board now
+uses the shared visible-tab 15-second/focus updater, paused during dragging, moves,
+color dialogs, card-detail views and manual pagination. Shared card details keep
+their draft-aware updater. PWA drag moves send `expectedUpdatedAt`; rejected moves
+retain the current view and report the conflict. In-flight pre-move reads cannot
+publish afterward. Existing callers may continue omitting this optional move field.
+
+When changing response representations without database writes, advance the ETag
+representation version and corresponding per-tab storage key together.
+
+
+Deck caching released November 30, 2026. Production Pages deployment `89e853d0`
+and MCP Worker version `a0b2aa22-38ea-4f85-b8e6-0fec089c3a7e` include both Deck paths
+and the previously deployed Mux fix. Only migration 0065 was applied for this release.
+The isolated release passed 15 cache/pagination/authentication/conflict regressions,
+54 MCP/integration tests, 9 history/concurrency tests and 8 drag-placement tests,
+TypeScript, the Cloudflare release check and Worker dry run. Read-only production
+OAuth/MCP checks passed, including renewal and smoke-session revocation. Business
+mutations were exercised only in isolated fixtures. Cloudflare's weak ETags are
+accepted by both per-tab readers; production Chrome confirmed a cached PWA reload
+returns a single 304 revision response before displaying the saved board.
+
+Production Chrome also confirmed successive automatic revision polls at roughly
+15-second intervals returned 304 with the board still rendered.

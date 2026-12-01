@@ -58,6 +58,8 @@ function fixture(t) {
     CREATE TABLE admin_sessions(id TEXT,user_name TEXT,user_email TEXT,expires_at TEXT);
     INSERT INTO production_columns(source_id,name,position,imported_at) VALUES ('ideas','Ideas',1,'now'),('production','Production',2,'now'),('archived','Archived',3,'now');
     INSERT INTO production_column_overrides(column_source_id,archived,edited_at) VALUES('archived',1,'now');`);
+  db.exec("CREATE TABLE mux_asset_deletions(asset_id TEXT PRIMARY KEY,deleted_at TEXT); CREATE TABLE mux_asset_observations(asset_id TEXT PRIMARY KEY,value TEXT); CREATE TABLE mux_catalog_control(id TEXT PRIMARY KEY,revision INTEGER DEFAULT 0,refresh_token TEXT,refresh_until INTEGER DEFAULT 0,reconciled_at INTEGER DEFAULT 0); INSERT INTO mux_catalog_control(id) VALUES('library');");
+  db.exec("CREATE TABLE deck_board_state(id TEXT PRIMARY KEY,revision INTEGER NOT NULL DEFAULT 0); INSERT INTO deck_board_state(id) VALUES('board');");
   const env = { TG_DATA: binding(db), MCP_AUTH: binding(auth), MCP_ORIGIN: 'https://mcp.test', DECK_ORIGIN: 'https://deck.test', TEST_ACCESS_CODE: 'trial-only-test-secret-1234567890123456789', TEST_EXPIRES_AT: new Date(Date.now() + 86400000).toISOString() };
   t.after(() => { db.close(); auth.close(); });
   const fetch = (path, options = {}) => worker.fetch(new Request(new URL(path, env.MCP_ORIGIN), options), env);
@@ -710,6 +712,9 @@ test('Mux webhook verifies bounded signed input and persists only ready events b
   assert.equal((await call('bad-json')).status,400);
   assert.equal((await call('x'.repeat(1048577))).status,413);
   assert.equal((await call(JSON.stringify({type:'video.asset.ready',data:{id:'bad id'}}))).status,400);
+  assert.equal((await call(JSON.stringify({type:'video.asset.deleted',data:{id:'bad id'}}))).status,400);
+  assert.equal((await call(JSON.stringify({type:'video.asset.deleted',data:{id:'deletedAsset'}}))).status,200);
+  assert.equal(f.db.prepare("SELECT COUNT(*) n FROM mux_asset_deletions WHERE asset_id='deletedAsset'").get().n,1);
   assert.equal((await call(JSON.stringify({type:'video.upload.created'}))).status,200);
   assert.equal(f.auth.prepare('SELECT COUNT(*) n FROM mcp_mux_events').get().n,0);
   assert.equal((await call(JSON.stringify(event))).status,200);assert.equal((await call(JSON.stringify(event))).status,200);

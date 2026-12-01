@@ -1,6 +1,6 @@
 'use client';
 
-import { createMuxLibraryRefresh, excludeDeletedMuxAssets, requestMuxLibraryRefresh } from '@/lib/mux-library-refresh';
+import { excludeDeletedMuxAssets, requestMuxLibraryRefresh } from '@/lib/mux-library-refresh';
 import { MuxUploadDeckPicker } from './MuxUploadDeckPicker';
 import { MuxUploadTitle } from './MuxUploadTitle';
 import { MuxRecentUploadsBar } from './MuxRecentUploadsBar';
@@ -278,8 +278,6 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const [facets, setFacets] = useState<LibraryFacets | null>(null);
   const loadMoreSentinel = useRef<HTMLDivElement>(null);
   const libraryRequestSequence = useRef(0);
-  const [cacheRefresh] = useState(createMuxLibraryRefresh);
-  const [cacheRefreshWarning, setCacheRefreshWarning] = useState('');
   const confirmedDeletedIds = useRef(new Set<string>());
   const [refreshingLibrary, setRefreshingLibrary] = useState(false);
   const [locallyProcessingAssetIds, setLocallyProcessingAssetIds] = useState<string[]>([]);
@@ -358,12 +356,29 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     return () => document.removeEventListener('click', openInsideTeamApp);
   }, [publicLinksOpenInNewTab, publicPageBase]);
 
+  const activeLibraryWrites = useRef(0);
+
+  // Fence off responses begun before or during a save, including filter requests.
+  async function libraryFetch(input: string, init?: RequestInit) {
+    if (!init?.method || init.method === 'GET') return fetch(input, init);
+    activeLibraryWrites.current++;
+    libraryRequestSequence.current++;
+    try {
+      const response = await fetch(input, init);
+      await response.clone().arrayBuffer();
+      return response;
+    } finally {
+      activeLibraryWrites.current--;
+      libraryRequestSequence.current++;
+      if (!activeLibraryWrites.current) setRefreshingLibrary(false);
+    }
+  }
+
   async function refreshLibrary(cursor: number | null = null) {
     const requestSequence = ++libraryRequestSequence.current;
     setRefreshingLibrary(true);
     try {
-      await cacheRefresh.ensure().then(() => setCacheRefreshWarning('')).catch(() => setCacheRefreshWarning('The Mux cache could not be refreshed. Displayed videos may be out of date.'));
-      if (requestSequence !== libraryRequestSequence.current) return;
+      if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current) return;
       let response: Response | undefined;
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
@@ -385,7 +400,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       if (response.status === 401) { window.location.replace(`/login?next=${encodeURIComponent(loginDestination)}`); return; }
       const payload = await jsonResponse<{ assets?: MatchedMuxLibraryAsset[]; projects?: VideoProject[]; collections?: VideoProjectCollection[]; pageAssetIds?: string[]; total?: number; nextCursor?: number | null; facets?: LibraryFacets; error?: string }>(response);
       if (!response.ok) throw new Error(payload.error || 'Unable to open the Mux library.');
-      if (requestSequence !== libraryRequestSequence.current) return;
+      if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current) return;
       if (cursor === null) {
         setAssets((current) => excludeDeletedMuxAssets([...new Map([...(current ?? []).filter((asset) => selectedIdsRef.current.includes(asset.id)), ...(payload.assets ?? [])].map((asset) => [asset.id, asset])).values()], confirmedDeletedIds.current)); setMatchedAssetIds((payload.pageAssetIds ?? []).filter(id => !confirmedDeletedIds.current.has(id)));
         setProjects(payload.projects ?? []); setCollections(payload.collections ?? []); setFacets(payload.facets ?? null);
@@ -396,7 +411,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       setResultTotal(payload.total ?? 0); setNextCursor(payload.nextCursor ?? null);
       setError('');
     } catch (reason) {
-      if (requestSequence !== libraryRequestSequence.current) return;
+      if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current) return;
       setError(reason instanceof Error ? reason.message : 'Unable to open the Mux library.');
     } finally {
       if (requestSequence === libraryRequestSequence.current) setRefreshingLibrary(false);
@@ -410,8 +425,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   }, [query, client, dateRange, statusFilter]);
 
   useEffect(() => {
-    if (!assets?.some(asset => isProcessingAsset(asset) && !hasMuxError(asset)) && !locallyProcessingAssetIds.length) return;
-    const interval = window.setInterval(() => { void refreshLibrary(); }, 15000);
+    const interval = window.setInterval(() => { if (!document.hidden && !activeLibraryWrites.current) void refreshLibrary(); }, 15000);
     return () => window.clearInterval(interval);
   }, [assets, locallyProcessingAssetIds]);
 
@@ -502,8 +516,8 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
 
   async function saveUploadMetadata(assetId: string, plan: UploadPlan) {
     const requests: Promise<Response>[] = [];
-    if (plan.client.trim()) requests.push(fetch('/api/admin/mux-assets/client', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: [assetId], client: plan.client }) }));
-    if (plan.tags.length) requests.push(fetch('/api/admin/mux-assets/metadata', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetId, tags: plan.tags }) }));
+    if (plan.client.trim()) requests.push(libraryFetch('/api/admin/mux-assets/client', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: [assetId], client: plan.client }) }));
+    if (plan.tags.length) requests.push(libraryFetch('/api/admin/mux-assets/metadata', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetId, tags: plan.tags }) }));
     const responses = await Promise.all(requests);
     const failed = responses.find((response) => !response.ok);
     if (failed) {
@@ -520,7 +534,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     let phase: UploadPhase = 'prepare';
     let received = false;
     try {
-      const response = await fetch('/api/admin/mux-uploads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: initialTitle }) });
+      const response = await libraryFetch('/api/admin/mux-uploads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: initialTitle }) });
       if (!response.ok) throw new UploadRequestError('prepare', response.status);
       const payload = await jsonResponse<{ id?: string; url?: string }>(response);
       if (!payload.url || !payload.id) throw new UploadRequestError('prepare');
@@ -566,7 +580,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setReplacementProgress({ fileName: file.name, progress: 0, stage: 'uploading', ...batch });
     setWorkspaceMessage('Uploading replacement to Mux…');
     try {
-      const response = await fetch('/api/admin/mux-uploads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: file.name.replace(/\.[^.]+$/, '') }) });
+      const response = await libraryFetch('/api/admin/mux-uploads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: file.name.replace(/\.[^.]+$/, '') }) });
       const upload = await jsonResponse<{ id?: string; url?: string; error?: string }>(response);
       if (!response.ok || !upload.id || !upload.url) throw new Error(upload.error || 'Could not prepare the replacement upload.');
       await new Promise<void>((resolve, reject) => {
@@ -585,7 +599,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       setReplacementProgress((current) => current ? { ...current, stage: 'swapping' } : current);
       let payload: { project?: VideoProject; error?: string } | undefined;
       for (let attempt = 0; attempt < 30; attempt += 1) {
-        const swap = await fetch('/api/admin/mux-assets/replace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetId: previousAssetId, replacementAssetId }) });
+        const swap = await libraryFetch('/api/admin/mux-assets/replace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetId: previousAssetId, replacementAssetId }) });
         payload = await jsonResponse<{ project?: VideoProject; error?: string }>(swap);
         if (swap.ok && payload.project) break;
         if (!payload.error?.includes('still processing')) throw new Error(payload.error || 'Could not swap the replacement video.');
@@ -709,7 +723,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
         const ratioGroup = ratioGroupByUploadId.get(upload.id);
         const client = uploadClient.trim() || upload.client.trim();
         const tags = parseTags(uploadTags || upload.tags);
-        return fetch('/api/admin/mux-assets/metadata', {
+        return libraryFetch('/api/admin/mux-assets/metadata', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ assetId: upload.assetId, title: ratioGroup?.title || upload.title.trim() || upload.name.replace(/\.[^.]+$/, ''), tags, client: client || undefined }),
@@ -727,7 +741,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       const soloAssetIds = readyUploads.filter((upload) => !groupedIds.has(upload.id)).map((upload) => upload.assetId);
       let collectionId = '';
       if (uploadDestination === 'collection') {
-        const response = await fetch('/api/admin/video-collections', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ collectionId: uploadCollectionId || undefined, name: uploadCollectionName.trim(), assetIds: soloAssetIds, clientsByAssetId: Object.fromEntries(soloAssetIds.map((assetId) => [assetId, uploadClient.trim()])), allowEmpty: effectiveRatioGroups.length > 0 }) });
+        const response = await libraryFetch('/api/admin/video-collections', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ collectionId: uploadCollectionId || undefined, name: uploadCollectionName.trim(), assetIds: soloAssetIds, clientsByAssetId: Object.fromEntries(soloAssetIds.map((assetId) => [assetId, uploadClient.trim()])), allowEmpty: effectiveRatioGroups.length > 0 }) });
         const payload = await jsonResponse<{ collection?: VideoProjectCollection; error?: string }>(response);
         if (!response.ok || !payload.collection) throw new Error(payload.error || 'Could not add these videos to the collection.');
         collectionId = payload.collection.id;
@@ -738,14 +752,14 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
           const asset = assetsById.get(upload.assetId);
           return { assetId: upload.assetId, label: asset ? ratioLabel(asset.aspectRatio) : '', order };
         });
-        const response = await fetch('/api/admin/video-projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: group.title, client: uploadClient.trim(), collectionIds: collectionId ? [collectionId] : [], variants, mergeExisting: true }) });
+        const response = await libraryFetch('/api/admin/video-projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: group.title, client: uploadClient.trim(), collectionIds: collectionId ? [collectionId] : [], variants, mergeExisting: true }) });
         const payload = await jsonResponse<{ error?: string }>(response);
         if (!response.ok) throw new Error(payload.error || `Could not create the ratio group “${group.title}.”`);
       }
       if (uploadDestination === 'solo') {
         const soloUploads = readyUploads.filter((upload) => !groupedIds.has(upload.id));
         const projects = await Promise.all(soloUploads.map(async (upload) => {
-          const response = await fetch('/api/admin/video-projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: upload.title.trim() || upload.name.replace(/\.[^.]+$/, ''), client: uploadClient.trim() || upload.client.trim(), variants: [{ assetId: upload.assetId, label: upload.variantLabel }], reuseSolo: true }) });
+          const response = await libraryFetch('/api/admin/video-projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: upload.title.trim() || upload.name.replace(/\.[^.]+$/, ''), client: uploadClient.trim() || upload.client.trim(), variants: [{ assetId: upload.assetId, label: upload.variantLabel }], reuseSolo: true }) });
           const payload = await jsonResponse<{ error?: string }>(response);
           if (!response.ok) throw new Error(payload.error || `Could not create a short URL for “${upload.title}.”`);
         }));
@@ -1082,7 +1096,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSavingAssetId(asset.id);
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/mux-assets/metadata', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetId: asset.id, ...patch }) });
+      const response = await libraryFetch('/api/admin/mux-assets/metadata', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetId: asset.id, ...patch }) });
       const payload = await jsonResponse<{ title?: string; tags?: string[]; status?: LibraryStatus; error?: string }>(response);
       if (!response.ok) throw new Error(payload.error || 'Could not update that video.');
       setAssets((current) => current?.map((item) => item.id === asset.id ? {
@@ -1124,7 +1138,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSavingCollection(true);
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-collections', {
+      const response = await libraryFetch('/api/admin/video-collections', {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ collectionId: managingCollection.id, name: collectionNameDraft, tags: parseTags(collectionTagsDraft) }),
@@ -1146,7 +1160,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     if (!deleteCollection) return;
     setSavingCollection(true); setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-collections', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ collectionId: deleteCollection.id }) });
+      const response = await libraryFetch('/api/admin/video-collections', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ collectionId: deleteCollection.id }) });
       const payload = await jsonResponse<{ error?: string }>(response);
       if (!response.ok) throw new Error(payload.error || 'Could not delete this collection.');
       setCollections((current) => current.filter((collection) => collection.id !== deleteCollection.id));
@@ -1161,11 +1175,11 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     if (!deleteCollection) return;
     setSavingCollection(true); setWorkspaceMessage('');
     try {
-      const removeCollection = await fetch('/api/admin/video-collections', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ collectionId: deleteCollection.id }) });
+      const removeCollection = await libraryFetch('/api/admin/video-collections', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ collectionId: deleteCollection.id }) });
       const collectionPayload = await jsonResponse<{ error?: string }>(removeCollection);
       if (!removeCollection.ok) throw new Error(collectionPayload.error || 'Could not delete this collection.');
       if (deleteCollectionAssets.length) {
-        const removeAssets = await fetch('/api/admin/mux-assets/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: deleteCollectionAssets.map((asset) => asset.id), detachFromPages: true }) });
+        const removeAssets = await libraryFetch('/api/admin/mux-assets/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: deleteCollectionAssets.map((asset) => asset.id), detachFromPages: true }) });
         const assetPayload = await jsonResponse<{ deleted?: string[]; error?: string }>(removeAssets);
         if (!removeAssets.ok || !assetPayload.deleted) throw new Error(assetPayload.error || 'The collection was removed, but its videos could not be deleted.');
         confirmDeletedAssets(assetPayload.deleted);
@@ -1190,7 +1204,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSavingAssetId(asset.id);
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/mux-assets/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: [asset.id], detachFromPages: true }) });
+      const response = await libraryFetch('/api/admin/mux-assets/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: [asset.id], detachFromPages: true }) });
       const payload = await jsonResponse<{ deleted?: string[]; error?: string }>(response);
       if (!response.ok || !payload.deleted) throw new Error(payload.error || 'Could not delete that video.');
       confirmDeletedAssets(payload.deleted);
@@ -1205,7 +1219,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSavingProjectId(project.id);
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/mux-assets/metadata-batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: projectAssets.map((asset) => asset.id), ...patch }) });
+      const response = await libraryFetch('/api/admin/mux-assets/metadata-batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: projectAssets.map((asset) => asset.id), ...patch }) });
       const payload = await jsonResponse<{ error?: string }>(response); if (!response.ok) throw new Error(payload.error || 'Could not update every ratio version.');
       setAssets((current) => current?.map((asset) => projectAssets.some((item) => item.id === asset.id) ? {
         ...asset,
@@ -1228,7 +1242,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSavingProjectId(project.id);
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-projects', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: project.id, title }) });
+      const response = await libraryFetch('/api/admin/video-projects', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: project.id, title }) });
       const payload = await jsonResponse<{ project?: VideoProject; error?: string }>(response);
       if (!response.ok || !payload.project) throw new Error(payload.error || 'Could not rename this ratio group.');
       setProjects((current) => current.map((item) => item.id === project.id ? payload.project! : item));
@@ -1289,7 +1303,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSavingProjectId(project.id);
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-projects', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: project.id, title }) });
+      const response = await libraryFetch('/api/admin/video-projects', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: project.id, title }) });
       const payload = await jsonResponse<{ project?: VideoProject; error?: string }>(response);
       if (!response.ok || !payload.project) throw new Error(payload.error || 'Could not rename this ratio group.');
       setProjects((current) => current.map((item) => item.id === project.id ? payload.project! : item));
@@ -1319,7 +1333,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSavingCollection(true);
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/mux-assets/metadata-batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: collectionAssets.map((asset) => asset.id), status }) });
+      const response = await libraryFetch('/api/admin/mux-assets/metadata-batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: collectionAssets.map((asset) => asset.id), status }) });
       const payload = await jsonResponse<{ error?: string }>(response); if (!response.ok) throw new Error(payload.error || 'Could not update every video in this collection.');
       const collectionAssetIds = new Set(collectionAssets.map((asset) => asset.id));
       setAssets((current) => current?.map((asset) => collectionAssetIds.has(asset.id) ? { ...asset, libraryStatus: status } : asset) ?? null);
@@ -1333,14 +1347,14 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSavingProjectId(deleteProject.id);
     setWorkspaceMessage('');
     try {
-      const removeProject = await fetch('/api/admin/video-projects', {
+      const removeProject = await libraryFetch('/api/admin/video-projects', {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ projectId: deleteProject.id }),
       });
       const projectPayload = await jsonResponse<{ error?: string }>(removeProject);
       if (!removeProject.ok) throw new Error(projectPayload.error || 'Could not remove this video page.');
-      const removeAssets = await fetch('/api/admin/mux-assets/delete', {
+      const removeAssets = await libraryFetch('/api/admin/mux-assets/delete', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ assetIds: deleteProjectAssets.map((asset) => asset.id) }),
@@ -1396,7 +1410,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     event.preventDefault();
     setSaving('collection'); setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-collections', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      const response = await libraryFetch('/api/admin/video-collections', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
         name: collectionName,
         assetIds: selectedIds,
         clientsByAssetId: Object.fromEntries(selectedAssets.map((asset) => [asset.id, clientName(asset)])),
@@ -1422,7 +1436,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSaving('collection');
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-collections', {
+      const response = await libraryFetch('/api/admin/video-collections', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -1454,7 +1468,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setSaving('project');
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-projects', {
+      const response = await libraryFetch('/api/admin/video-projects', {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ title: projectTitle, assetIds: selectedIds }),
@@ -1476,7 +1490,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setLibraryDropSaving('add');
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-collections', {
+      const response = await libraryFetch('/api/admin/video-collections', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ collectionId: collection.id, name: collection.name, assetIds: sources.map((asset) => asset.id), clientsByAssetId: Object.fromEntries(sources.map((asset) => [asset.id, clientName(asset)])) }),
       });
@@ -1495,14 +1509,14 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setLibraryDropSaving('add');
     setWorkspaceMessage('');
     try {
-      const attach = await fetch('/api/admin/video-collections', {
+      const attach = await libraryFetch('/api/admin/video-collections', {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ collectionId: destination.id, name: destination.name, assetIds: sources.map((asset) => asset.id), clientsByAssetId: Object.fromEntries(sources.map((asset) => [asset.id, clientName(asset)])) }),
       });
       const attachPayload = await jsonResponse<{ error?: string }>(attach);
       if (!attach.ok) throw new Error(attachPayload.error || 'Could not add the collection videos.');
 
-      const remove = await fetch('/api/admin/video-collections', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ collectionId: source.id }) });
+      const remove = await libraryFetch('/api/admin/video-collections', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ collectionId: source.id }) });
       const removePayload = await jsonResponse<{ error?: string }>(remove);
       if (!remove.ok) throw new Error(removePayload.error || 'The videos were added, but the source collection could not be removed.');
 
@@ -1524,7 +1538,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setLibraryDropSaving('add');
     setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-projects', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: project.title, assetIds: groupAssets.map((asset) => asset.id) }) });
+      const response = await libraryFetch('/api/admin/video-projects', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: project.title, assetIds: groupAssets.map((asset) => asset.id) }) });
       const payload = await jsonResponse<{ project?: VideoProject; error?: string }>(response);
       if (!response.ok || !payload.project) throw new Error(payload.error || 'Could not add the video to this ratio group.');
       await refreshLibrary();
@@ -1543,14 +1557,14 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setWorkspaceMessage('');
     try {
       if (kind === 'collection') {
-        const response = await fetch('/api/admin/video-collections', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: droppedGroupTitle.trim(), assetIds, clientsByAssetId: Object.fromEntries(groupedAssets.map((asset) => [asset.id, clientName(asset)])) }) });
+        const response = await libraryFetch('/api/admin/video-collections', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: droppedGroupTitle.trim(), assetIds, clientsByAssetId: Object.fromEntries(groupedAssets.map((asset) => [asset.id, clientName(asset)])) }) });
         const payload = await jsonResponse<{ collection?: VideoProjectCollection; projects?: VideoProject[]; collections?: VideoProjectCollection[]; error?: string }>(response);
         if (!response.ok || !payload.collection || !payload.projects || !payload.collections) throw new Error(payload.error || 'Could not create the collection.');
         setProjects(payload.projects); setCollections(payload.collections);
         setWorkspaceMessage(`Created “${payload.collection.name}”.`);
       } else {
         if (!canCreateDroppedRatioGroup) throw new Error('Both videos must be ready, public, and have different ratios to create a ratio group.');
-        const response = await fetch('/api/admin/video-projects', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: droppedGroupTitle.trim(), assetIds }) });
+        const response = await libraryFetch('/api/admin/video-projects', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: droppedGroupTitle.trim(), assetIds }) });
         const payload = await jsonResponse<{ project?: VideoProject; error?: string }>(response);
         if (!response.ok || !payload.project) throw new Error(payload.error || 'Could not create the ratio group.');
         await refreshLibrary();
@@ -1599,7 +1613,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     event.preventDefault();
     setSaving('project'); setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/video-projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: projectTitle, slug: videoProjectSlug(projectTitle), client: projectClient, description: projectDescription, collectionIds: projectCollectionIds, variants: selectedIds.map((assetId) => ({ assetId, label: variantLabels[assetId] })) }) });
+      const response = await libraryFetch('/api/admin/video-projects', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: projectTitle, slug: videoProjectSlug(projectTitle), client: projectClient, description: projectDescription, collectionIds: projectCollectionIds, variants: selectedIds.map((assetId) => ({ assetId, label: variantLabels[assetId] })) }) });
       const payload = await jsonResponse<{ project?: VideoProject; error?: string }>(response);
       if (!response.ok || !payload.project) throw new Error(payload.error || 'Could not create the video page.');
       setProjects((current) => [payload.project!, ...current]);
@@ -1614,7 +1628,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     event.preventDefault();
     setSaving('client'); setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/mux-assets/client', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: selectedIds, client: clientAssignment }) });
+      const response = await libraryFetch('/api/admin/mux-assets/client', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: selectedIds, client: clientAssignment }) });
       const payload = await jsonResponse<{ assetIds?: string[]; client?: string; error?: string }>(response);
       if (!response.ok || !payload.assetIds || !payload.client) throw new Error(payload.error || 'Could not assign that client.');
       const updatedIds = new Set(payload.assetIds);
@@ -1644,7 +1658,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   async function deleteSelected() {
     setSaving('delete'); setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/mux-assets/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: selectedIds, detachFromPages: true }) });
+      const response = await libraryFetch('/api/admin/mux-assets/delete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: selectedIds, detachFromPages: true }) });
       const payload = await jsonResponse<{ deleted?: string[]; error?: string }>(response);
       if (!response.ok || !payload.deleted) throw new Error(payload.error || 'Could not delete the selected videos.');
       confirmDeletedAssets(payload.deleted);
@@ -1658,7 +1672,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   async function detachSelectedFromPages() {
     setSaving('detach'); setWorkspaceMessage('');
     try {
-      const response = await fetch('/api/admin/mux-assets/detach-pages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: selectedIds }) });
+      const response = await libraryFetch('/api/admin/mux-assets/detach-pages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: selectedIds }) });
       const payload = await jsonResponse<{ error?: string }>(response);
       if (!response.ok) throw new Error(payload.error || 'Could not remove these videos from their shareable pages.');
       setBulkAction(null); setSelectedIds([]); setSelectionMode(false);
@@ -1680,7 +1694,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     event.preventDefault(); if (!selectionMove || movingSelection) return;
     setMovingSelection(true); setMoveError('');
     try {
-      const response = await fetch('/api/admin/video-collections/move', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: selectionMove.ids, destination: selectionMove.destination, sourceCollectionId: selectionMove.sourceCollectionId, name: moveName }) });
+      const response = await libraryFetch('/api/admin/video-collections/move', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetIds: selectionMove.ids, destination: selectionMove.destination, sourceCollectionId: selectionMove.sourceCollectionId, name: moveName }) });
       const payload = await jsonResponse<{ projects: VideoProject[]; collections: VideoProjectCollection[]; error?: string }>(response);
       if (!response.ok) throw new Error(payload.error || 'Unable to move videos.');
       setProjects(payload.projects); setCollections(payload.collections); setSelectionMove(null); exitSelectionMode(); setWorkspaceMessage('Videos moved successfully.');
@@ -1696,14 +1710,13 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const errorLogLink = <p><a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noopener noreferrer">Open Cloudflare to view error logs <UiIcon name="external" /></a><br /><small>Select trantergrey-site-git <UiIcon name="forward" /> current deployment <UiIcon name="forward" /> View details <UiIcon name="forward" /> Functions. Start live logs, then click Try again here to capture the error.</small></p>;
 
   if (error && !assets) return <div className="admin-empty" role="alert"><p>{error}</p><button type="button" disabled={refreshingLibrary} onClick={() => void refreshLibrary()}>{refreshingLibrary ? 'Retrying…' : 'Try again'}</button>{errorLogLink}</div>;
-  if (!assets) return <p className="admin-empty">Refreshing the Mux cache and loading videos…</p>;
+  if (!assets) return <p className="admin-empty">Loading videos…</p>;
 
   const sharedMatchingCollections = collections.filter((collection) => collection.name.toLowerCase().includes(uploadCollectionName.trim().toLowerCase())).slice(0, 8);
   const sharedSuggestedTags = tagSuggestions(uploadTags);
   const ratioGroupByUploadId = new Map(uploadRatioGroups.flatMap((group) => group.uploadIds.map((uploadId) => [uploadId, group])));
 
   return <>
-    {cacheRefreshWarning && <div className="admin-empty" role="alert"><p>{cacheRefreshWarning}</p><button type="button" disabled={refreshingLibrary} onClick={() => { setRefreshingLibrary(true); void cacheRefresh.retry().catch(() => {}).then(() => refreshLibrary()); }}>Retry cache refresh</button></div>}
     {error && <div className="admin-empty" role="alert"><p>The library could not refresh. Showing the last loaded videos. {error}</p><button type="button" disabled={refreshingLibrary} onClick={() => void refreshLibrary()}>{refreshingLibrary ? 'Retrying…' : 'Try again'}</button>{errorLogLink}</div>}
     {workspaceMessage && <div className="mux-workspace-message" role="status" aria-live="polite">{workspaceMessage}</div>}
     {replacementProgress && <div className="mux-replacement-progress" role="status" aria-live="polite"><div><span>Replacing{replacementProgress.total > 1 ? ` ${replacementProgress.current} of ${replacementProgress.total}` : ''}</span><strong>{replacementProgress.stage === 'uploading' ? `${replacementProgress.progress}% uploaded` : replacementProgress.stage === 'processing' ? `Upload received · ${processingLabel(replacementProgress.processing)}` : 'Updating video page'}</strong></div><p title={replacementProgress.fileName}>{replacementProgress.fileName}</p><MuxProcessingProgress uploadPercent={replacementProgress.stage === 'uploading' ? replacementProgress.progress : undefined} processing={replacementProgress.processing} /><small>Keep this tab open until the replacement is applied.</small></div>}
