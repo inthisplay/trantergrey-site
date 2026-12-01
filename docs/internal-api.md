@@ -631,3 +631,17 @@ by this alignment work. The aligned MCP Worker version is `128c6d07-cc01-4946-ab
 production smoke confirmed all 27 tools, widget discovery, public player playback,
 OAuth renewal and revocation. Website deployment and Git revision are recorded in
 the task handoff.
+
+### Desktop Deck card bylines
+
+The authenticated `/api/admin/production-board` response adds a nullable `byline`
+per card: `{ author: string | null, kind: 'created' | 'content' }`. This is a
+presentation summary of recorded creation, comments (including linked videos),
+casting uploads, notes changes and local file uploads. Moves and assignments do
+not change content attribution; deleted comments/gallery items are excluded.
+Unknown authors remain uncredited. This read does not change card timestamps or
+save/conflict contracts. Its per-tab cache/ETag namespace is `deck-board-v2`;
+apply migration `0066_deck_byline_revision.sql` to invalidate on file/edit-log
+changes too. No new mutation or OAuth scope is introduced. Internal API card
+activity/comments already expose the underlying authors; this compact display
+aggregation is intentionally desktop-only.

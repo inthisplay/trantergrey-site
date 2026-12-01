@@ -1,4 +1,4 @@
-const storageKey = 'tg-deck-board-v1';
+const storageKey = 'tg-deck-board-v2';
 
 /** A saved per-tab snapshot is displayed only after an authenticated revalidation. */
 export function createDeckBoardReader<T>() {
@@ -8,8 +8,9 @@ export function createDeckBoardReader<T>() {
   let storage: Storage | undefined;
   try {
     storage = sessionStorage;
+    storage.removeItem('tg-deck-board-v1');
     const saved = JSON.parse(storage.getItem(storageKey) || 'null');
-    if (/^(?:W\/)?"deck-board-v1-\d+"$/.test(saved?.etag) && saved.board
+    if (/^(?:W\/)?"deck-board-v2-\d+"$/.test(saved?.etag) && saved.board
       && ['cards', 'columns', 'clients', 'assignees'].every(key => Array.isArray(saved.board[key]))) {
       etag = saved.etag;
       board = saved.board;

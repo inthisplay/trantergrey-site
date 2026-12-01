@@ -13,8 +13,7 @@ export function cardSignal(card: CardSignalFields, now = new Date()) {
     try {
       const question = JSON.parse(card.openQuestion);
       if (typeof question.id === 'string' && typeof question.author === 'string') {
-        const name = question.author.trim().split(/\s+/)[0] || 'Someone';
-        return { kind: 'attention', label: `${name} asked a question`, target: `comment-local-${question.id}` };
+        return { kind: 'attention', label: 'Question asked', target: `comment-local-${question.id}` };
       }
     } catch { /* Ignore malformed summary data. */ }
   }

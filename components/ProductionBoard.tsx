@@ -19,11 +19,12 @@ import { CSS } from '@dnd-kit/utilities';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useRetryId } from './useRetryId';
 import { useLiveRefresh } from './useLiveRefresh';
+import { DeckCardMeta } from './DeckCardMeta';
 import { ProductionCard } from './ProductionCard';
 import { ClientPicker } from './ClientPicker';
 import { TeamMemberPicker } from './TeamMemberPicker';
 
-type Card = CardSignalFields & { id: string; title: string; client?: string; columnSourceId: string; position: number | null; archived: number; createdAt?: string; updatedAt?: string; dueOn?: string; completedAt?: string; commentsCount?: number };
+type Card = CardSignalFields & { byline?: { author: string | null; kind: 'created' | 'content' } | null; id: string; title: string; client?: string; columnSourceId: string; position: number | null; archived: number; createdAt?: string; updatedAt?: string; dueOn?: string; completedAt?: string; commentsCount?: number };
 type Column = { sourceId: string; name: string; cardsCount: number; color?: string | null };
 type BoardData = { columns: Column[]; cards: Card[]; clients: string[]; assignees: string[] };
 type NewCardDraft = { expectedUpdatedAt?: string; id: string; title: string; notes: string; client: string; assignedTo: string; dueOn: string; columnSourceId: string; archived: boolean };
@@ -32,7 +33,6 @@ type DropTargetData = { type?: string; columnSourceId?: string };
 const cardFromLocation = () => new URLSearchParams(window.location.search).get('card') || '';
 const newCardColumnFromLocation = () => new URLSearchParams(window.location.search).get('newCard') || '';
 const byPosition = (first: Card, second: Card) => (first.position ?? Number.MAX_SAFE_INTEGER) - (second.position ?? Number.MAX_SAFE_INTEGER);
-const shortDate = (value?: string) => value ? new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(value)) : '';
 const completionMonth = (card: Card) => {
   const date = card.completedAt || card.updatedAt || card.createdAt;
   if (!date || Number.isNaN(Date.parse(date))) return '';
@@ -55,9 +55,32 @@ const updatedDateTone = (card: Card) => {
 function SortableProductionCard({ card, onOpen, isOpen }: { card: Card; onOpen: (id: string, target?: string) => void; isOpen: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: card.id, data: { type: 'card', columnSourceId: card.columnSourceId } });
   const signal = cardSignal(card);
-  const commentsCount = Number(card.commentsCount) || 0;
-  const commentBadge = commentsCount > 0 && <span className="production-card-comment-count" aria-label={`${commentsCount} comment${commentsCount === 1 ? '' : 's'}`}>{commentsCount}</span>;
-  return <a ref={setNodeRef} {...attributes} {...listeners} aria-grabbed={isDragging} className={`${isDragging ? 'is-dragging' : ''}${isOpen ? ' is-open-card' : ''}`} aria-current={isOpen ? 'true' : undefined} style={{ transform: CSS.Transform.toString(transform), transition }} href={`/admin/production?card=${encodeURIComponent(card.id)}`} onClick={(event) => { event.preventDefault(); if (!isDragging) onOpen(card.id, signal?.target); }}>{card.client ? <><small className="production-card-client">{card.client}</small><b>{card.title}</b></> : <b>{card.title}</b>}{signal && <span className={`production-card-signal is-${signal.kind}`} title={signal.kind === 'date' ? `Filming dates: ${filmingDates(card.filmingOn).join(', ')}` : signal.label}>{signal.label}</span>}{(commentsCount > 0 || card.createdAt || card.updatedAt) && <div className="production-card-meta">{commentBadge}{(card.createdAt || card.updatedAt) && <small className="production-card-dates">{card.createdAt && <>Created {shortDate(card.createdAt)}</>}{card.createdAt && card.updatedAt && ' · '}{card.updatedAt && <>Updated <span className={`production-card-updated${updatedDateTone(card)}`}>{shortDate(card.updatedAt)}</span></>}</small>}</div>}{card.archived === 1 && <small>Archived</small>}{card.dueOn && <small>Due {card.dueOn}</small>}</a>;
+  return <a
+    ref={setNodeRef}
+    {...attributes}
+    {...listeners}
+    aria-grabbed={isDragging}
+    className={`${isDragging ? 'is-dragging' : ''}${isOpen ? ' is-open-card' : ''}`}
+    aria-current={isOpen ? 'true' : undefined}
+    style={{ transform: CSS.Transform.toString(transform), transition }}
+    href={`/admin/production?card=${encodeURIComponent(card.id)}`}
+    onClick={(event) => { event.preventDefault(); if (!isDragging) onOpen(card.id, signal?.target); }}
+  >
+    {card.client && <small className="production-card-client">{card.client}</small>}
+    <b>{card.title}</b>
+    {signal && signal.kind !== 'addition' && <span className={`production-card-signal is-${signal.kind}`} title={signal.kind === 'date' ? `Filming dates: ${filmingDates(card.filmingOn).join(', ')}` : signal.label}>{signal.label}</span>}
+    {card.archived === 1 && <small>Archived</small>}
+    {card.dueOn && <small>Due {card.dueOn}</small>}
+    <small className="production-card-byline">{card.byline?.author ? `${card.byline.kind === 'created' ? 'Created by' : 'Latest content by'} ${card.byline.author}` : card.byline?.kind === 'content' ? 'Latest content author not recorded' : 'Creator not recorded'}</small>
+    <DeckCardMeta
+      createdAt={card.createdAt}
+      updatedAt={card.updatedAt}
+      commentsCount={card.commentsCount}
+      muxAddedAt={card.muxAddedAt}
+      galleryAddedAt={card.galleryAddedAt}
+      dateTone={updatedDateTone(card)}
+    />
+  </a>;
 }
 
 function ProductionColumn({ column, cards, selectedCardId, collapsedForDrawer, collapsedForCompact, expanded, isCollapsible, isDropTarget, menuOpen, onSelect, onOpenCard, onMenu, onAction }: { column: Column; cards: Card[]; selectedCardId: string; collapsedForDrawer: boolean; collapsedForCompact: boolean; expanded: boolean; isCollapsible: boolean; isDropTarget: boolean; menuOpen: boolean; onSelect: () => void; onOpenCard: (id: string, target?: string) => void; onMenu: () => void; onAction: (action: 'oldest' | 'newest' | 'add' | 'rename' | 'archive' | 'color') => void }) {
@@ -121,6 +144,8 @@ export function ProductionBoard() {
   const { boardRef, prepareReturn } = useDeckReturnAnimation();
   const [data, setData] = useState<BoardData | null>(null);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [clientFilter, setClientFilter] = useState('');
   const [cardId, setCardId] = useState('');
   const [signalTarget, setSignalTarget] = useState('');
   const [newCardColumnId, setNewCardColumnId] = useState('');
@@ -162,6 +187,17 @@ export function ProductionBoard() {
   useEffect(() => () => { if (dragOpenTimer.current) clearTimeout(dragOpenTimer.current); }, []);
 
   useLiveRefresh(async signal => { const payload = await loadBoard(signal); if (payload && !signal.aborted) setData(payload); }, Boolean(data) && !activeDragCardId && !movingCardId && !menuColumnId && !colorColumn && !savingReminderClient && !cardId && !newCardColumnId);
+  const clientOptions = useMemo(() => [...new Set(data?.cards.map(card => card.client?.trim()).filter((client): client is string => Boolean(client)) || [])].sort((a, b) => a.localeCompare(b)), [data]);
+  const filteredCards = useMemo(() => {
+    const words = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+    return data?.cards.filter(card => {
+      const client = card.client?.trim() || '';
+      if (clientFilter && (clientFilter === '__no_client__' ? Boolean(client) : client !== clientFilter)) return false;
+      const text = `${card.title} ${client}`.toLocaleLowerCase();
+      return words.every(word => text.includes(word));
+    }) || [];
+  }, [data, search, clientFilter]);
+  const filtering = Boolean(search.trim() || clientFilter);
   const selectedCard = useMemo(() => data?.cards.find((card) => card.id === cardId) || null, [cardId, data]);
   const activeDragCard = useMemo(() => data?.cards.find((card) => card.id === activeDragCardId) || null, [activeDragCardId, data]);
   const mobileDrag = mobileTouchBoard && Boolean(activeDragCard);
@@ -293,19 +329,27 @@ export function ProductionBoard() {
   const gridTemplateColumns = data.columns.map((column) => drawerOpen ? column.sourceId === activeDrawerColumnId ? compactLaneWidth : compactRailWidth : compactBoard ? column.sourceId === activeCompactColumnId ? compactLaneWidth : compactRailWidth : isCollapsible(column) && column.sourceId !== expandedColumnId ? '58px' : 'minmax(0, 1fr)').join(' ');
 
   return <div className={`production-board-layout${drawerOpen ? ' is-drawer-open' : ''}${!drawerOpen ? ` ${activityStyles.layout}` : ''}`}>
+    <form className="production-board-filters" role="search" aria-label="Search the Deck" onSubmit={event => event.preventDefault()}>
+      <label className="production-board-search"><span>search</span><input type="search" value={search} placeholder="Search cards…" onChange={event => setSearch(event.target.value)} disabled={Boolean(activeDragCardId)} /></label>
+      <label className="production-board-client-filter"><span>client</span><select value={clientFilter} onChange={event => setClientFilter(event.target.value)} disabled={Boolean(activeDragCardId)}><option value="">All clients</option><option value="__no_client__">No client</option>{clientOptions.map(client => <option key={client} value={client}>{client}</option>)}</select></label>
+      <span className="production-board-filter-count" role="status">{filtering ? `${filteredCards.length} of ${data.cards.length} cards` : `${data.cards.length} cards`}</span>
+      {filtering && <button type="button" className="production-board-clear-filters" onClick={() => { setSearch(''); setClientFilter(''); }}>Clear filters</button>}
+      <span className="production-board-eyebrow">the deck</span>
+    </form>
+    {filtering && !filteredCards.length && <p className="production-board-no-results">No cards match your search and client filter.</p>}
     <DndContext sensors={mobileTouchBoard ? mobileSensors : sensors} collisionDetection={deckCollision} measuring={{ droppable: { strategy: MeasuringStrategy.Always } }} autoScroll={mobileDrag ? { canScroll: element => element.classList.contains('production-column-scroll'), threshold: { x: 0, y: 0.2 } } : undefined} onDragStart={onDragStart} onDragOver={onDragOver} onDragCancel={() => { prepareReturn(mobileDrag); clearDragOpenTimer(); setDropColumnId(''); setActiveDragCardId(''); }} onDragEnd={onDragEnd}>
       <div ref={boardRef} className={`production-board${mobileTouchBoard ? ` ${mobileDragStyles.touchBoard}` : ''}${mobileDrag ? ` ${mobileDragStyles.dragBoard}` : ''}`} style={{ gridTemplateColumns: mobileDrag ? 'calc(100vw / 3 - 16px) calc(100vw - 32px)' : gridTemplateColumns, ...(mobileDrag ? { gridTemplateRows: `repeat(${Math.max(1, data.columns.length - 1)}, minmax(0, 1fr))` } : {}) }} aria-label="The Deck">{data.columns.map((column) => {
         const collapsedForDrawer = drawerOpen && column.sourceId !== activeDrawerColumnId;
         const collapsedForCompact = mobileDrag ? column.sourceId !== activeDragCard?.columnSourceId : !drawerOpen && compactBoard && column.sourceId !== activeCompactColumnId;
         const expanded = mobileDrag ? column.sourceId === activeDragCard?.columnSourceId : drawerOpen ? column.sourceId === activeDrawerColumnId : compactBoard ? column.sourceId === activeCompactColumnId : column.sourceId === expandedColumnId;
-        const cards = data.cards.filter((card) => card.columnSourceId === column.sourceId).sort(byPosition);
-        return <ProductionColumn column={column} cards={cards} selectedCardId={cardId} collapsedForDrawer={collapsedForDrawer} collapsedForCompact={collapsedForCompact} expanded={expanded} isCollapsible={isCollapsible(column)} isDropTarget={dropColumnId === column.sourceId} menuOpen={menuColumnId === column.sourceId} onSelect={() => selectColumn(column)} onOpenCard={setCardInUrl} onMenu={() => setMenuColumnId((current) => current === column.sourceId ? '' : column.sourceId)} onAction={(action) => { void runColumnAction(column, action); }} key={column.sourceId} />;
+        const cards = filteredCards.filter((card) => card.columnSourceId === column.sourceId).sort(byPosition);
+        return <ProductionColumn column={filtering ? { ...column, cardsCount: cards.length } : column} cards={cards} selectedCardId={cardId} collapsedForDrawer={collapsedForDrawer} collapsedForCompact={collapsedForCompact} expanded={expanded} isCollapsible={isCollapsible(column)} isDropTarget={dropColumnId === column.sourceId} menuOpen={menuColumnId === column.sourceId} onSelect={() => selectColumn(column)} onOpenCard={setCardInUrl} onMenu={() => setMenuColumnId((current) => current === column.sourceId ? '' : column.sourceId)} onAction={(action) => { void runColumnAction(column, action); }} key={column.sourceId} />;
       })}</div>
       <DragOverlay dropAnimation={null} zIndex={mobileDrag ? 1200 : 999}>{activeDragCard && <div className="production-card-drag-overlay"><b>{activeDragCard.title}</b></div>}</DragOverlay>
     </DndContext>
     <DeckActivity open={activityOpen} hidden={drawerOpen || mobileDrag} onOpen={() => { setCardInUrl(); setActivityOpen(true); }} onClose={() => setActivityOpen(false)} onCard={(id) => { setActivityOpen(false); setReturnToActivity(true); setCardInUrl(id); }} />
     {colorColumn && <ColumnColorDialog columnId={colorColumn.sourceId} name={colorColumn.name} color={colorColumn.color} onClose={() => setColorColumn(null)} onSaved={(color) => setData((current) => current && ({ ...current, columns: current.columns.map((column) => column.sourceId === colorColumn.sourceId ? { ...column, color } : column) }))} />}
-    {(selectedCard || newCardColumnId) && <aside className="production-card-drawer" aria-label={selectedCard ? `${selectedCard.title} details` : 'New card'}><div className="production-drawer-topbar">{returnToActivity ? <button type="button" onClick={() => { setCardInUrl(); setReturnToActivity(false); setActivityOpen(true); }}><UiIcon name="back" /> Back to activity</button> : <span>{selectedCard ? 'Production record' : 'New production card'}</span>}<button type="button" onClick={closeCardDrawer} aria-label="Close card details">Close <UiIcon name="close" /></button></div>{selectedCard ? <ProductionCard key={selectedCard.id} id={selectedCard.id} focusTarget={signalTarget} drawer onUpdated={() => loadBoard().then((payload) => payload && setData(payload))} onDeleted={() => { setNewlyCreatedCard(null); setCardInUrl(); void loadBoard().then((payload) => payload && setData(payload)); }} /> : (() => { const column = data.columns.find((item) => item.sourceId === resolvedNewColumnId); return column ? <ProductionNewCard key={column.sourceId + newCardClient} initialClient={(data.clients || []).find(name => name === newCardClient) || ''} column={column} columns={data.columns} clients={data.clients || []} assignees={data.assignees || []} onCreated={(draft) => { setNewlyCreatedCard(draft); void loadBoard().then((payload) => { if (payload) setData(payload); setCardInUrl(draft.id); }); }} /> : null; })()}</aside>}
+    {(selectedCard || newCardColumnId) && <aside className="production-card-drawer" style={columnColorStyle(data.columns.find(column => column.sourceId === drawerColumnId)?.color) as CSSProperties} aria-label={selectedCard ? `${selectedCard.title} details` : 'New card'}><div className="production-drawer-topbar">{returnToActivity ? <button type="button" onClick={() => { setCardInUrl(); setReturnToActivity(false); setActivityOpen(true); }}><UiIcon name="back" /> Back to activity</button> : <span>{selectedCard ? 'Production record' : 'New production card'}</span>}<button type="button" onClick={closeCardDrawer} aria-label="Close card details">Close <UiIcon name="close" /></button></div>{selectedCard ? <ProductionCard key={selectedCard.id} id={selectedCard.id} focusTarget={signalTarget} drawer onUpdated={() => loadBoard().then((payload) => payload && setData(payload))} onDeleted={() => { setNewlyCreatedCard(null); setCardInUrl(); void loadBoard().then((payload) => payload && setData(payload)); }} /> : (() => { const column = data.columns.find((item) => item.sourceId === resolvedNewColumnId); return column ? <ProductionNewCard key={column.sourceId + newCardClient} initialClient={(data.clients || []).find(name => name === newCardClient) || ''} column={column} columns={data.columns} clients={data.clients || []} assignees={data.assignees || []} onCreated={(draft) => { setNewlyCreatedCard(draft); void loadBoard().then((payload) => { if (payload) setData(payload); setCardInUrl(draft.id); }); }} /> : null; })()}</aside>}
     {clientReminderOpen && <div className="client-reminder-modal" role="dialog" aria-modal="true" aria-labelledby="card-client-reminder-title"><div className="client-reminder-panel"><p>One last detail</p><h2 id="card-client-reminder-title">Leave this new card without a client?</h2><span>Adding a client now keeps this card connected to the right work. You can still close it without one.</span><div className="client-reminder-picker"><ClientPicker value={reminderClient} clients={data.clients || []} onChange={setReminderClient} onClientsChanged={(clients) => setData((current) => current ? { ...current, clients } : current)} placeholder="Search or add a client" disabled={savingReminderClient} /></div><div className="client-reminder-actions"><button type="button" disabled={savingReminderClient} onClick={() => { setClientReminderOpen(false); setNewlyCreatedCard(null); setCardInUrl(); }}>Save without client</button><button className="primary" type="button" disabled={savingReminderClient || !reminderClient.trim()} onClick={() => void saveReminderClient()}>{savingReminderClient ? 'Saving…' : 'Save client'}</button></div></div></div>}
   </div>;
 }

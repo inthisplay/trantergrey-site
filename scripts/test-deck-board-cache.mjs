@@ -14,6 +14,7 @@ for (const [name, entry] of Object.entries({ board: 'functions/api/admin/product
 }
 after(() => rm(dir, { recursive: true, force: true }));
 const migrations = await Promise.all(['0008_production_board','0009_production_card_overrides','0010_production_card_work_fields','0011_production_card_sort_order','0012_production_column_controls','0013_production_comment_blocks','0015_production_comment_authors','0017_internal_api_foundation','0023_production_column_colors','0025_production_card_deletions','0035_card_media_gallery','0050_production_card_signals','0051_comment_questions','0024_deck_history','0059_comment_retries'].map(name => readFile('migrations/' + name + '.sql', 'utf8')));
+const bylineMigration = await readFile('migrations/0066_deck_byline_revision.sql', 'utf8');
 const revisionMigration = await readFile('migrations/0065_deck_board_revision.sql', 'utf8');
 function fixture(t) {
   const db = new DatabaseSync(':memory:'); t.after(() => db.close());
@@ -25,7 +26,7 @@ function fixture(t) {
     INSERT INTO admin_sessions VALUES('fixture','Fixture','fixture@trantergrey.com','9999');
     INSERT INTO production_columns(source_id,name,imported_at) VALUES('edit','Edit','now'),('done','Done','now');
     INSERT INTO production_cards(id,source_id,column_source_id,title,created_at,source_json,imported_at) VALUES('card','source','edit','Initial title','2026-11-30T12:00:00Z','{}','now');`);
-  db.exec(revisionMigration);
+  db.exec(revisionMigration); db.exec(bylineMigration);
   const queries = []; let hook = () => {};
   const env = { GOOGLE_CLIENT_ID: 'fixture', GOOGLE_CLIENT_SECRET: 'fixture', TG_DATA: {
     prepare(sql) {
@@ -177,7 +178,7 @@ test('continuous writes yield a retryable response without caching a mixed board
 });
 
 function tabStorage(t, initial) {
-  const values = new Map(initial ? [['tg-deck-board-v1', initial]] : []);
+  const values = new Map(initial ? [['tg-deck-board-v2', initial]] : []);
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
   Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
     getItem: key => values.get(key) ?? null,
@@ -192,8 +193,8 @@ test('page reload revalidates its per-tab snapshot before returning any saved bo
   const body = { cards: [{ title: 'Saved board' }], columns: [], clients: [], assignees: [] };
   let calls = 0; let release;
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
-    if (++calls === 1) return Response.json(body, { headers: { ETag: 'W/"deck-board-v1-9"' } });
-    assert.equal(init.headers['If-None-Match'], 'W/"deck-board-v1-9"');
+    if (++calls === 1) return Response.json(body, { headers: { ETag: 'W/"deck-board-v2-9"' } });
+    assert.equal(init.headers['If-None-Match'], 'W/"deck-board-v2-9"');
     return new Promise(resolve => { release = resolve; });
   });
   await modules.reader.createDeckBoardReader()();
@@ -204,18 +205,18 @@ test('page reload revalidates its per-tab snapshot before returning any saved bo
   assert.deepEqual(await reading, body);
 });
 test('changed revisions replace the saved per-tab board and invalid storage triggers a full read', async t => {
-  const storage = tabStorage(t, JSON.stringify({ etag: '"deck-board-v1-1"', board: { cards: ['old'], columns: [], clients: [], assignees: [] } }));
+  const storage = tabStorage(t, JSON.stringify({ etag: '"deck-board-v2-1"', board: { cards: ['old'], columns: [], clients: [], assignees: [] } }));
   t.mock.method(globalThis, 'fetch', async (_url, init) => {
-    assert.equal(init.headers['If-None-Match'], '"deck-board-v1-1"');
-    return Response.json({ cards: ['new'], columns: [], clients: [], assignees: [] }, { headers: { ETag: '"deck-board-v1-2"' } });
+    assert.equal(init.headers['If-None-Match'], '"deck-board-v2-1"');
+    return Response.json({ cards: ['new'], columns: [], clients: [], assignees: [] }, { headers: { ETag: '"deck-board-v2-2"' } });
   });
   const body = await modules.reader.createDeckBoardReader()();
   assert.deepEqual(body.cards, ['new']);
-  assert.equal(JSON.parse(storage.get('tg-deck-board-v1')).etag, '"deck-board-v1-2"');
-  storage.set('tg-deck-board-v1', '{malformed');
+  assert.equal(JSON.parse(storage.get('tg-deck-board-v2')).etag, '"deck-board-v2-2"');
+  storage.set('tg-deck-board-v2', '{malformed');
   t.mock.method(globalThis, 'fetch', async (_url, init) => { assert.equal(init.headers['If-None-Match'], undefined); return Response.json({ cards: [] }); });
   assert.deepEqual(await modules.reader.createDeckBoardReader()(), { cards: [] });
-  assert.equal(storage.has('tg-deck-board-v1'), false);
+  assert.equal(storage.has('tg-deck-board-v2'), false);
 });
 
 test('PWA and MCP column reads authenticate before revision checks and invalidate on card edits', async t => {
@@ -271,4 +272,29 @@ test('PWA aborted reads and writes cannot publish a background snapshot', async 
   const controller = new AbortController(); const aborted = reader.read({}, controller.signal);
   controller.abort(); release(new Response(null, { status: 304 }));
   assert.equal(await aborted, null);
+});
+
+test('card bylines track content authors and ignore moves, deleted content and unknown identities', async t => {
+  const f = fixture(t);
+  const byline = async () => (await (await f.read()).json()).cards[0].byline;
+  f.db.exec(`UPDATE production_cards SET source_json='{"createdBy":"Creator"}' WHERE id='card'`);
+  assert.deepEqual(await byline(), { author: 'Creator', kind: 'created' });
+  f.db.exec(`INSERT INTO production_local_comments(id,card_source_id,body_html,author_name,created_at) VALUES('byline-comment','source','Video or comment','Commenter','2026-12-01T12:00:00Z')`);
+  assert.deepEqual(await byline(), { author: 'Commenter', kind: 'content' });
+  f.db.exec(`INSERT INTO production_gallery(id,card_source_id,filename,content_type,byte_size,r2_key,title,uploaded_by,created_at,updated_at) VALUES('casting','source','image.png','image/png',1,'key','Casting','Uploader','2026-12-02T12:00:00Z','2026-12-02T12:00:00Z')`);
+  assert.deepEqual(await byline(), { author: 'Uploader', kind: 'content' });
+  f.db.exec(`UPDATE production_gallery SET deleted_at='2026-12-03' WHERE id='casting'`);
+  assert.equal((await byline()).author, 'Commenter');
+  f.db.exec(`INSERT INTO production_card_edit_log VALUES('move-byline','source','2026-12-04T12:00:00Z','Mover','{"columnSourceId":"edit"}','{"columnSourceId":"done"}')`);
+  assert.equal((await byline()).author, 'Commenter');
+  f.db.exec(`INSERT INTO production_card_edit_log VALUES('notes-byline','source','2026-12-05T12:00:00Z','Writer','{"notes":"Old notes"}','{"notes":"New notes"}')`);
+  assert.equal((await byline()).author, 'Writer');
+  const tag = (await f.read()).headers.get('ETag');
+  f.db.exec(`INSERT INTO production_attachments(source_id,card_source_id,filename,status,source_json,imported_at) VALUES('local-attachment-byline','source','file.pdf','stored','{"uploadedAt":"2026-12-06T12:00:00Z","uploadedBy":"File uploader"}','now')`);
+  assert.equal((await f.read(tag)).status, 200);
+  assert.equal((await byline()).author, 'File uploader');
+  f.db.exec(`INSERT INTO production_local_comments(id,card_source_id,body_html,author_name,created_at) VALUES('unknown','source','Content','Unknown author','2026-12-07T12:00:00Z')`);
+  assert.deepEqual(await byline(), { author: null, kind: 'content' }, 'never credit an earlier author for newer unattributed content');
+  f.db.exec(`UPDATE production_local_comments SET deleted_at='now' WHERE id='unknown'`);
+  assert.equal((await byline()).author, 'File uploader');
 });

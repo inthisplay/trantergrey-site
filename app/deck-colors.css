@@ -16,8 +16,7 @@ body[data-team-app] details[data-column-color] > div > p{color:var(--deck-column
 .production-board .production-column a.is-open-card{background:var(--deck-selected-bg);color:var(--deck-selected-ink);box-shadow:0 4px 14px #0003}
 .production-board .production-column a.is-open-card:hover{background:var(--deck-selected-hover);color:var(--deck-selected-hover-ink);box-shadow:0 5px 16px #0004}
 .production-board .production-column a.is-open-card:focus-visible{outline-color:var(--deck-selected-bg)}
-.production-board .production-column a.is-open-card :is(small,.production-card-client,.production-card-dates,.production-card-updated,.production-card-comment-count){color:inherit}
-.production-board .production-column a.is-open-card .production-card-comment-count{background:rgba(127,127,127,.25)}
+.production-board .production-column a.is-open-card :is(small,.production-card-client,.production-card-dates,.production-card-updated,.production-card-date,.production-card-meta){color:inherit}
 .deck-color-dialog{box-sizing:border-box;width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 40px);overflow:auto;border:1px solid #8c8588;border-radius:0;background:#f2f2f2;color:#171315;padding:24px;box-shadow:0 12px 50px #0004}
 .deck-color-dialog::backdrop{background:#0007}
 .deck-color-dialog header{display:flex;align-items:center;justify-content:space-between;gap:16px}

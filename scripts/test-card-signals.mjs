@@ -99,3 +99,7 @@ test('multiple filming dates produce one chip based on the nearest upcoming day'
  assert.equal(cardSignal({filmingOn:JSON.stringify(['2026-11-19','2026-11-18'])},now),null);
  assert.equal(cardSignal({filmingOn:JSON.stringify(['2026-11-25','2026-11-29']),attention:'Casting ready'},now).label,'Casting ready');
 });
+
+test('question chip omits the author while preserving its comment destination', () => {
+ assert.deepEqual(cardSignal({openQuestion:JSON.stringify({id:'question-1',author:'Taylor Example'})},now),{kind:'attention',label:'Question asked',target:'comment-local-question-1'});
+});

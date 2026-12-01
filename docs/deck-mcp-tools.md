@@ -471,3 +471,10 @@ by this alignment work. The aligned MCP Worker version is `128c6d07-cc01-4946-ab
 production smoke confirmed all 27 tools, widget discovery, public player playback,
 OAuth renewal and revocation. Website deployment and Git revision are recorded in
 the task handoff.
+
+Desktop card bylines are a presentation summary, not a new business operation.
+The Deck UI summarizes creators and content contributors; existing
+`get_deck_card_activity` and `get_deck_card_comments` provide the underlying author
+history. No new MCP tool or scope is needed, and the compact byline field is not
+added to MCP results. The website read cache uses `deck-board-v2` and migration
+0066; no MCP deployment is required for that presentation change.
