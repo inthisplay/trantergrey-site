@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+const directory = await mkdtemp(join(tmpdir(), 'tg-website-migration-'));
+const originalFetch = globalThis.fetch;
+try {
+  const output = join(directory, 'worker.mjs');
+  await build({entryPoints:['workers/website-video-migration/index.ts'],bundle:true,platform:'node',format:'esm',outfile:output,logLevel:'silent'});
+  const {prepareVideo,migrationStep} = await import(pathToFileURL(output));
+  const csvOutput = join(directory, 'csv.mjs');
+  await build({entryPoints:['functions/_lib/website-video-migration.ts'],bundle:true,platform:'node',format:'esm',outfile:csvOutput,logLevel:'silent'});
+  const {migrationCsv} = await import(pathToFileURL(csvOutput));
+  const env = {MUX_TOKEN_ID:'fixture',MUX_TOKEN_SECRET:'fixture'};
+  const video = () => ({vimeoId:'12345678',assetId:'fixture',sourceDuration:30});
+  let asset = {id:'fixture',status:'ready',duration:30,playback_ids:[{policy:'public',id:'public'}],static_renditions:{files:[]}};
+  let posts=0;
+  globalThis.fetch = async (url, init={}) => {
+    if(init.method==='POST') { posts++; return Response.json({data:{status:'preparing'}}); }
+    if(url.includes('api.mux.com')) return Response.json({data:asset});
+    return new Response('',{status:200,headers:{'Content-Type':url.includes('stream.mux.com')?'video/mp4':'text/html'}});
+  };
+  const pending=video();
+  await prepareVideo(env,pending);
+  assert.equal(posts,0,'Persist request intent before posting');
+  pending.renditionRequestedAt=new Date(Date.now()-120000).toISOString();
+  await prepareVideo(env,pending);
+  assert.equal(posts,1);
+  asset.static_renditions.files=[{resolution:'1080p',status:'preparing',name:'1080p.mp4'}];
+  await prepareVideo(env,pending);
+  assert.equal(posts,1,'A preparing rendition must not be requested again');
+  assert.equal(pending.verifiedAt,undefined);
+  asset.static_renditions.files=[{resolution:'1080p',status:'ready',name:'1080p.mp4',width:1920,height:1080}];
+  await prepareVideo(env,pending);
+  assert.ok(pending.verifiedAt);
+  assert.equal(pending.mp4Url,'https://stream.mux.com/public/1080p.mp4');
+  asset.static_renditions.files=[{resolution:'1080p',status:'skipped',name:'1080p.mp4'},{resolution:'720p',status:'ready',name:'720p.mp4',width:1280,height:720}];
+  const lower=video();await prepareVideo(env,lower);
+  assert.equal(lower.mp4Url,'https://stream.mux.com/public/720p.mp4');
+  assert.ok(lower.warning);
+  const wrongDuration=video();asset.duration=60;await prepareVideo(env,wrongDuration);
+  assert.equal(wrongDuration.verifiedAt,undefined);assert.match(wrongDuration.error,/duration/);
+  asset.duration=30;asset.playback_ids=[{policy:'signed',id:'private'}];
+  const privateVideo=video();await prepareVideo(env,privateVideo);
+  assert.equal(privateVideo.playbackId,undefined);assert.match(privateVideo.error,/public/);
+  const csv=migrationCsv({videos:[pending, {vimeoId:'unresolved',mp4Url:'https://unverified.example/video.mp4'}],placements:[{vimeoId:pending.vimeoId,webpage:'https://example.com/',og_vimeo_link:'https://vimeo.com/12345678'},{vimeoId:pending.vimeoId,webpage:'https://example.com/other',og_vimeo_link:'https://vimeo.com/12345678'},{vimeoId:'unresolved',webpage:'https://example.com/pending',og_vimeo_link:'https://vimeo.com/87654321'}]});
+  assert.equal(csv.split('\r\n')[0],'webpage,og_vimeo_link,new_mux_mp4_link,new_mux_iframe_link');
+  assert.equal(csv.split('\r\n').length,5,'Repeated placements must remain separate');
+  assert.ok(csv.includes('https://example.com/pending,https://vimeo.com/87654321,,\r\n'));
+  let stored={id:'website-2026-11-30',cursor:0,videos:[video()]};
+  let failedRequests=0;
+  globalThis.fetch=async()=>{failedRequests++;throw new Error('Fixture transport failure');};
+  const retryEnv={...env,TG_DATA:{prepare(sql){return {bind(...values){this.values=values;return this;},async first(){if(sql.startsWith('SELECT manifest'))return {manifest:JSON.stringify(stored)};return {id:'lease'};},async all(){return {results:[{vimeo_id:'12345678',asset_id:'fixture',upload_id:'upload',state:'ready',bytes_done:1}]};},async run(){if(sql.startsWith('UPDATE website_video_migrations SET manifest='))stored=JSON.parse(this.values[0]);}};}}};
+  await migrationStep(retryEnv);
+  assert.equal(failedRequests,5);
+  assert.equal(stored.videos[0].needsReview,true);
+  assert.match(stored.videos[0].error,/paused for review/);
+  await migrationStep(retryEnv);
+  assert.equal(failedRequests,5,'Paused videos must not make more provider requests');
+  console.log('Website migration fixtures passed for requests, reconciliation, readiness, fallback, duration, privacy, and CSV placement preservation.');
+} finally {
+  globalThis.fetch=originalFetch;
+  await rm(directory,{recursive:true,force:true});
+}
