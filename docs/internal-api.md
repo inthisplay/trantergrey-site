@@ -59,8 +59,8 @@ credential before distributing MCP access.
 ## MCP integration
 
 The owner-and-invited-teammate MCP server in `workers/deck-mcp` runs separately from
-Pages and currently exposes 26 tools across Deck, videos, Client HQ and move
-reporting. It reuses scoped route handlers and shared commands in-process under
+Pages and exposes 26 conversation tools across Deck, videos, Client HQ and move
+reporting, plus one app-only video preview tool. It reuses scoped route handlers and shared commands in-process under
 an authenticated integration actor, with a separate OAuth store and persistent
 refresh-token renewal. See [the tool inventory](deck-mcp-tools.md) for current
 capabilities, authentication and known gaps; `docs/deck-mcp-trial.md` is historical.
@@ -127,6 +127,15 @@ an online connection. The existing admin route remains `/admin/clients`.
 ## Personal MCP adapter
 
 The standalone Worker now exposes 28 tools for the owner and invited teammates; see [the full tool inventory](deck-mcp-tools.md). Existing scoped route handlers are reused in-process via an authenticated request-scoped integration actor. HTTP callers retain normal bearer/session checks. Shared client item commands in `functions/_lib/client-items.ts` provide partial updates, optimistic concurrency and a durable retry ledger (migration 0053) to MCP, the internal API, and the admin website. Calendar reporting reads structured local edit history. These Worker changes do not deploy new main-site REST endpoints automatically.
+
+## ChatGPT preview presentation
+
+The website keeps its existing card and player interfaces. The MCP widgets use
+the existing scoped record reads and add an app-only player action. The action
+is specific to the ChatGPT widget and has no standalone HTTP equivalent. Private
+player tokens require the owner MCP identity and are returned only in widget
+metadata. Existing API credentials retain access to video metadata under
+`videos:read`. See [inline Deck cards and video previews](deck-mcp-tools.md#inline-deck-cards-and-video-previews).
 
 ## Owner-only AI connection management
 
@@ -532,8 +541,9 @@ response if it remains busy. Raw snapshot storage failures propagate to monitori
 
 Released November 30, 2026. Only migration 0064 was applied for this change.
 Production Pages deployment `fbe704fc` and MCP Worker version
-`ae0ec30d-2bbc-4c48-ba24-9076ebcc411b` were built from the existing production
-source plus this cache fix, excluding unrelated pending MCP work. The isolated
+`ae0ec30d-2bbc-4c48-ba24-9076ebcc411b` were built from tracked website
+source plus this cache fix. The isolated MCP releases omitted preview code that
+had previously been deployed. The Git/live alignment release below restores it. The isolated
 release passed 54 MCP/integration tests, 7 media-safety tests, 8 cache-consistency
 tests, TypeScript, the Cloudflare website release check and Worker dry run.
 Production read-only OAuth/MCP checks passed, including renewal and revocation.
@@ -604,3 +614,17 @@ returns a single 304 revision response before displaying the saved board.
 
 Production Chrome also confirmed successive automatic revision polls at roughly
 15-second intervals returned 304 with the board still rendered.
+
+
+## Git and live alignment
+
+The cache releases initially omitted the uncommitted MCP widget implementation
+that had already been deployed previously. The combined release restores the
+27-tool inventory (26 conversation tools and one app-only preview tool), widget
+resource and playback action alongside the Mux/Deck cache protections. Widget
+playback also checks durable asset-deletion confirmations before consulting Mux.
+Existing OAuth scopes, persistent renewal and revocation remain compatible.
+Public preview availability is covered by the live smoke check. Signed/private
+preview playback retains its existing requirement for `MUX_PREVIEW_SIGNING_KEY`,
+which is not currently provisioned. No new signing key or permission was created
+by this alignment work. Current deployment IDs are recorded in the task handoff.

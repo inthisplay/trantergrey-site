@@ -3,6 +3,7 @@
   "name": "trantergrey-deck-mcp-trial",
   "main": "index.ts",
   "compatibility_date": "2026-11-21",
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
   "r2_buckets": [{ "binding": "PRODUCTION_ARCHIVE", "bucket_name": "trantergrey-production-archive" }],

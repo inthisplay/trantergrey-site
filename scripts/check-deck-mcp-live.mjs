@@ -26,7 +26,11 @@ const access_token=renewed.access_token;console.log('Refresh token issued and ro
 const client=new Client({name:'tg-owner-readonly-smoke',version:'0.2.0'});
 try {
   await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${access_token}`}}}));
-  const {tools}=await client.listTools();assert.equal(tools.length,26);console.log('Discovered 26 authenticated tools.');
+  const {tools}=await client.listTools();assert.equal(tools.length,27);console.log('Discovered 27 authenticated tools.');
+  const widgetUri=tools.find(tool=>tool.name==='get_deck_card')._meta.ui.resourceUri;
+  assert.equal(tools.find(tool=>tool.name==='get_video')._meta.ui.resourceUri,widgetUri);
+  assert.equal((await client.readResource({uri:widgetUri})).contents[0].mimeType,'text/html;profile=mcp-app');
+  console.log('Deck widget discovery passed.');
   // This SDK version strips unknown capability keys on the client side.
   // Verify the extension on the raw wire, then use an explicit result schema.
   const initialized=await request('/mcp',{method:'POST',headers:{Authorization:`Bearer ${access_token}`,'Content-Type':'application/json',Accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'event-discovery-smoke',version:'1'}}})});
@@ -45,7 +49,15 @@ try {
   if(videos.data[0]) {await call('get_video',{assetId:videos.data[0].id});await call('list_video_cards',{assetId:videos.data[0].id});}
   await call('get_video_workspace');
   const publicVideo=videos.data.find(v=>v.playbackPolicy==='public'&&v.playbackId);
-  if(publicVideo) await call('get_video_share_link',{assetIdOrSlug:publicVideo.id});
+  if(publicVideo) {
+    await call('get_video_share_link',{assetIdOrSlug:publicVideo.id});
+    const preview=await client.callTool({name:'load_video_preview',arguments:{assetId:publicVideo.id}});
+    assert.ok(!preview.isError,'Public video preview should load');
+    const url=new URL(preview._meta.preview.url);
+    assert.equal(url.origin,'https://player.mux.com');assert.equal(url.search,'');
+    assert.ok((await fetch(url,{signal:AbortSignal.timeout(30000)})).ok,'Mux player should respond');
+    console.log('Public inline video preview passed.');
+  }
   const done=columns.columns.find(c=>/done|complete|delivered/i.test(c.name))||columns.columns[0];
   if(done) await call('report_deck_moves',{columnSourceId:done.id,limit:1});
   console.log('Read-only production smoke passed. No cards, comments, client items or video associations were changed.');

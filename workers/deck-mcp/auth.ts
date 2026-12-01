@@ -5,6 +5,7 @@ export type TrialEnvironment = AdminEnvironment & {
   MCP_AUTH: AdminEnvironment['TG_DATA'];
   MCP_ORIGIN: string;
   DECK_ORIGIN: string;
+  MUX_PREVIEW_SIGNING_KEY?: string;
   TEST_ACCESS_CODE: string;
 };
 const scope = 'tg:personal';

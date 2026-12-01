@@ -1,4 +1,4 @@
-# TranterGrey personal MCP — 26 tools
+# TranterGrey personal MCP — 26 conversation tools and 1 widget tool
 
 This is the implemented tool inventory, not a platform tool-count limit. It exposes the existing scoped API plus focused commands for client items and calendar reporting. Admin-only destructive video operations, uploads, and identity administration are not exposed.
 
@@ -58,6 +58,42 @@ The owner can issue teammate invitations from Admin Access. There is no trial de
 Read handlers and established card commands are reused in-process under a scoped integration actor. `withApiActor` binds identity to one exact Request in a WeakMap, clears it in finally, and is never populated from incoming HTTP data. No admin cookie or broad API token is synthesized. External REST callers still pass the normal authentication checks. API errors at 5xx are redacted at the MCP boundary.
 
 Apply `migrations/0053_mcp_item_requests.sql` to TG_DATA before this Worker version. The existing card ledger migration 0052 and separate MCP_AUTH OAuth schema remain prerequisites. Add MUX_TOKEN_ID and MUX_TOKEN_SECRET as Worker secrets. Deploy the standalone Worker for tool changes. Invitation management also requires deploying Pages with its MCP_AUTH binding; changing bundled internal handlers does not deploy the main website.
+
+## Inline Deck cards and video previews
+
+On MCP Apps hosts, `get_deck_card` opens a read-only card with its current
+column, assignees, due date, plain-text notes, linked video previews, and an
+Open in Deck action. `get_video` opens the video preview. Existing structured
+results still work on clients without UI. Search tools continue to return
+paginated data. Requests to play, watch, or preview a video use `get_video`
+after resolving the asset. Requests for an external URL use
+`get_video_share_link`.
+
+The app-only `load_video_preview` tool checks the exact asset's live Mux status
+and playback policy when the viewer clicks Load preview. Public videos play for
+existing authorized connections. Signed videos require the authenticated owner
+connection and a Mux signing key. The Worker issues asset- and audience-specific
+tokens that expire after the video's duration plus five minutes. Signed player
+URLs travel in widget-only MCP result metadata and are usable by a holder until
+expiry. Revoking a connection prevents issuing fresh tokens. DRM assets and
+assets without a supported ready playback ID cannot play in this widget.
+No visibility or sharing settings are modified.
+
+Private playback requires a signing key from the same Mux environment as the
+video API credentials. Set the Worker secret `MUX_PREVIEW_SIGNING_KEY` to a JSON
+object with `id` and `privateKey` (the base64-encoded PEM returned by Mux).
+Provision it using protected stdin or Cloudflare's secrets UI. Public previews
+and cards work before this key is provisioned. See
+[Mux secure playback](https://www.mux.com/docs/guides/secure-video-playback).
+
+Deploy the MCP Worker, then refresh the plugin metadata and start a new ChatGPT
+chat to get the widgets. Existing OAuth connections can renew as usual. No
+database migration or Pages deployment is required.
+
+Worker version `d48f3001-14c4-435a-8966-32b335d8eb9f` passed authenticated widget
+discovery, public Mux player reachability, OAuth renewal and revocation. The
+owner-only signed flow passed isolated signature and authorization tests.
+Production private playback awaits the signing key.
 
 ## Not included yet
 
@@ -345,8 +381,9 @@ response if it remains busy. Raw snapshot storage failures propagate to monitori
 
 Released November 30, 2026. Only migration 0064 was applied for this change.
 Production Pages deployment `fbe704fc` and MCP Worker version
-`ae0ec30d-2bbc-4c48-ba24-9076ebcc411b` were built from the existing production
-source plus this cache fix, excluding unrelated pending MCP work. The isolated
+`ae0ec30d-2bbc-4c48-ba24-9076ebcc411b` were built from tracked website
+source plus this cache fix. The isolated MCP releases omitted preview code that
+had previously been deployed. The Git/live alignment release below restores it. The isolated
 release passed 54 MCP/integration tests, 7 media-safety tests, 8 cache-consistency
 tests, TypeScript, the Cloudflare website release check and Worker dry run.
 Production read-only OAuth/MCP checks passed, including renewal and revocation.
@@ -417,3 +454,17 @@ returns a single 304 revision response before displaying the saved board.
 
 Production Chrome also confirmed successive automatic revision polls at roughly
 15-second intervals returned 304 with the board still rendered.
+
+
+## Git and live alignment
+
+The cache releases initially omitted the uncommitted MCP widget implementation
+that had already been deployed previously. The combined release restores the
+27-tool inventory (26 conversation tools and one app-only preview tool), widget
+resource and playback action alongside the Mux/Deck cache protections. Widget
+playback also checks durable asset-deletion confirmations before consulting Mux.
+Existing OAuth scopes, persistent renewal and revocation remain compatible.
+Public preview availability is covered by the live smoke check. Signed/private
+preview playback retains its existing requirement for `MUX_PREVIEW_SIGNING_KEY`,
+which is not currently provisioned. No new signing key or permission was created
+by this alignment work. Current deployment IDs are recorded in the task handoff.

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync, verify } from 'node:crypto';
 import { test, after } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -124,13 +125,21 @@ test('separate consent tabs survive retries and clear only their own cookie', as
   assert.equal((await submit(first, first.cookie)).status, 400);
 });
 
-test('real MCP client discovers 26 tools and creates one audited card across retries', async t => {
+test('real MCP client discovers 27 tools and creates one audited card across retries', async t => {
   const f = fixture(t); const { access } = await f.token();
   const client = new Client({ name: 'deck-test', version: '1.0' });
   const transport = new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${access}` } }, fetch: (url, options) => f.fetch(url, options) });
   await client.connect(transport);
   try {
-    const tools = await client.listTools(); assert.equal(tools.tools.length, 26); assert.equal(new Set(tools.tools.map(x => x.name)).size, 26); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
+    const tools = await client.listTools(); assert.equal(tools.tools.length, 27); assert.equal(new Set(tools.tools.map(x => x.name)).size, 27); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
+    const widgetUri = tools.tools.find(tool => tool.name === 'get_deck_card')._meta.ui.resourceUri;
+    assert.equal(tools.tools.find(tool => tool.name === 'get_video')._meta.ui.resourceUri, widgetUri);
+    assert.deepEqual(tools.tools.find(tool => tool.name === 'load_video_preview')._meta.ui.visibility, ['app']);
+    const { contents: [widget] } = await client.readResource({ uri: widgetUri });
+    assert.equal(widget.mimeType, 'text/html;profile=mcp-app');
+    assert.deepEqual(widget._meta.ui.csp.frameDomains, ['https://player.mux.com']);
+    assert.match(widget.text, /https:\/\/deck\.test\/app\/deck/);
+    assert.doesNotThrow(() => new Function(widget.text.split('<script type="module">')[1].split('</script>')[0]));
     const columns = await client.callTool({ name: 'list_deck_columns', arguments: {} });
     assert.deepEqual(columns.structuredContent.columns, [{ id: 'ideas', name: 'Ideas' }, { id: 'production', name: 'Production' }]);
     const args = { title: 'Mabra fall campaign — MCP test', client: 'Mabra', columnSourceId: 'ideas', notes: '<script>alert(1)</script>', requestId: crypto.randomUUID() };
@@ -177,8 +186,8 @@ test('REST creation requires its dedicated scope and rejects revoked credentials
   f.db.exec("UPDATE api_integration_credentials SET revoked_at='now'"); assert.equal((await call()).status, 401);
 });
 
-async function connected(f, t) {
-  const { access } = await f.token();
+async function connected(f, t, accessCode) {
+  const { access } = await f.token(accessCode);
   const client = new Client({ name: 'expanded-mcp-test', version: '1.0' });
   await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${access}` } }, fetch: (url, options) => f.fetch(url, options) }));
   t.after(() => client.close());
@@ -248,6 +257,57 @@ test('old narrow OAuth grants cannot gain expanded personal access', async t => 
   assert.equal((await f.fetch('/mcp',{method:'POST',headers:{authorization:`Bearer ${access}`},body:'{}'})).status,401);
   const grant=await f.grant();
   assert.equal((await f.fetch('/authorize?'+new URLSearchParams({...grant.parameters,scope:'deck:create'}))).status,400);
+});
+
+test('inline private playback uses owner-only expiring widget metadata and checks live Mux policy', async t => {
+  const f = fixture(t), owner = await connected(f, t);
+  const invitation = await (await management(f)({ action: 'invite', email: 'taylor@trantergrey.com', requestId: crypto.randomUUID() })).json();
+  const teammate = await connected(f, t, invitation.code);
+  f.env.MUX_TOKEN_ID = 'fixture';
+  f.env.MUX_TOKEN_SECRET = 'fixture';
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const assetId = 'fixtureVideo';
+  const input = { assetId };
+  const originalFetch = globalThis.fetch;
+  let policy = 'signed';
+  let status = 'ready';
+  globalThis.fetch = async (url, options) => {
+    assert.equal(String(url), 'https://api.mux.com/video/v1/assets/' + assetId);
+    assert.equal(options?.method, undefined, 'Mux is only read');
+    return Response.json({ data: { id: assetId, duration: 60, status, playback_ids: [{ id: 'testPlayback', policy }] } });
+  };
+  try {
+    assert.equal((await owner('load_video_preview', input)).isError, true);
+    f.env.MUX_PREVIEW_SIGNING_KEY = JSON.stringify({
+      id: 'fixture-key', privateKey: Buffer.from(privateKey.export({ type: 'pkcs1', format: 'pem' })).toString('base64'),
+    });
+    assert.equal((await teammate('load_video_preview', input)).isError, true);
+    const preview = await owner('load_video_preview', input);
+    assert.equal(preview.structuredContent, undefined);
+    assert.deepEqual(preview.content, [{ type: 'text', text: 'Preview ready.' }]);
+    const url = new URL(preview._meta.preview.url);
+    assert.equal(url.origin + url.pathname, 'https://player.mux.com/testPlayback');
+    for (const [parameter, aud] of [['playback-token', 'v'], ['thumbnail-token', 't'], ['storyboard-token', 's']]) {
+      const [header, payload, signature] = url.searchParams.get(parameter).split('.');
+      assert.equal(verify('RSA-SHA256', Buffer.from(header + '.' + payload), publicKey, Buffer.from(signature, 'base64url')), true);
+      assert.equal(JSON.parse(Buffer.from(header, 'base64url')).kid, 'fixture-key');
+      const claims = JSON.parse(Buffer.from(payload, 'base64url'));
+      assert.equal(claims.sub, 'testPlayback');
+      assert.equal(claims.aud, aud);
+      assert.ok(Math.abs(claims.exp - Math.floor(Date.now() / 1000) - 360) < 5);
+    }
+    policy = 'drm';
+    assert.equal((await owner('load_video_preview', input)).isError, true);
+    policy = 'public';
+    assert.equal((await teammate('load_video_preview', input))._meta.preview.url, 'https://player.mux.com/testPlayback');
+    status = 'preparing';
+    assert.equal((await owner('load_video_preview', input)).isError, true);
+    status = 'ready';
+    f.db.prepare('INSERT INTO mux_asset_deletions(asset_id,deleted_at) VALUES(?,?)').run(assetId,'now');
+    const deleted = await owner('load_video_preview', input);
+    assert.equal(deleted.isError,true);
+    assert.match(deleted.content[0].text,/deleted/);
+  } finally { globalThis.fetch = originalFetch; }
 });
 
 test('video tools search newest uploads, return public links and refuse private playback', async t => {
