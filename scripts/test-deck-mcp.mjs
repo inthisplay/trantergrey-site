@@ -1136,7 +1136,7 @@ test('large microsite bundles use private object snapshots across save, retry, p
  const f=fixture(t),tokens=await f.token(undefined,'tg:personal microsites:manage');
  const client=new Client({name:'large-site-fixture',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());
  const call=(name,args={})=>client.callTool({name,arguments:args});
- const files=[{path:'index.html',content:'<h1>Large fixture</h1><img src="image.jpg"><!--'+ ' '.repeat(30000)+'-->'},{path:'image.jpg',content:Buffer.alloc(400000,7).toString('base64'),encoding:'base64'},...Array.from({length:17},(_,i)=>({path:`asset-${i}.css`,content:'body{}'}))];
+ const files=[{path:'index.html',content:'<h1>Large fixture</h1><img src="image.jpg"><!--'+ ' '.repeat(30000)+'-->'},{path:'image.jpg',content:Buffer.alloc(400000,7).toString('base64'),encoding:'base64'},...Array.from({length:8},(_,i)=>({path:`photo-${i}.jpg`,content:Buffer.alloc(400000,7).toString('base64'),encoding:'base64'})),...Array.from({length:17},(_,i)=>({path:`asset-${i}.css`,content:'body{}'}))];
  const input={title:'Large fixture',slug:'large-fixture',files,requestId:crypto.randomUUID()};
  const saved=await call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved.content));const draft=saved.structuredContent.draft;
  assert.ok(f.micro.prepare('SELECT length(files_json) n FROM microsite_draft_versions WHERE draft_id=?').get(draft.id).n<200);

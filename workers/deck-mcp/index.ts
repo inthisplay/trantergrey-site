@@ -117,7 +117,7 @@ export default {
       const limited = await enforceRateLimit(env, 'mcp', 'authenticated', actor.id, 300); if (limited) return limited;
       if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { Allow: 'POST' });
       const server = createServer(env, actor, await authorizedSession(request, env));
-      const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true, maxRequestBodySize: 12*1024*1024 });
       await server.connect(transport);
       try {
         const response = await transport.handleRequest(request);
