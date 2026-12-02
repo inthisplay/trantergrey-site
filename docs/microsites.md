@@ -217,3 +217,21 @@ preview for the new UI. Already-authorized publishing connections need no
 reconnection. Failed follow-up messages retain the list and reuse its receipt.
 The local host fixture verifies widget interaction and shared commands, not the
 Business model's interpretation of arbitrary edit instructions.
+
+
+Verified refinement release:
+
+- Implementation: `1f371fa`; primary MCP 0.10.0 deployed as
+  `320ec078-1def-4c91-a19f-e170aad6d661` (44 tools).
+- Production Pages: `c452ff50-8341-40ef-a703-5737d3089914`; all 22 secrets,
+  database and archive bindings retained. Only the dedicated Trash migration
+  was applied; content Worker and isolated test endpoint were not redeployed.
+- All 60 isolated MCP/API/OAuth tests, TypeScript, Worker dry-run and Pages
+  release checks passed. Browser fixture QA verified the solid bottom video
+  action, selection removal, two queued edits in one revision, retained queue
+  after a simulated host failure with one reused receipt, and admin Trash/restore.
+  Local thumbnail network loading was unavailable; existing live Mux search and
+  public asset selection passed read-only checks.
+- Production OAuth refresh rotation/revocation, 44-tool discovery, gallery,
+  URL checks and Mux reads passed; admin HTML returned 200, anonymous admin API
+  401, and a nonexistent public slug 404. No live business mutations were tested.
