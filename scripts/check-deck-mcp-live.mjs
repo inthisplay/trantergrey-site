@@ -31,7 +31,7 @@ const access_token=renewed.access_token;console.log('Refresh token issued and ro
 const client=new Client({name:'tg-owner-readonly-smoke',version:'0.2.0'});
 try {
   await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${access_token}`}}}));
-  const {tools}=await client.listTools();assert.equal(tools.length,43);console.log('Discovered 43 authenticated tools.');
+  const {tools}=await client.listTools();assert.equal(tools.length,44);console.log('Discovered 44 authenticated tools.');
   const widgetUri=tools.find(tool=>tool.name==='get_deck_card')._meta.ui.resourceUri;
   assert.equal(tools.find(tool=>tool.name==='get_video')._meta.ui.resourceUri,widgetUri);
   assert.equal((await client.readResource({uri:widgetUri})).contents[0].mimeType,'text/html;profile=mcp-app');

@@ -2,7 +2,7 @@ import type { AdminEnvironment } from '../admin';
 import { apiActor, apiData, apiError } from '../internal-api';
 import { get, list, mutate, MicrositeError } from './commands';
 import { micrositeEnvironment } from './environment';
-import { listDrafts, readDraft, saveDraft, previewTicket, publishDraft } from './drafts';
+import { listDrafts, readDraft, saveDraft, previewTicket, publishDraft, manageDraft } from './drafts';
 import { checkSlug } from './onboarding';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function offset(value:string|null){const n=Number(value??0);if(!Number.isInteger(n)||n<0||n>100000)throw new MicrositeError('Invalid pagination offset.');return n;}
@@ -19,7 +19,8 @@ export async function micrositeHttp(request:Request,environment:AdminEnvironment
       if(id){if(!uuid.test(id))throw new MicrositeError('Invalid page ID.');return apiData(await get(env,actor,id,offset(url.searchParams.get('versionsOffset'))));}
       if(draftId){if(!uuid.test(draftId))throw new MicrositeError('Invalid draft ID.');return apiData({draft:await readDraft(env,actor,draftId),preview:await previewTicket(env,actor,draftId)});}
       const start=offset(url.searchParams.get('offset'));
-      return apiData(url.searchParams.get('kind')==='drafts'?await listDrafts(env,actor,start,20):await list(env,actor,start,20));
+      const kind=url.searchParams.get('kind');
+      return apiData(kind==='drafts'||kind==='trash'?await listDrafts(env,actor,start,20,kind==='trash'):await list(env,actor,start,20));
     }
     if(request.method!=='POST')return apiError('method_not_allowed','Use GET or POST.',405);
     if(!actor.scopes.has('pages:publish'))return apiError('forbidden','Microsite publishing permission is required.',403);
@@ -27,6 +28,7 @@ export async function micrositeHttp(request:Request,environment:AdminEnvironment
     let body:Record<string,unknown>;try{body=JSON.parse(text);}catch{return apiError('invalid_json','Send JSON.',400);}
     if(!body||typeof body!=='object'||Array.isArray(body))return apiError('invalid_json','Send a JSON object.',400);
     const {action,...input}=body;
+    if(action==='trash-draft'||action==='restore-draft')return apiData(await manageDraft(env,actor,action==='trash-draft'?'trash':'restore',input));
     if(action==='save-draft')return apiData(await saveDraft(env,actor,input));
     if(action==='publish-draft')return apiData(await publishDraft(env,actor,input));
     if(action==='draft-from-page'){
@@ -38,7 +40,7 @@ export async function micrositeHttp(request:Request,environment:AdminEnvironment
     throw new MicrositeError('Unknown microsite action.');
   }catch(error){
     if(!(error instanceof MicrositeError)||error.status>=500)throw error;
-    const status=/Permission denied/.test(error.message)?403:/not found|not accessible/i.test(error.message)?404:/conflict|changed|Retry ID|out of date/i.test(error.message)?409:400;
+    const status=error.status!==400?error.status:/Permission denied/.test(error.message)?403:/not found|not accessible/i.test(error.message)?404:/conflict|changed|Retry ID|out of date/i.test(error.message)?409:400;
     return apiError(status===409?'conflict':'microsite_error',error.message,status);
   }
 }

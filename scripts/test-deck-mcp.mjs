@@ -132,13 +132,13 @@ test('separate consent tabs survive retries and clear only their own cookie', as
   assert.equal((await submit(first, first.cookie)).status, 400);
 });
 
-test('real MCP client discovers 43 tools and creates one audited card across retries', async t => {
+test('real MCP client discovers 44 tools and creates one audited card across retries', async t => {
   const f = fixture(t); const { access } = await f.token();
   const client = new Client({ name: 'deck-test', version: '1.0' });
   const transport = new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${access}` } }, fetch: (url, options) => f.fetch(url, options) });
   await client.connect(transport);
   try {
-    const tools = await client.listTools(); assert.equal(tools.tools.length, 43); assert.equal(new Set(tools.tools.map(x => x.name)).size, 43); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
+    const tools = await client.listTools(); assert.equal(tools.tools.length, 44); assert.equal(new Set(tools.tools.map(x => x.name)).size, 44); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
     const widgetUri = tools.tools.find(tool => tool.name === 'get_deck_card')._meta.ui.resourceUri;
     assert.equal(tools.tools.find(tool => tool.name === 'get_video')._meta.ui.resourceUri, widgetUri);
     assert.deepEqual(tools.tools.find(tool => tool.name === 'load_video_preview')._meta.ui.visibility, ['app']);
@@ -1017,7 +1017,7 @@ test('primary microsite consent, draft ownership, atomic publish retries, admin 
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_drafts').get().n,0);
  assert.equal((await old.call('list_deck_columns')).isError,undefined);
  const stored=f.auth.prepare("SELECT data FROM oauth_records WHERE kind='session'").get();assert.equal(JSON.parse(stored.data).scope,'tg:personal');
- const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,43);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
+ const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,44);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
  const input={title:'Release fixture',slug:'release-fixture',files:[{path:'index.html',content:'<h1>Private draft</h1><iframe src="https://player.mux.com/publicVideo"></iframe>'}],requestId:crypto.randomUUID()};
  const saved=await a.call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved));const draft=saved.structuredContent.draft;
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
@@ -1053,7 +1053,7 @@ test('primary microsite consent, draft ownership, atomic publish retries, admin 
 test('microsite drafts cannot cross owners or change linked URLs; pagination and private Mux exclusions',async t=>{
  const f=fixture(t);const tok=await f.token(undefined,'tg:personal microsites:manage');
  const client=new Client({name:'microsite-validation',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tok.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());const call=(name,args={})=>client.callTool({name,arguments:args});
- const result=await call('get_design_options');assert.equal(result.content.filter(x=>x.type==='image').length,5);const uri=(await client.listTools()).tools.find(t=>t.name==='get_design_options')._meta.ui.resourceUri;assert.match(uri,/v2/);
+ const result=await call('get_design_options');assert.equal(result.content.filter(x=>x.type==='image').length,5);const uri=(await client.listTools()).tools.find(t=>t.name==='get_design_options')._meta.ui.resourceUri;assert.match(uri,/v3/);
  const resource=(await client.readResource({uri})).contents[0];assert.ok(resource._meta.ui.csp.frameDomains.includes('https://content.test'));assert.doesNotThrow(()=>new Function(resource.text.split('<script type="module">')[1].split('</script>')[0]));
  f.db.exec(`CREATE TABLE mux_asset_metadata(asset_id TEXT,client TEXT,title TEXT,tags TEXT,status TEXT,thumbnail_time REAL,downloads_enabled INTEGER);CREATE TABLE mux_video_projects(value TEXT,updated_at TEXT);CREATE TABLE mux_video_collections(value TEXT,updated_at TEXT);CREATE TABLE archive_imports(asset_id TEXT,vimeo_id TEXT,upload_id TEXT);CREATE TABLE archive_videos(vimeo_id TEXT,title TEXT,created_at TEXT,client TEXT,folder TEXT);`);
  f.db.prepare('INSERT INTO mux_library_snapshot_state VALUES(?,?,?)').run('library','fixture',new Date().toISOString());
@@ -1085,4 +1085,49 @@ test('invited teammate reauthorizes with a fresh code and explicit microsite sco
  assert.equal((await old.callTool({name:'check_page_slug',arguments:{slug:'still-no-consent'}})).isError,true);
  assert.equal((await old.callTool({name:'list_deck_columns',arguments:{}})).isError,undefined);
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
+});
+
+test('queued microsite changes validate all elements atomically and keep one retry receipt',async t=>{
+ const f=fixture(t),tokens=await f.token(undefined,'tg:personal microsites:manage');
+ const client=new Client({name:'queued-changes',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());const call=(name,args={})=>client.callTool({name,arguments:args});
+ const saved=await call('save_page_draft',{title:'Queue fixture',slug:'queue-fixture',files:[{path:'index.html',content:'<h1>Original headline</h1><p>Original copy</p><button>Original CTA</button>'}],requestId:crypto.randomUUID()});assert.ok(!saved.isError);const draft=saved.structuredContent.draft;
+ const input={draftId:draft.id,expectedRevision:draft.revision,changes:[{path:'index.html',elementId:'e1',change:'Shorten the heading.'},{path:'index.html',elementId:'e3',change:'Make the button black.'}],requestId:crypto.randomUUID()};
+ const rejected=await call('request_page_changes',{...input,changes:[input.changes[0],{...input.changes[1],elementId:'e999'}]});assert.equal(rejected.isError,true);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_requests WHERE request_id=?').get(input.requestId).n,0);
+ f.micro.exec("CREATE TRIGGER fail_change_batch BEFORE INSERT ON microsite_audit WHEN NEW.action='draft_changes' BEGIN SELECT RAISE(ABORT,'fixture');END");
+ assert.equal((await call('request_page_changes',input)).isError,true);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_requests WHERE request_id=?').get(input.requestId).n,0);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_guards').get().n,0);f.micro.exec('DROP TRIGGER fail_change_batch');
+ const accepted=await call('request_page_changes',input);assert.ok(!accepted.isError,JSON.stringify(accepted));const receipt=accepted.structuredContent.request;assert.equal(receipt.changes.length,2);assert.equal(receipt.changes[0].element.tag,'h1');assert.equal(receipt.changes[1].element.tag,'button');assert.equal(receipt.publishApproved,false);
+ assert.deepEqual((await call('request_page_changes',input)).structuredContent.request,receipt);assert.equal(f.micro.prepare("SELECT COUNT(*) n FROM microsite_audit WHERE action='draft_changes'").get().n,1);
+ assert.equal((await call('request_page_changes',{...input,changes:[{...input.changes[0],change:'Different input'}]})).isError,true);
+ assert.equal((await call('request_page_changes',{...input,requestId:crypto.randomUUID(),expectedRevision:crypto.randomUUID()})).isError,true);
+ assert.equal((await call('request_page_changes',{...input,requestId:crypto.randomUUID(),changes:Array.from({length:9},()=>({...input.changes[0],change:'x'.repeat(1000)}))})).isError,true);
+ const source=(await call('get_page_draft',{draftId:draft.id})).structuredContent.draft;assert.equal(source.revision,draft.revision);assert.equal(source.files[0].content,draft.files[0].content);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
+ const legacy=await client.readResource({uri:'ui://trantergrey/microsite-workbench-v2.html'});assert.equal(legacy.contents[0].mimeType,'text/html;profile=mcp-app');
+});
+
+test('admin draft Trash excludes ordinary reads, invalidates previews and restores source without touching publication',async t=>{
+ const f=fixture(t),tokens=await f.token(undefined,'tg:personal microsites:manage');
+ const c=new Client({name:'draft-trash',version:'1'});await c.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>c.close());const call=(name,args={})=>c.callTool({name,arguments:args});
+ const saved=await call('save_page_draft',{title:'Draft cleanup fixture',slug:'trash-fixture',files:[{path:'index.html',content:'<h1>Keep this source</h1>'}],requestId:crypto.randomUUID()});const draft=saved.structuredContent.draft;
+ const published=await call('publish_page_draft',{draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true});assert.ok(!published.isError);const page=JSON.parse(published.content[0].text);
+ f.db.prepare('INSERT INTO admin_sessions VALUES(?,?,?,?)').run('trash-admin','Admin','admin@trantergrey.com','2099-01-01');
+ const http=(query='',body)=>micrositeHttp(new Request('https://trantergrey.com/api/admin/microsites'+query,{method:body?'POST':'GET',headers:{cookie:'tg_admin=trash-admin',origin:'https://trantergrey.com'},...(body?{body:JSON.stringify(body)}:{})}),f.env,true);
+ const environment={MICROSITE_DATA:f.env.MICROSITE_DATA,MICROSITE_FILES:f.env.MICROSITE_FILES,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
+ assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,200);
+ const input={action:'trash-draft',draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true};
+ assert.equal((await http('',{...input,approved:false})).status,400);assert.equal((await http('',{...input,expectedRevision:crypto.randomUUID()})).status,409);
+ f.micro.exec("CREATE TRIGGER fail_trash BEFORE INSERT ON microsite_audit WHEN NEW.action='trash_draft' BEGIN SELECT RAISE(ABORT,'fixture');END");
+ await assert.rejects(()=>http('',input));assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_trash').get().n,0);assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,200);f.micro.exec('DROP TRIGGER fail_trash');
+ const trashed=await http('',input);assert.equal(trashed.status,200);assert.equal((await trashed.json()).data.status,'trashed');assert.equal((await http('',input)).status,200);
+ assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,404);assert.equal((await call('get_page_draft',{draftId:draft.id})).isError,true);assert.equal((await http('?draftId='+draft.id)).status,404);
+ assert.equal(JSON.parse((await call('list_page_drafts')).content[0].text).total,0);assert.equal((await(await http('?kind=trash')).json()).data.total,1);
+ assert.equal((await call('save_page_draft',{draftId:draft.id,expectedRevision:draft.revision,title:draft.title,slug:draft.slug,files:draft.files,requestId:crypto.randomUUID()})).isError,true);
+ assert.equal((await call('request_page_changes',{draftId:draft.id,expectedRevision:draft.revision,changes:[{path:'index.html',elementId:'e1',change:'No edit after trash'}],requestId:crypto.randomUUID()})).isError,true);
+ assert.equal((await contentWorker.fetch(new Request('https://content.test/s/trash-fixture/index.html'),environment)).status,200);assert.equal(f.micro.prepare('SELECT published FROM microsite_pages WHERE id=?').get(page.id).published,1);
+ const credentialId=crypto.randomUUID(),secret='test-secret-for-scoped-credential-123456789',secretHash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tg_'+credentialId+'_'+secret))).toString('hex');
+ f.db.prepare('INSERT INTO api_integration_credentials(id,name,secret_hash,scopes_json,created_at) VALUES(?,?,?,?,?)').run(credentialId,'Fixture publisher',secretHash,'["pages:read","pages:publish","pages:admin"]','now');
+ const integration=new Request('https://trantergrey.com/api/internal/v1/microsites',{method:'POST',headers:{authorization:'Bearer tg_'+credentialId+'_'+secret},body:JSON.stringify({...input,action:'restore-draft',requestId:crypto.randomUUID()})});assert.equal((await micrositeHttp(integration,f.env)).status,403);
+ const restored=await http('',{...input,action:'restore-draft',requestId:crypto.randomUUID()});assert.equal(restored.status,200);
+ const readable=await call('get_page_draft',{draftId:draft.id});assert.ok(!readable.isError);assert.equal(readable.structuredContent.draft.files[0].content,draft.files[0].content);assert.equal((await(await http('?kind=trash')).json()).data.total,0);
+ assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,404);assert.equal((await contentWorker.fetch(new Request(readable._meta.preview.url),environment)).status,200);
+ assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_versions WHERE draft_id=?').get(draft.id).n,1);
 });

@@ -133,7 +133,7 @@ an online connection. The existing admin route remains `/admin/clients`.
 
 ## Personal MCP adapter
 
-The standalone Worker now exposes 43 tools for the owner and invited teammates; see [the full tool inventory](deck-mcp-tools.md). Existing scoped route handlers are reused in-process via an authenticated request-scoped integration actor. HTTP callers retain normal bearer/session checks. Shared client item commands in `functions/_lib/client-items.ts` provide partial updates, optimistic concurrency and a durable retry ledger (migration 0053) to MCP, the internal API, and the admin website. Calendar reporting reads structured local edit history. These Worker changes do not deploy new main-site REST endpoints automatically.
+The standalone Worker now exposes 44 tools for the owner and invited teammates; see [the full tool inventory](deck-mcp-tools.md). Existing scoped route handlers are reused in-process via an authenticated request-scoped integration actor. HTTP callers retain normal bearer/session checks. Shared client item commands in `functions/_lib/client-items.ts` provide partial updates, optimistic concurrency and a durable retry ledger (migration 0053) to MCP, the internal API, and the admin website. Calendar reporting reads structured local edit history. These Worker changes do not deploy new main-site REST endpoints automatically.
 
 ## ChatGPT preview presentation
 
@@ -652,3 +652,23 @@ apply migration `0066_deck_byline_revision.sql` to invalidate on file/edit-log
 changes too. No new mutation or OAuth scope is introduced. Internal API card
 activity/comments already expose the underlying authors; this compact display
 aggregation is intentionally desktop-only.
+
+
+## Microsite draft lifecycle and queued preview changes — December 1, 2026
+
+The shared microsite dispatcher excludes trashed drafts from ordinary source,
+list, save, preview and publish operations. Website admins can list `?kind=trash`
+and POST `trash-draft` / `restore-draft` with exact `draftId`, `expectedRevision`,
+UUID `requestId`, and `approved:true`. These operations remain admin-only
+(team-wide cleanup/recovery) and reject integration actors on either HTTP route.
+Trash/restore atomically checks state/revision, revokes preview tickets and saves
+audit/retry receipts. Source versions and linked publication stay intact; restore
+allows a fresh preview without reviving old capabilities. Totals count the
+selected active/Trash view; pagination remains 20 rows with offset/nextOffset.
+
+The app-only `request_page_changes` MCP adapter validates 1–10 ordered elements
+against a single saved revision, up to 2,000 instruction characters each and
+8,000 total. It returns canonical source excerpts in one retry-safe receipt,
+without modifying source or publishing. Existing draft HTTP editing commands
+remain unchanged; batch requests only coordinate the chat preview UI. See
+[microsite contracts and migration order](microsites.md). No OAuth scope changes.

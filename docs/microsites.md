@@ -21,9 +21,14 @@ existing video catalog with thumbnail search, client filtering, pagination,
 preview and explicit selection. Selecting a video rechecks its exact ID and
 requires ready public playback; private videos are never made public.
 
-Draft previews have an edit mode: select an element, describe a change and send
-the request to ChatGPT. The model reads the latest source and saves a new
-revision. Refresh loads the latest revision. A separate explicit approval is
+Draft previews have an edit mode: select an element, describe a change and choose
+**Add to change list**. Repeat, review/edit/remove entries, then **Send changes**
+once. Lists allow 1–10 changes and 8,000 total instruction characters (2,000 per
+change). The server validates every element against the same saved revision and
+records one atomic, retry-safe receipt. ChatGPT checks that revision, applies the
+ordered list and saves once. Refresh loads the latest revision. Unsent requests
+stay in the mounted preview, not across chat/page reloads; a newer revision blocks
+stale submission until the list is cleared and elements selected again. A separate explicit approval is
 required before publishing. `publish_page_draft` publishes the exact saved
 revision, links it atomically to its page, and updates the same URL thereafter.
 Updates require both current draft and page revisions. A retry with the same
@@ -37,7 +42,14 @@ an existing page, unpublish and publish a retained version. An unpublish stops
 both the `/p/` wrapper and its assets. Version restoration publishes immediately
 after confirmation. Creation and source editing remain in ChatGPT; the admin
 screen is a review/management interface, not a second visual builder. No
-password protection, deletion or inspiration-library editor is included in this release.
+password protection, permanent deletion or inspiration-library editor is included.
+
+Drafts have **Delete draft**, which moves source to **Trash** and immediately
+invalidates all its preview links. **Restore draft** retains the original source
+and revision and issues a new preview; old links stay invalid. A linked published
+page is unchanged. Trash/restore requires a verified website admin; it remains
+admin-only because this is team-wide cleanup/recovery, outside the creative MCP
+workflow. Scoped integrations cannot trash/restore drafts, even with pages:admin.
 
 MCP integrations can read/edit their own private drafts; website admins can
 review all drafts with server-only `pages:admin`. Authorized publishers can
@@ -49,7 +61,8 @@ outside MCP.
 `GET /api/internal/v1/microsites` lists all published and unpublished pages.
 `?kind=drafts` lists accessible drafts. Both accept an integer `offset` and
 return 20 items, `total` and `nextOffset` (null at the end). Draft totals count
-only accessible drafts; page totals count all microsites. `?id=<UUID>` returns
+only accessible active drafts; page totals count all microsites. Website admins
+can use `?kind=trash` for the same paginated shape, counting only trashed drafts. `?id=<UUID>` returns
 page source, revision and 20 retained versions (`versionsOffset` paginates).
 `?draftId=<UUID>` returns accessible draft source/revision and a private preview
 capability. `?slug=<slug>` checks the exact production namespace without
@@ -73,8 +86,12 @@ adapters. Expected conflicts return 409; authorization failures return 403.
 The session-only `/api/admin/microsites` uses the same commands. It rejects
 integration credentials and requires exact same-origin POSTs. Existing API
 grants and the legacy full-scope token do not gain page scopes automatically.
+Admin lifecycle actions `trash-draft` / `restore-draft` take `draftId`,
+`expectedRevision`, UUID `requestId`, and `approved:true`. State, revision,
+preview revocation, audit and retry receipt commit atomically. Identical retries
+return the same receipt; conflicting IDs/revisions return 409.
 
-The primary MCP has **43 tools**: its previous 27 plus these 16:
+The primary MCP has **44 tools** (40 conversation, 4 app-only): its previous 27 plus these 17:
 
 | Tool | Behavior |
 | --- | --- |
@@ -87,7 +104,8 @@ The primary MCP has **43 tools**: its previous 27 plus these 16:
 | `save_page_draft` / `get_page_draft` | Private source and clickable preview |
 | `list_page_drafts` | Paginated accessible drafts |
 | `publish_page_draft` | Publish the exact saved draft atomically |
-| `request_page_change` | App-only canonical element change request |
+| `request_page_change` | Legacy app-only canonical element change request |
+| `request_page_changes` | App-only ordered 1–10-element change receipt; no publication |
 | `search_microsite_videos` | Live read-only Mux thumbnail picker |
 | `get_microsite_video` | App-only verified public asset selection |
 
@@ -179,3 +197,23 @@ refresh preserving that new scope. TypeScript and Worker dry-run passed. Live
 checks verified the base-scope OAuth challenge, approved microsite reads/Mux
 selection and normal Deck operations, rotation and revocation. No existing
 teammate grant was edited and no business records were changed.
+
+
+## Picker, queued edits and draft Trash — December 1, 2026
+
+The Mux picker uses thumbnail result cards, compact removable selected rows below
+results, a full-width placement field and a solid **Use selected videos** action
+at the bottom. It preserves selection/placement through search and pagination,
+and rechecks exact assets before sending the brief.
+
+Apply only `workers/microsite-content/migrations/0002_draft_trash.sql` to the
+dedicated microsite D1 before deploying the primary MCP Worker and Pages. The
+content Worker executable is unchanged; revoked ticket rows invalidate old links.
+No historical TG_DATA migrations, media changes or scope expansion are required.
+
+Workbench v3 adds the batch tool; v2 is retained for frozen client metadata.
+Refresh the primary TG app's tool metadata, start a new chat and reopen its
+preview for the new UI. Already-authorized publishing connections need no
+reconnection. Failed follow-up messages retain the list and reuse its receipt.
+The local host fixture verifies widget interaction and shared commands, not the
+Business model's interpretation of arbitrary edit instructions.

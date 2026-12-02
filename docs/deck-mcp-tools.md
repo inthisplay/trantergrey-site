@@ -1,10 +1,15 @@
-# TranterGrey personal MCP — 40 conversation tools and 3 widget tools
+# TranterGrey personal MCP — 40 conversation tools and 4 widget tools
 
-The primary MCP now includes 16 microsite tools, bringing its inventory to 43.
+The primary MCP now includes 17 microsite tools, bringing its inventory to 44.
 See [the complete microsite inventory, setup and contracts](microsites.md).
 Explicit `microsites:manage` consent enables page read/publish scopes; existing
 grants retain their previous capabilities and persistent renewal. Reconnect,
 approve the new permission, refresh plugin metadata and start a new chat.
+The v3 preview adds app-only `request_page_changes` for an ordered, validated
+1–10-element list and one ChatGPT follow-up/save. Legacy `request_page_change`
+and the v2 resource remain compatible. Existing publishing grants need only a
+metadata refresh and new chat for this update. Draft Trash/restore remains a
+verified website-admin operation; MCP does not expose team-wide draft cleanup.
 The existing isolated test endpoint and its 13 tools remain separate.
 
 This is the implemented tool inventory, not a platform tool-count limit. It exposes the existing scoped API plus focused commands for client items and calendar reporting. Admin-only destructive video operations, uploads, and identity administration are not exposed.

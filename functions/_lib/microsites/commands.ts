@@ -63,7 +63,7 @@ export async function mutate(env: Storage, actor: ApiActor, action: 'publish' | 
   let version = current?.version ?? crypto.randomUUID();
   const statements = [];
   if (draft) {
-    statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_guards VALUES(?,(SELECT COUNT(*) FROM microsite_drafts WHERE id=? AND revision=? AND page_id IS ?))').bind(nextGuard(id, version), draft.id, draft.revision, draft.pageId));
+    statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_guards VALUES(?,(SELECT COUNT(*) FROM microsite_drafts WHERE id=? AND revision=? AND page_id IS ? AND NOT EXISTS (SELECT 1 FROM microsite_draft_trash t WHERE t.draft_id=microsite_drafts.id)))').bind(nextGuard(id, version), draft.id, draft.revision, draft.pageId));
     statements.push(env.MICROSITE_DATA.prepare('UPDATE microsite_drafts SET page_id=? WHERE id=?').bind(id, draft.id));
     statements.push(env.MICROSITE_DATA.prepare('DELETE FROM microsite_guards WHERE id=?').bind(nextGuard(id, version)));
   }
