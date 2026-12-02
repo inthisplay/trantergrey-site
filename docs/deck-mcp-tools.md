@@ -514,3 +514,11 @@ remain compatible. Only v4 requests optional host microphone permission; generat
 microsites keep microphone denied. No tools/scopes or business API changes.
 Refresh metadata/new chat to use v4; real microphone access depends on the host
 and browser. No audio is uploaded to TG. See [editor details](microsites.md).
+
+
+Workbench v5 replaces Dictate change text with an accessible microphone icon,
+adds temporary hold-Space site interaction and a soft hover spotlight with the
+green outline. v4 stays a compatible alias with its existing mic permission;
+older resources keep their prior permissions. No count/scope/API changes. The
+private-preview renderer also changes, so release the content Worker alongside
+the MCP Worker. Refresh metadata/new chat and reopen the preview.

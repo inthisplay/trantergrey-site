@@ -1,3 +1,4 @@
+import {previewInteraction} from './preview-interaction';
 import { parseDocument, DomUtils } from 'htmlparser2';
 import { isTag, Element, Text, type AnyNode } from 'domhandler';
 import type { DraftFile } from './drafts';
@@ -56,9 +57,8 @@ export function compileDraft(files: DraftFile[], path: string, channel: string, 
     all(node.children);
   } };
   all(document.children);
-  const style = new Element('style', {}, [new Text('html[data-tg-edit="true"] [data-tg-element]{cursor:crosshair!important}html[data-tg-edit="true"] [data-tg-element]:hover{outline:2px solid #90dd39!important;outline-offset:3px}html[data-tg-edit="true"] iframe{pointer-events:none!important}')]);
-  const config = JSON.stringify({ channel, path }).replace(/</g, '\\u003c');
-  const script = new Element('script', {}, [new Text(`(()=>{const cfg=${config};let edit=false;const send=(type,extra={})=>parent.postMessage({type,channel:cfg.channel,path:cfg.path,...extra},'*');addEventListener('message',e=>{if(e.source!==parent||e.data?.channel!==cfg.channel||e.data.type!=='tg-edit-mode')return;edit=e.data.enabled===true;document.documentElement.dataset.tgEdit=String(edit)});addEventListener('click',e=>{if(!edit)return;const target=e.target instanceof Element?e.target.closest('[data-tg-element]'):null;if(!target)return;e.preventDefault();e.stopImmediatePropagation();send('tg-element-selected',{elementId:target.getAttribute('data-tg-element'),tag:target.tagName.toLowerCase(),label:(target.textContent||target.getAttribute('alt')||target.tagName).replace(/\\s+/g,' ').trim().slice(0,180)})},true);send('tg-draft-ready')})();`)]);
+  const style = new Element('style', {}, [new Text('html[data-tg-edit="true"] [data-tg-element]{cursor:crosshair!important}html[data-tg-edit="true"] [data-tg-editor-hover="true"]{outline:2px solid #90dd39!important;outline-offset:3px}html[data-tg-edit="true"] iframe{pointer-events:none!important}')]);
+  const script = new Element('script', {}, [new Text(previewInteraction(channel,path))]);
   const body = DomUtils.findOne(node => node.name === 'body', document.children, true) ?? document;
   DomUtils.appendChild(body, style); DomUtils.appendChild(body, script);
   // Serializer needs real parent links to keep script/style text raw, rather

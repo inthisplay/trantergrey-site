@@ -381,3 +381,32 @@ browser fallback. No real microphone was accessed. Live read-only checks passed
 v4 microphone metadata, v3 compatibility, generated-preview microphone denial,
 compact BGCGA result size, 44-tool inventory and OAuth renewal/revocation.
 No business records were changed by these verification calls.
+
+
+## Preview interaction refinements — December 1, 2026
+
+Workbench v5 uses an icon-only microphone with changing accessible name/title,
+pressed/recording state and the existing dictation lifecycle. The v4 URI remains
+a compatible alias with its existing microphone permission; v2/v3 retain their
+original permission declarations. No OAuth scopes, tools or write contracts change.
+
+Hold Space outside text-entry controls to pause edit interception and use the
+site's buttons/dialogs. Release restores the explicitly selected edit mode.
+The child preview and trusted editor synchronize this temporary state through
+the existing source/nonce-checked message bridge. Blur/visibility loss releases
+the shortcut. Cross-origin embedded players cannot forward their key-up events;
+returning the pointer from the frame or a 10-second safety lease restores editing
+if release was lost (ordinary key repeats renew the lease). Input/contenteditable
+Spaces remain normal text.
+
+The hovered original element retains its green outline, gains a 3.5% green tint
+and leaves the surrounding draft viewport 9% dimmer. Only one element is marked;
+a pointer-transparent shadow-DOM overlay tracks scroll/resize and moves inside
+open dialogs so it does not cover controls or change source layout. It clears
+while interacting or leaving the preview. The bridge is injected into private
+previews only; stored source and published pages are unchanged.
+
+Deploy both the primary MCP and the content Worker; Pages/API contracts are
+unchanged and need no new endpoint or migration for this presentation-only work.
+Refresh TG metadata/new chat for v5 and reopen the draft to obtain a freshly
+instrumented preview.
