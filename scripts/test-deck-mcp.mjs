@@ -331,6 +331,8 @@ test('video tools search newest uploads, return public links and refuse private 
   const next=await call('search_videos',{client:'VGA',limit:1,cursor:search.structuredContent.meta.nextCursor}); assert.equal(next.structuredContent.data[0].id,'oldvideo');
   const detail=await call('get_video',{assetId:'newvideo'});
   assert.equal(detail.isError,undefined);
+  assert.equal(detail.structuredContent.data.embedLinks.mp4Url,'https://stream.mux.com/playnewvideo/1080p.mp4');
+  assert.equal(detail.structuredContent.data.embedLinks.iframeUrl,'https://player.mux.com/playnewvideo');
   f.env.MUX_TOKEN_ID='fixture';f.env.MUX_TOKEN_SECRET='fixture';
   const originalFetch=globalThis.fetch;
   const requests=[];

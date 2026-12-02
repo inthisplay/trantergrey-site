@@ -1,6 +1,5 @@
 'use client';
 
-import Player from '@vimeo/player';
 import { useEffect, useRef, useState } from 'react';
 
 const formatTime = (seconds: number) => {
@@ -12,21 +11,24 @@ const formatTime = (seconds: number) => {
 export function HeroReelTimer() {
   const [elapsed, setElapsed] = useState(0);
   const [isAudible, setIsAudible] = useState(false);
-  const playerRef = useRef<Player | null>(null);
+  const playerRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    const iframe = document.getElementById('hero-reel');
-    if (!(iframe instanceof HTMLIFrameElement)) return;
-
-    const player = new Player(iframe);
+    const player = document.getElementById('hero-reel');
+    if (!(player instanceof HTMLVideoElement)) return;
     playerRef.current = player;
-    const updateTime = ({ seconds }: { seconds: number }) => setElapsed(seconds);
-
-    player.on('timeupdate', updateTime);
-    void player.ready().then(() => player.getCurrentTime()).then(setElapsed).catch(() => undefined);
-
+    const updateTime = () => setElapsed(player.currentTime);
+    const updateAudio = () => {
+      const audible = !player.muted && player.volume > 0;
+      setIsAudible(audible);
+      document.querySelector('.hero')?.classList.toggle('is-reel-playing', audible);
+    };
+    player.addEventListener('timeupdate', updateTime);
+    player.addEventListener('volumechange', updateAudio);
+    updateTime();
     return () => {
-      player.off('timeupdate', updateTime);
+      player.removeEventListener('timeupdate', updateTime);
+      player.removeEventListener('volumechange', updateAudio);
       playerRef.current = null;
     };
   }, []);
@@ -39,19 +41,19 @@ export function HeroReelTimer() {
     if (isAudible) {
       hero.classList.remove('is-reel-playing');
       setIsAudible(false);
-      void player.setMuted(true);
+      player.muted = true;
       return;
     }
 
-    // Update the site immediately; Vimeo's play promise can resolve a beat later.
+    // Update the site immediately while playback starts.
     hero.classList.add('is-reel-playing');
     setIsAudible(true);
     try {
-      await player.setMuted(false);
-      await player.setVolume(1);
+      player.muted = false;
+      player.volume = 1;
       await player.play();
     } catch {
-      // Keep the regular, quiet treatment if Vimeo rejects the requested sound state.
+      player.muted = true;
       hero.classList.remove('is-reel-playing');
       setIsAudible(false);
     }

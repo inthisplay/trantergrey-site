@@ -21,5 +21,5 @@ export type MuxLibraryAsset = {
   historicCreatedAt: string | null;
   historicClient: string | null;
   historicFolderPath: string | null;
-  staticRenditions: Array<{ id: string | null; name: string | null; status: string; resolution: string | null; url: string | null }>;
+  staticRenditions: Array<{ id: string | null; name: string | null; status: string; resolution: string | null; url: string | null; width?: number; height?: number }>;
 };

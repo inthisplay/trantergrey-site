@@ -178,7 +178,7 @@
   margin: 0 !important;
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip {
   position: relative;
   height: 25vw;
   max-height: 450px;
@@ -187,17 +187,17 @@
   transition: height 560ms cubic-bezier(.2, .72, .22, 1);
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip.is-active {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip.is-active {
   height: 28vw;
   max-height: 505px;
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip.is-expanded {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip.is-expanded {
   height: 56.25vw;
   max-height: none;
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-trigger {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-trigger {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -209,7 +209,7 @@
   cursor: pointer;
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-trigger img {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-trigger img {
   position: absolute;
   inset: -24px 0;
   width: 100%;
@@ -218,23 +218,23 @@
   transform: scale(1.045);
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-wash,
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-vignette {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-wash,
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-vignette {
   position: absolute;
   inset: 0;
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-wash {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-wash {
   background: rgba(7, 7, 7, .18);
   transition: background-color .25s ease;
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-vignette {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-vignette {
   pointer-events: none;
   background: linear-gradient(90deg, rgba(5, 5, 5, .64) 0%, rgba(5, 5, 5, .27) 18%, transparent 46%, transparent 54%, rgba(5, 5, 5, .27) 82%, rgba(5, 5, 5, .64) 100%);
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-play {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-play {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -251,18 +251,18 @@
 }
 
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-trigger:hover .case-study-vimeo-strip-play,
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-trigger:focus-visible .case-study-vimeo-strip-play {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-trigger:hover .case-study-video-strip-play,
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-trigger:focus-visible .case-study-video-strip-play {
   border-color: var(--bright);
   background: var(--bright);
   transform: translate(-50%, -50%) scale(1.08);
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip.is-active .case-study-vimeo-strip-wash {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip.is-active .case-study-video-strip-wash {
   background: rgba(7, 7, 7, .03);
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip iframe {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip .case-study-mux-player {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -273,7 +273,7 @@
   transform: translate(-50%, -50%);
 }
 
-[data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-close {
+[data-case-study='batesburg-leesville-schools'] .case-study-video-strip-close {
   position: absolute;
   z-index: 1;
   top: 17px;
@@ -429,16 +429,16 @@
     margin-top: 0;
   }
 
-  [data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip {
+  [data-case-study='batesburg-leesville-schools'] .case-study-video-strip {
     height: 25vw;
     max-height: none;
   }
 
-  [data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip.is-active {
+  [data-case-study='batesburg-leesville-schools'] .case-study-video-strip.is-active {
     height: 30vw;
   }
 
-  [data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip.is-expanded {
+  [data-case-study='batesburg-leesville-schools'] .case-study-video-strip.is-expanded {
     height: 56.25vw;
     min-height: 230px;
   }
@@ -466,7 +466,7 @@
     padding-top: 0;
   }
 
-  [data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-close {
+  [data-case-study='batesburg-leesville-schools'] .case-study-video-strip-close {
     top: 10px;
     right: 6vw;
     width: 34px;
@@ -474,7 +474,7 @@
     font-size: 23px;
   }
 
-  [data-case-study='batesburg-leesville-schools'] .case-study-vimeo-strip-play {
+  [data-case-study='batesburg-leesville-schools'] .case-study-video-strip-play {
     width: 56px;
     height: 56px;
   }

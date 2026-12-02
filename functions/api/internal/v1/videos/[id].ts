@@ -1,6 +1,7 @@
 import { apiData, apiError, requireApiScope } from '../../../../_lib/internal-api';
 import { readEnrichedMuxLibrary } from '../../../../_lib/mux-library';
 import type { AdminEnvironment } from '../../../../_lib/admin';
+import { getMuxEmbedLinks } from '../../../../../lib/mux-embed-links';
 
 type Context = { request: Request; env: AdminEnvironment; params: { id: string } };
 
@@ -16,6 +17,6 @@ export async function onRequestGet({ request, env, params }: Context): Promise<R
     const asset = library.assets.find((item) => item.id === params.id);
     if (!asset) return apiError('video_not_found', 'Video not found.', 404);
     const project = library.projects.find((item) => item.variants.some((variant) => variant.assetId === asset.id));
-    return apiData({ ...asset, project: project ? { id: project.id, title: project.title, slug: project.slug, client: project.client } : null, links: links.results, ingest: ingest ? { uploadedAt: ingest.requestedAt, uploader: { name: ingest.uploaderName, email: ingest.uploaderEmail } } : null });
+    return apiData({ ...asset, embedLinks: getMuxEmbedLinks(asset), project: project ? { id: project.id, title: project.title, slug: project.slug, client: project.client } : null, links: links.results, ingest: ingest ? { uploadedAt: ingest.requestedAt, uploader: { name: ingest.uploaderName, email: ingest.uploaderEmail } } : null });
   } catch (error) { return apiError('video_read_failed', error instanceof Error ? error.message : 'Unable to load this video.', 502); }
 }

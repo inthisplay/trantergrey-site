@@ -4,7 +4,7 @@ const explicitQualities = ['2160p', '1440p', '1080p', '720p', '540p'] as const;
 export type DownloadQuality = 'highest' | typeof explicitQualities[number];
 export const downloadQualities: DownloadQuality[] = ['highest', ...explicitQualities];
 
-function maxResolutionRank(value: string | null) {
+export function maxResolutionRank(value: string | null) {
   const normalized = value?.toLowerCase() || '';
   const explicit = normalized.match(/(2160|1440|1080|720|540|480|360|270)p?/);
   if (explicit) return Number(explicit[1]);

@@ -8,7 +8,7 @@ export type CaseStudy = {
   summary: string;
   focus: string[];
   sections?: Array<{ title: string; paragraphs: string[] }>;
-  videos?: Array<{ id: string; hash: string; title: string }>;
+  videos?: Array<{ id: string; playbackId: string; title: string }>;
   story?: CaseStudyStoryBlock[];
   closing?: {
     label: string;
@@ -43,7 +43,7 @@ export type CaseStudyTextBlock =
 
 export type CaseStudyFilm = {
   id: string;
-  hash: string;
+  playbackId: string;
   title: string;
   label: string;
   description: string;
@@ -93,7 +93,7 @@ export const caseStudies: CaseStudy[] = [
     client: 'Batesburg-Leesville Schools',
     title: 'Bringing school life into focus.',
     category: 'Education · School promotion',
-    image: 'https://i.vimeocdn.com/video/2199050484-1f48112b49017da304ed12e88fdf43bbe38b26d8b977cfd9d07bde067c213374-d_1920x1080?&r=pad&region=us',
+    image: '/assets/case-studies/bl-academics.jpg',
     summary: 'Batesburg-Leesville Schools wanted a way to advertise the school and showcase what it offers. TranterGrey Media developed a campaign that gave athletics, academics, and the arts their own time on screen while connecting them through a broader school story.',
     focus: ['Campaign strategy', 'Video production'],
     story: [
@@ -124,12 +124,12 @@ export const caseStudies: CaseStudy[] = [
         playerSide: 'left',
         layout: 'wide-media',
         film: {
-          id: '1212086748',
-          hash: '2090b23001',
+          id: 'agqXruKyd1WhArB00krLtmUjyILn02H8k33WOCtg02zF02I',
+          playbackId: 'uoX6TkmHlOlJojR5MkYbP3BfdlPV8RlXtQc8V9tCoGU',
           title: 'Athletics',
           label: '01 / Featured film',
           description: 'One focused chapter in the Batesburg-Leesville Schools campaign.',
-          thumbnail: 'https://i.vimeocdn.com/video/2207175346-020ad442ce2f47ac659445fd77bcbb2f555f5e7a9b7d986a0fae7fe77e22533d-d_1920x1080?&r=pad&region=us',
+          thumbnail: '/assets/case-studies/bl-athletics.jpg',
         },
         copy: {
           type: 'flow-statement',
@@ -155,12 +155,12 @@ export const caseStudies: CaseStudy[] = [
         playerSide: 'right',
         layout: 'wide-media',
         film: {
-          id: '1225354536',
-          hash: '51ff826e0f',
+          id: '2g8ajqkliFE7V1HUCE01n01oZqZJXpu8QWXwsrcRUlODY',
+          playbackId: 'Bf00WTkjmKIbrG3w7rFx9voXU1WezFRLLgp5wIqZq8Tw',
           title: 'Academics',
           label: '02 / Featured film',
           description: 'A campaign film centered on learning and the life around it.',
-          thumbnail: 'https://i.vimeocdn.com/video/2199050484-1f48112b49017da304ed12e88fdf43bbe38b26d8b977cfd9d07bde067c213374-d_1920x1080?&r=pad&region=us',
+          thumbnail: '/assets/case-studies/bl-academics.jpg',
         },
         copy: {
           type: 'section',
@@ -183,12 +183,12 @@ export const caseStudies: CaseStudy[] = [
         playerSide: 'left',
         layout: 'wide-copy',
         film: {
-          id: '1191661277',
-          hash: '67ffd0981a',
+          id: 'WnDKlg4HaeWtxlNvhQ49Gq4j01gdG4uQNIQk01wHQyLe8',
+          playbackId: '02cr9Ed3P01o1Bxq00nQyDrk8wubJxk1MVuF01APYHcTq00Q',
           title: 'Sizzle Reel',
           label: '03 / Featured film',
           description: 'The combined reel connects the campaign’s core subjects in one concise piece.',
-          thumbnail: 'https://i.vimeocdn.com/video/2156731992-37c0250f510acf0bd61bdaf0637f3502fdd3ae6525d14de9bcc8b371bd15cde4-d_1920x1080?&r=pad&region=us',
+          thumbnail: '/assets/case-studies/bl-sizzle.jpg',
         },
         copy: {
           type: 'section',
@@ -223,7 +223,7 @@ export const caseStudies: CaseStudy[] = [
     client: 'Navy Mutual',
     title: 'Five videos. One focus: family.',
     category: 'Financial services · Video campaign',
-    image: 'https://i.vimeocdn.com/video/2172888129-c4781015a82d2e8ce7e253c53f95f5031be2b7acccb1e1f2898fb7d7c943bcb8-d_1920x1080?&r=pad&region=us',
+    image: '/assets/case-studies/navy-mutual.jpg',
     summary: 'Navy Mutual wanted a campaign of five videos connected by a shared theme: family. Working from scripts supplied by the client, TranterGrey Media handled the planning, casting, filming, and editing needed to bring those stories to life.',
     focus: ['Campaign production', 'Casting', 'Post-production'],
     story: [
@@ -249,8 +249,8 @@ export const caseStudies: CaseStudy[] = [
         type: 'film-pair',
         playerSide: 'left',
         film: {
-          id: '1204536993',
-          hash: '02cf81e62c',
+          id: 'qRiW007e3WbQiLjJ3mfE901dFfEL2dLj2zX00182fStkhQ',
+          playbackId: 'BsqQmvs00fGeIMHpkPSJYgI8G7gUzdPczt11mtRKFV01A',
           title: 'The Nest',
           label: '01 / Featured film',
           description: 'One of the finished stories in the Navy Mutual family campaign.',
@@ -275,8 +275,8 @@ export const caseStudies: CaseStudy[] = [
         type: 'film-pair',
         playerSide: 'right',
         film: {
-          id: '1199857515',
-          hash: '9419771e0c',
+          id: 'T2fo9zbM01Bk6RGZ3LKIi178yop025EW41yFfsNCTANJE',
+          playbackId: 'xJWL2KcXkfIdg600fSWC9GgZEEvIien5cHmWjS4t5pwc',
           title: 'Bedtime Drill Sergeant',
           label: '02 / Featured film',
           description: 'A second story shaped around the people and details that make a family feel real.',
@@ -304,8 +304,8 @@ export const caseStudies: CaseStudy[] = [
         type: 'film-pair',
         playerSide: 'left',
         film: {
-          id: '1181639716',
-          hash: '93947cc90d',
+          id: 'qH3nhCXy9ROVbSEjxj7600zPN4lCttO4OmyUfPXdcuhY',
+          playbackId: 'iVA3S4wk02V502cD02ofk3SPLxzU5lOiwvw2Ph6yJZckbY',
           title: 'Home Front',
           label: '03 / Featured film',
           description: 'The campaign continues to grow, one family story at a time.',
@@ -343,7 +343,7 @@ export const caseStudies: CaseStudy[] = [
     client: 'Taylor BMW',
     title: 'A lifestyle story built around the drive.',
     category: 'Automotive · Commercial production',
-    image: 'https://i.vimeocdn.com/video/1996170478-ddc01c34ddaaf95c98b4b410583acd8a23fe046cf5bb0856a560ecf0ec03de87-d_1920x1080?&r=pad&region=us',
+    image: '/assets/case-studies/bmw-lifestyle.jpg',
     summary: 'For BMW Lifestyle, TranterGrey Media developed a high-end commercial from the first concept through the final edit—writing, directing, filming on location, and shaping the finished piece in post.',
     focus: ['Concept and scriptwriting', 'Location production', 'Edit and finish'],
     story: [
@@ -361,12 +361,12 @@ export const caseStudies: CaseStudy[] = [
         type: 'film-pair',
         playerSide: 'left',
         film: {
-          id: '1068124019',
-          hash: '518b536a19',
+          id: 'dCYN9pAGjGFh004WsiubKvMaFBqaO102v2Ewy8NkTMr700',
+          playbackId: 'oImb5K26o6ADuyWIHHaOx01i02atpq013IDMrZ02MfGA7tE',
           title: 'BMW Lifestyle',
           label: '01 / Featured film',
           description: 'A lifestyle-led Taylor BMW commercial, written, directed, filmed, and finished by TGM.',
-          thumbnail: 'https://i.vimeocdn.com/video/1996170478-ddc01c34ddaaf95c98b4b410583acd8a23fe046cf5bb0856a560ecf0ec03de87-d_1920x1080?&r=pad&region=us',
+          thumbnail: '/assets/case-studies/bmw-lifestyle.jpg',
         },
         copy: {
           type: 'flow-statement',

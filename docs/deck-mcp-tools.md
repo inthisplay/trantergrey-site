@@ -12,6 +12,8 @@ metadata refresh and new chat for this update. Draft Trash/restore remains a
 verified website-admin operation; MCP does not expose team-wide draft cleanup.
 The existing isolated test endpoint and its 13 tools remain separate.
 
+`get_video` adds read-only `embedLinks` for ready public WordPress MP4 and iframe URLs, including rendition status, resolution, optional dimensions and notices. It uses the same selection helper as Manage and the scoped video detail API. Results reflect the existing catalog snapshot and only expose an MP4 URL when its rendition is ready. Existing `videos:read` authorization and the 27-tool inventory stay intact. Reading a video never prepares an MP4 or changes playback policy. Billable MP4 preparation remains a session-only, same-origin Manage action using a durable request/audit ledger from migration 0067. Preparation through MCP remains an integration gap. Release Pages and this Worker separately for the shared output. Tool schemas and descriptions are unchanged, so a metadata refresh or reconnection is unnecessary.
+
 This is the implemented tool inventory, not a platform tool-count limit. It exposes the existing scoped API plus focused commands for client items and calendar reporting. Admin-only destructive video operations, uploads, and identity administration are not exposed.
 
 ## Deck — 10 tools

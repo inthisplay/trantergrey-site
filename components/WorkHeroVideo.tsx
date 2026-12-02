@@ -1,3 +1,5 @@
+import { MuxBackgroundVideo } from './MuxBackgroundVideo';
+
 export function WorkHeroVideo() {
-  return <div className="library-hero-video" aria-hidden="true"><iframe src="https://player.vimeo.com/video/701670992?h=74201d7b09&background=1&autoplay=1&loop=1&muted=1&autopause=0&title=0&byline=0&portrait=0" allow="autoplay" title="" /></div>;
+  return <div className="library-hero-video" aria-hidden="true"><MuxBackgroundVideo playbackId="2SZMMKsLpu02vxK2Y02kTXG1RFoWXXSc4ZfeZ29PvUynM" title="TG Reel 2022" posterTime={44.4} /></div>;
 }

@@ -1,8 +1,8 @@
 import { notFound } from 'next/navigation';
 import { SiteFooter } from '@/components/SiteFooter';
 import { SiteHeader } from '@/components/SiteHeader';
-import { CaseStudyVimeoStrip } from '@/components/CaseStudyVimeoStrip';
-import { VimeoPlayGate } from '@/components/VimeoPlayGate';
+import { CaseStudyVideoStrip } from '@/components/CaseStudyVideoStrip';
+import { CaseStudyVideoPlayer } from '@/components/CaseStudyVideoPlayer';
 import { caseStudies, getCaseStudy } from '@/lib/case-studies';
 
 export const dynamicParams = false;
@@ -102,7 +102,7 @@ export default async function CaseStudyPage({ params }: { params: Promise<{ slug
                     const { film, copy } = block;
                     return <section className="case-study-film-pair" data-player-side={block.playerSide} data-layout={block.layout} key={film.id}>
                       <figure className="case-study-featured-video">
-                        {film.thumbnail ? <CaseStudyVimeoStrip id={film.id} hash={film.hash} thumbnail={film.thumbnail} title={`${study.client}: ${film.title}`} /> : <div className="case-study-video-frame"><VimeoPlayGate id={film.id} hash={film.hash} title={`${study.client}: ${film.title}`} /></div>}
+                        {film.thumbnail ? <CaseStudyVideoStrip id={film.id} playbackId={film.playbackId} thumbnail={film.thumbnail} title={`${study.client}: ${film.title}`} /> : <div className="case-study-video-frame"><CaseStudyVideoPlayer id={film.id} playbackId={film.playbackId} title={`${study.client}: ${film.title}`} /></div>}
                         <figcaption><p className="section-index">{film.label}</p><strong>{film.title}</strong><p className="case-study-video-description">{film.description}</p></figcaption>
                       </figure>
                       <section className={`case-study-film-pair-copy ${copy.type === 'section' && copy.details ? 'has-details' : 'no-details'}`}>
@@ -119,7 +119,7 @@ export default async function CaseStudyPage({ params }: { params: Promise<{ slug
 
                   if (block.type === 'video') {
                     return <figure className="case-study-featured-video" key={block.id}>
-                      <div className="case-study-video-frame"><VimeoPlayGate id={block.id} hash={block.hash} title={`${study.client}: ${block.title}`} /></div>
+                      <div className="case-study-video-frame"><CaseStudyVideoPlayer id={block.id} playbackId={block.playbackId} title={`${study.client}: ${block.title}`} /></div>
                       <figcaption><p className="section-index">{block.label}</p><strong>{block.title}</strong><p className="case-study-video-description">{block.description}</p></figcaption>
                     </figure>;
                   }
@@ -136,7 +136,7 @@ export default async function CaseStudyPage({ params }: { params: Promise<{ slug
               <div className="case-study-placeholder"><p className="section-index">In development</p><h2>The full story is on its way.</h2><p>This page is structured and ready for the final case-study materials: challenge, strategy, creative work, results, and the film itself.</p></div>
             )}
 
-            {study.videos && <section className="case-study-videos"><p className="section-index">Featured films</p><div>{study.videos.map((video) => <figure key={video.id}><div><VimeoPlayGate id={video.id} hash={video.hash} title={`${study.client}: ${video.title}`} /></div><figcaption>{video.title}</figcaption></figure>)}</div></section>}
+            {study.videos && <section className="case-study-videos"><p className="section-index">Featured films</p><div>{study.videos.map((video) => <figure key={video.id}><div><CaseStudyVideoPlayer id={video.id} playbackId={video.playbackId} title={`${study.client}: ${video.title}`} /></div><figcaption>{video.title}</figcaption></figure>)}</div></section>}
 
             {(study.story || study.sections) && <section className="case-study-closing"><p className="section-index">{study.closing?.label ?? 'Case study'}</p><h2>{study.closing ? <>{study.closing.before}<br /><em>{study.closing.emphasis}</em></> : <>The story<br /><em>continues.</em></>}</h2><p>{study.closing?.copy ?? 'More work is still taking shape.'}</p></section>}
             <a className="case-study-back" href="/case-studies">Back to all case studies</a>

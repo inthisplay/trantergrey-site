@@ -194,4 +194,23 @@ for (const asset of ['cmaps/Adobe-Japan1-UCS2.bcmap', 'standard_fonts/Liberation
 }
 if (!readdirSync('out/_next/static/media').some(name => name.startsWith('pdf.worker.min.') && name.endsWith('.mjs'))) throw new Error('PDF preview worker is missing.');
 
+// Cover background reels and lazily opened case-study films as well as gallery playback.
+const marketingPlayback = {
+  'out/index.html': ['RoGRP7kyNyz1G5wpyJ98qipGxdZ36KnOwblsb8FRS2g'],
+  'out/our-work.html': ['2SZMMKsLpu02vxK2Y02kTXG1RFoWXXSc4ZfeZ29PvUynM'],
+  'out/case-studies/batesburg-leesville-schools.html': ['uoX6TkmHlOlJojR5MkYbP3BfdlPV8RlXtQc8V9tCoGU', 'Bf00WTkjmKIbrG3w7rFx9voXU1WezFRLLgp5wIqZq8Tw', '02cr9Ed3P01o1Bxq00nQyDrk8wubJxk1MVuF01APYHcTq00Q'],
+  'out/case-studies/navy-mutual.html': ['BsqQmvs00fGeIMHpkPSJYgI8G7gUzdPczt11mtRKFV01A', 'xJWL2KcXkfIdg600fSWC9GgZEEvIien5cHmWjS4t5pwc', 'iVA3S4wk02V502cD02ofk3SPLxzU5lOiwvw2Ph6yJZckbY'],
+  'out/case-studies/taylor-bmw.html': ['oImb5K26o6ADuyWIHHaOx01i02atpq013IDMrZ02MfGA7tE'],
+};
+for (const [file, playbackIds] of Object.entries(marketingPlayback)) {
+  const html = readFileSync(file, 'utf8');
+  if (/player\.vimeo\.com|i\.vimeocdn\.com/.test(html)) throw new Error(`${file} still depends on Vimeo playback or images.`);
+  for (const id of playbackIds) {
+    if (!html.includes(id)) throw new Error(`${file} is missing its approved Mux playback ID: ${id}`);
+  }
+}
+for (const component of ['MuxBackgroundVideo', 'CaseStudyVideoPlayer', 'CaseStudyVideoStrip', 'HeroReelTimer', 'FixedReelVisibility']) {
+  if (/player\.vimeo\.com|@vimeo\/player/.test(readFileSync(`components/${component}.tsx`, 'utf8'))) throw new Error(`${component} must not load a Vimeo player.`);
+}
+
 console.log('Cloudflare release checks passed.');

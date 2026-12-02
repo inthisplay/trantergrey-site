@@ -20,7 +20,7 @@ main#top > section,
   transition: opacity 360ms ease, visibility 0s linear 360ms;
 }
 
-.site-video-backdrop iframe {
+.site-video-backdrop video {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -32,6 +32,14 @@ main#top > section,
   border: 0;
   pointer-events: none;
 }
+
+/* Keep the homepage poster hidden until the reel actually starts playing. */
+.site-video-backdrop video {
+  opacity: 1;
+  transition: opacity 360ms ease;
+}
+
+.site-video-backdrop video.is-loading { opacity: 0; }
 
 /* A subtle film layer takes over once the opening reel has cleared the viewport. */
 .film-texture-backdrop {
@@ -657,7 +665,7 @@ main#top.has-film-texture > .contact {
   container-type: size;
 }
 
-.library-hero-video iframe {
+.library-hero-video video {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -669,9 +677,9 @@ main#top.has-film-texture > .contact {
   pointer-events: none;
 }
 
-/* Keep the 16:9 Vimeo frame larger than either dimension of its section. */
+/* Keep the 16:9 video frame larger than either dimension of its section. */
 @container (min-aspect-ratio: 16 / 9) {
-  .library-hero-video iframe {
+  .library-hero-video video {
     width: 100cqw;
     height: 56.25cqw;
   }

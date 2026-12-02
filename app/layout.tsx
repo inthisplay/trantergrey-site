@@ -20,7 +20,7 @@ import './navy-mutual-flow-tuning.css';
 import './navy-mutual-flow-tuning-2.css';
 import './navy-mutual-flow-tuning-3.css';
 import './navy-mutual-title-scale.css';
-import './vimeo-play-gate.css';
+import './case-study-player.css';
 import './navy-mutual-video-caption.css';
 import './navy-mutual-video-caption-tuning.css';
 import './navy-mutual-full-bleed-followup.css';
@@ -47,5 +47,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><head><link rel="preconnect" href="https://player.vimeo.com" /><link rel="preconnect" href="https://i.vimeocdn.com" /></head><body>{children}<AxisXTracking /></body></html>;
+  return <html lang="en"><head><link rel="preconnect" href="https://stream.mux.com" /><link rel="preconnect" href="https://image.mux.com" /></head><body>{children}<AxisXTracking /></body></html>;
 }

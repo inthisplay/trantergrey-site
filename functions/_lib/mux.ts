@@ -25,7 +25,7 @@ type MuxAsset = {
   passthrough?: string;
   playback_ids?: Array<{ id?: string; policy?: string }>;
   meta?: { title?: string; external_id?: string; creator_id?: string };
-  static_renditions?: { status?: string; files?: Array<{ id?: string; name?: string; status?: string; resolution?: string; resolution_tier?: string }> };
+  static_renditions?: { status?: string; files?: Array<{ id?: string; name?: string; status?: string; resolution?: string; resolution_tier?: string; width?: number; height?: number }> };
 };
 
 type MuxResponse<T> = { data?: T; total_row_count?: number; next_cursor?: string; error?: { message?: string }; message?: string };
@@ -91,6 +91,8 @@ function normalize(asset: MuxAsset): MuxLibraryAsset | null {
       status: file.status || asset.static_renditions?.status || 'unknown',
       resolution: file.resolution || file.resolution_tier || null,
       url: publicPlaybackId && file.name ? `https://stream.mux.com/${publicPlaybackId}/${file.name}` : null,
+      width: file.width,
+      height: file.height,
     })),
   };
 }
@@ -267,12 +269,12 @@ export async function deleteMuxPlaybackId(env: AdminEnvironment, assetId: string
   return muxFetch(env, `assets/${assetId}/playback-ids/${playbackId}`, { method: 'DELETE' });
 }
 
-export async function createMuxStaticRendition(env: AdminEnvironment, assetId: string, resolution: DownloadQuality = 'highest') {
+export async function createMuxStaticRendition(env: AdminEnvironment, assetId: string, resolution: DownloadQuality | '480p' | '360p' | '270p' = 'highest', requestId?: string) {
   validId(assetId);
   const asset = await getMuxLibraryAsset(env, assetId);
   const hasLegacyMp4Support = asset.staticRenditions.some((rendition) => !rendition.id && /^(?:high|medium|low|capped-1080p)\.mp4$/i.test(rendition.name || ''));
   if (hasLegacyMp4Support) throw new Error('This older Mux asset uses legacy MP4 downloads. Its existing MP4s remain available, but Mux cannot generate a new rendition for this asset.');
-  return muxFetch(env, `assets/${assetId}/static-renditions`, { method: 'POST', body: JSON.stringify({ resolution }) });
+  return muxFetch(env, `assets/${assetId}/static-renditions`, { method: 'POST', body: JSON.stringify({ resolution, ...(requestId ? { passthrough: requestId } : {}) }) });
 }
 
 export async function createMuxDirectUpload(env: AdminEnvironment, title: string, corsOrigin: string) {

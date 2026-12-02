@@ -14,6 +14,10 @@ uses a bearer credential with a scoped integration identity. Responses use
 
 ## Read endpoints
 
+Video detail reads add `embedLinks` with `iframeUrl`, `mp4Url`, `mp4Status`, resolution, optional dimensions, and a notice. Public, ready playback is required. MP4 URLs appear only for a ready rendition and use its actual filename. These fields use the existing catalog snapshot. Reading them never starts MP4 preparation or changes visibility. Existing `videos:read` grants apply.
+
+The Manage dialog explicitly prepares MP4s through session-only `POST /api/admin/mux-assets/static-rendition` with `{assetId,purpose:"embed"}` and reads live status through the same path with `?assetId=...&purpose=embed`. Migration 0067 supplies durable asset/resolution request IDs and actor audits. Same-origin checks, shared rate limits and privacy-safe Connection health cover preparation. Scoped API/MCP preparation remains unavailable because it is a billable admin action requiring explicit consent. Existing admin Download requests keep their highest-available behavior. See `docs/mux-library-maintenance.md` for retries, legacy assets and lower-resolution handling.
+
 - `GET /videos?query=&client=&status=&createdAfter=&linked=&cursor=&limit=`
 - `GET /videos/:assetId`
 - `GET /videos/:assetId/cards`

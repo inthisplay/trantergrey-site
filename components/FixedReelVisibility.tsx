@@ -6,7 +6,7 @@ export function FixedReelVisibility() {
   useEffect(() => {
     const hero = document.querySelector('.hero');
     const backdrop = document.querySelector<HTMLElement>('.site-video-backdrop');
-    const player = backdrop?.querySelector<HTMLIFrameElement>('iframe');
+    const player = backdrop?.querySelector<HTMLVideoElement>('video');
     const filmTexture = document.querySelector<HTMLElement>('.film-texture-backdrop');
     const filmTextureVideo = filmTexture?.querySelector<HTMLVideoElement>('video');
     const page = document.querySelector<HTMLElement>('main#top');
@@ -14,7 +14,8 @@ export function FixedReelVisibility() {
     if (!hero || !backdrop || !player || !filmTexture || !filmTextureVideo || !page || !motionStrips) return;
 
     const sendPlayerCommand = (method: 'pause' | 'play') => {
-      player.contentWindow?.postMessage({ method }, 'https://player.vimeo.com');
+      if (method === 'pause') player.pause();
+      else void player.play().catch(() => undefined);
     };
 
     const showFilmTexture = () => {

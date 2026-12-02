@@ -4,6 +4,7 @@ import { waitForUpload, processingLabel, type ProcessingProgress } from '@/lib/m
 import { useThumbnailPreview } from './useThumbnailPreview';
 import { thumbnailFrameTime } from '@/lib/thumbnail-preview';
 import { MuxProcessingProgress } from './MuxProcessingProgress';
+import { MuxEmbedLinksDialog } from './MuxEmbedLinksDialog';
 
 import { selectDownloadRendition } from '@/lib/watch-download';
 import type { MuxLibraryAsset } from '@/lib/mux-shared';
@@ -16,8 +17,8 @@ type ReplacementProgress = { fileName: string; progress: number; stage: 'uploadi
 
 async function postJson(url: string, body: object) {
   const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const payload = await response.json().catch(() => null) as { error?: string } | null;
-  if (!response.ok) throw new Error(payload?.error || 'The Mux action did not complete.');
+  const payload = await response.json().catch(() => null) as { error?: string | {message?: string} } | null;
+  if (!response.ok) throw new Error(typeof payload?.error === 'string' ? payload.error : payload?.error?.message || 'The Mux action did not complete.');
   return payload as unknown;
 }
 
@@ -53,10 +54,12 @@ export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, st
   downloadsEnabled: boolean;
 }) {
   const replaceInput = useRef<HTMLInputElement>(null);
+  const embedButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [replacementProgress, setReplacementProgress] = useState<ReplacementProgress | null>(null);
   const [downloadRequested, setDownloadRequested] = useState(false);
+  const [embedLinksOpen, setEmbedLinksOpen] = useState(false);
   const [renditions, setRenditions] = useState(staticRenditions);
   const [selectedThumbnailTime, setSelectedThumbnailTime] = useState(thumbnailFrameTime(thumbnailTime, duration));
   const [savedThumbnail, setSavedThumbnail] = useState(thumbnailUrl);
@@ -89,8 +92,8 @@ export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, st
     const check = async () => {
       try {
         const response = await fetch(`/api/admin/mux-assets/static-rendition?assetId=${encodeURIComponent(assetId)}`, { cache: 'no-store' });
-        const payload = await response.json() as { staticRenditions?: Rendition[]; error?: string };
-        if (!response.ok) throw new Error(payload.error || 'Could not check the download.');
+        const payload = await response.json() as { staticRenditions?: Rendition[]; error?: string | {message?: string} };
+        if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : payload.error?.message || 'Could not check the download.');
         if (cancelled) return;
         const next = payload.staticRenditions ?? [];
         setRenditions(next);
@@ -237,11 +240,11 @@ export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, st
     <section className="mux-share-action"><small>Public link</small><p>Every video has a page ready to paste into an email or message.</p>
       <input aria-label="Public video URL" readOnly value={publicUrl} onFocus={(event) => event.currentTarget.select()} /><div className="mux-share-buttons"><button className="primary" type="button" onClick={() => void copyLink(publicUrl, 'Public link')}>Copy URL</button><a href={sharePath} target="_blank" rel="noreferrer">Open <UiIcon name="external" /></a></div>
     </section>
-    <section className="mux-share-action"><small>Mux embed link</small>
-      <p>{publicPlayback ? 'Mux player URL for embedding in an iframe.' : 'An embed link is available when this video has public playback access.'}</p>
-      {publicPlayback && <><input aria-label="Mux embed URL" readOnly value={`https://player.mux.com/${playbackId}`} onFocus={(event) => event.currentTarget.select()} />
-        <div className="mux-share-buttons"><button type="button" onClick={() => void copyLink(`https://player.mux.com/${playbackId}`, 'Mux embed link')}>Copy Mux embed link</button></div></>}
+    <section className="mux-share-action"><small>Website embed</small>
+      <p>Get the MP4 or iframe player URL for WordPress. Opening prepares the MP4 when needed.</p>
+      <button ref={embedButton} type="button" onClick={() => setEmbedLinksOpen(true)} disabled={Boolean(busy)}>Embed links</button>
     </section>
+    {embedLinksOpen && <MuxEmbedLinksDialog key={assetId} assetId={assetId} title={title} onClose={() => {setEmbedLinksOpen(false);requestAnimationFrame(() => embedButton.current?.focus());}} />}
     <section className="mux-replace-action"><small>Replace video</small><p>Upload a revision without changing the shareable page. The original video stays in the library for recovery. Delete it separately when you no longer need it.</p><input ref={replaceInput} className="visually-hidden" type="file" accept="video/*,.mov,.mp4,.m4v,.webm,.avi,.mkv" onChange={(event) => { void replaceVideo(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} /><button className="primary" type="button" onClick={() => replaceInput.current?.click()} disabled={Boolean(busy)}>{busy === 'replace' ? 'Replacing…' : 'Replace video'}</button>{replacementProgress && <div className="mux-replacement-progress" role="status" aria-live="polite"><div><span>Replacing</span><strong>{replacementProgress.stage === 'uploading' ? `${replacementProgress.progress}% uploaded` : replacementProgress.stage === 'processing' ? `Upload received · ${processingLabel(replacementProgress.processing)}` : 'Updating video page'}</strong></div><p title={replacementProgress.fileName}>{replacementProgress.fileName}</p><MuxProcessingProgress uploadPercent={replacementProgress.stage === 'uploading' ? replacementProgress.progress : undefined} processing={replacementProgress.processing} /><small>Keep this tab open until the replacement is applied.</small>{replacementProgress.stage !== 'uploading' && <span className="mux-replacement-spinner" aria-hidden="true" />}</div>}</section>
     <section className="mux-thumbnail-action"><small>Thumbnail</small><p>Choose the frame used throughout the video library.</p>
       <div className="mux-thumbnail-preview" aria-busy={!thumbnailPreview.ready && !thumbnailPreview.error}>

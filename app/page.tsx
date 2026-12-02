@@ -1,3 +1,4 @@
+import { MuxBackgroundVideo } from '@/components/MuxBackgroundVideo';
 import { SiteFooter } from '@/components/SiteFooter';
 import { Fragment } from 'react';
 import { SiteHeader } from '@/components/SiteHeader';
@@ -46,7 +47,7 @@ export default function Home() {
       <main id="top">
         <HomepageMotion />
         <div className="hero-video site-video-backdrop">
-          <iframe id="hero-reel" src="https://player.vimeo.com/video/1236332256?h=9e76772a88&background=1&autoplay=1&loop=1&muted=1&autopause=0&title=0&byline=0&portrait=0" allow="autoplay" title="TG Demo Reel 2026" />
+          <MuxBackgroundVideo id="hero-reel" playbackId="RoGRP7kyNyz1G5wpyJ98qipGxdZ36KnOwblsb8FRS2g" title="TG Demo Reel 2026" posterTime={32.7} hideUntilPlaying />
         </div>
         <div className="film-texture-backdrop" aria-hidden="true">
           <video src="/assets/film-grain-overlay.mp4" loop muted playsInline preload="auto" />
