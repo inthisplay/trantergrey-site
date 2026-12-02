@@ -260,3 +260,27 @@ private large-draft snapshots.
 Refresh plugin metadata/new chat for the larger file schema; existing grants need
 no scope expansion or reconnection. Large image bundles can make tool responses
 substantial; preserve binary content exactly when sending full replacement files.
+
+
+Verified large-bundle release and authorized import:
+
+- Source commits `f78adf8`, `318e02c`; primary MCP 0.11.0 version
+  `91350f4e-2d53-4686-bd36-050045265324`, content Worker
+  `102d83ec-5140-492f-a68f-8a61f1a6f8b0`, production Pages
+  `e4c4433c.trantergrey-site-git.pages.dev`. No database migration.
+- All 61 MCP/API/OAuth tests, TypeScript, both Worker dry-runs and the Pages
+  release build passed. The large-bundle test crosses the MCP SDK's former
+  4 MiB default, verifies private R2 snapshots, authorization, retries, source
+  preservation, preview, storage failure isolation, publication and asset reads.
+  Live read-only OAuth renewal/rotation/revocation and all 44 tools passed.
+- The user-authorized BGCGA proposal was imported as private draft
+  `24b99d3c-c35c-4eb5-b060-fbf8902097dd`, with provisional slug
+  `bgcga-proposal`. This is not URL approval or publication. All 34 files were
+  read back and verified. Original local project was left unchanged.
+- Import preparation bundled DM Sans WOFF2 files and its OFL license. Dynamic
+  concept imagery now resolves through an inert template's image references,
+  allowing both the inline private preview and normal published relative assets
+  to work. Browser QA verified concept dialog images and close interaction.
+- A local packaged source/checksum receipt is retained under ignored
+  `data/microsite-imports/bgcga-proposal-2026-12-01/`. Import was through the
+  authenticated shared save-draft command; no raw production SQL or public write.
