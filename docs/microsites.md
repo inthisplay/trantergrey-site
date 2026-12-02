@@ -51,7 +51,7 @@ page is unchanged. Trash/restore requires a verified website admin; it remains
 admin-only because this is team-wide cleanup/recovery, outside the creative MCP
 workflow. Scoped integrations cannot trash/restore drafts, even with pages:admin.
 
-MCP integrations can read/edit their own private drafts; website admins can
+MCP integrations with microsite access can read/edit all active team drafts; website admins can
 review all drafts with server-only `pages:admin`. Authorized publishers can
 manage existing public pages. Invitation management stays owner-only and
 outside MCP.
@@ -423,3 +423,8 @@ Live read-only checks verified v5 UI, v4 microphone compatibility, compact draft
 metadata, updated private Space/spotlight bridge, unchanged generated microphone
 denial, 44-tool discovery and OAuth renewal/revocation. No draft source or live
 page content was changed by verification.
+
+
+## Shared team microsite drafts
+
+At the owner’s explicit request, all active drafts, including existing imports, are shared across authorized TG microsite connections. `pages:read` permits listing, reading and obtaining a private preview; edits and publication still require `pages:publish` (MCP `microsites:manage` consent). Base-only MCP grants gain no access. The same shared commands serve the website, scoped HTTP API and MCP. Private means unpublished, not limited to the creator. Creator provenance remains unchanged and each edit is audited under its actual actor, with actor-scoped retry receipts and required current revisions preventing stale overwrites. Trash/restore and Trash listing remain verified website-admin operations. Preview capabilities remain short-lived and bound to the requesting session, independently revocable. Publication still requires separate explicit approval. No schema migration, OAuth scope change or reconnection is needed for already-authorized microsite users; refresh MCP tool metadata and start a new chat for updated instructions.

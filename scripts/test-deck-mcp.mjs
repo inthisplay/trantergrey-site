@@ -11,7 +11,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const temp = await mkdtemp(join(tmpdir(), 'tg-deck-mcp-'));
-await build({ entryPoints: ['functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
+await build({ entryPoints: ['functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
 const {micrositeHttp}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/http.mjs')));
 const contentWorker=(await import(pathToFileURL(join(temp,'workers/microsite-content/index.mjs')))).default;
 const micrositeSchema=await readFile('workers/microsite-content/schema.sql','utf8');
@@ -1008,7 +1008,7 @@ test('event sessions accept valid permission combinations and reject substring l
  await pruneSubscriptions(f.env);
 });
 
-test('primary microsite consent, draft ownership, atomic publish retries, admin parity and revocable previews',async t=>{
+test('primary microsite consent, shared drafts, atomic publish retries, admin parity and revocable previews',async t=>{
  const f=fixture(t);
  const connect=async(scope)=>{const tokens=await f.token(undefined,scope);const client=new Client({name:'microsite-release',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());return {client,tokens,call:async(name,args={})=>client.callTool({name,arguments:args})};};
  const old=await connect('tg:personal');
@@ -1037,9 +1037,11 @@ test('primary microsite consent, draft ownership, atomic publish retries, admin 
  assert.equal((await a.call('check_page_slug',{slug:page.slug})).isError,undefined);
  const current=JSON.parse(final.content[0].text);const details=await a.call('update_page_details',{id:page.id,expectedRevision:current.revision,title:'Renamed fixture',slug:'renamed-fixture',approved:true,requestId:crypto.randomUUID()});assert.ok(!details.isError,JSON.stringify(details));const renamed=JSON.parse(details.content[0].text);assert.equal(renamed.version,current.version);assert.equal(renamed.status,'published');assert.equal((await contentWorker.fetch(new Request('https://content.test/s/release-fixture/index.html'),previewEnv)).status,404);assert.equal((await contentWorker.fetch(new Request('https://content.test/s/renamed-fixture/index.html'),previewEnv)).status,200);
  const hidden=await a.call('unpublish_page',{id:page.id,expectedRevision:renamed.revision,approved:true,requestId:crypto.randomUUID()});assert.ok(!hidden.isError);const hiddenPage=JSON.parse(hidden.content[0].text);const renameHidden=await a.call('update_page_details',{id:page.id,expectedRevision:hiddenPage.revision,title:'Still unpublished',approved:true,requestId:crypto.randomUUID()});assert.equal(JSON.parse(renameHidden.content[0].text).status,'unpublished');
- // Admin reads all team drafts, while a scoped integration cannot read another owner's draft.
+ // Authorized microsite connections and admins read all active team drafts.
  f.micro.prepare('UPDATE microsite_drafts SET owner=? WHERE id=?').run('other-owner',draft.id);
- assert.equal((await a.call('get_page_draft',{draftId:draft.id})).isError,true);
+ assert.equal((await a.call('get_page_draft',{draftId:draft.id})).isError,undefined);
+ assert.equal((await old.call('get_page_draft',{draftId:draft.id})).isError,true);
+ assert.equal((await old.call('list_page_drafts')).isError,true);
  f.db.prepare('INSERT INTO admin_sessions VALUES(?,?,?,?)').run('admin-fixture','Admin','admin@trantergrey.com','2099-01-01');
  const adminRequest=(query='',options={})=>new Request('https://trantergrey.com/api/admin/microsites'+query,{...options,headers:{cookie:'tg_admin=admin-fixture',...options.headers}});
  const all=await micrositeHttp(adminRequest('?kind=drafts'),f.env,true);assert.equal(all.status,200);assert.equal((await all.json()).data.drafts.length,1);
@@ -1050,7 +1052,7 @@ test('primary microsite consent, draft ownership, atomic publish retries, admin 
  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM production_cards').get().n,0);
 });
 
-test('microsite drafts cannot cross owners or change linked URLs; pagination and private Mux exclusions',async t=>{
+test('microsite drafts preserve linked URLs; pagination and private Mux exclusions',async t=>{
  const f=fixture(t);const tok=await f.token(undefined,'tg:personal microsites:manage');
  const client=new Client({name:'microsite-validation',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tok.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());const call=(name,args={})=>client.callTool({name,arguments:args});
  const result=await call('get_design_options');assert.equal(result.content.filter(x=>x.type==='image').length,5);const uri=(await client.listTools()).tools.find(t=>t.name==='get_design_options')._meta.ui.resourceUri;assert.match(uri,/v5/);const permissionResource=await client.readResource({uri});assert.deepEqual(permissionResource.contents[0]._meta.ui.permissions,{microphone:{}});const v4Resource=await client.readResource({uri:'ui://trantergrey/microsite-workbench-v4.html'});assert.deepEqual(v4Resource.contents[0]._meta.ui.permissions,{microphone:{}});const previous=await client.readResource({uri:'ui://trantergrey/microsite-workbench-v3.html'});assert.equal(previous.contents[0]._meta.ui.permissions,undefined);
@@ -1166,4 +1168,43 @@ test('large microsite bundles use private object snapshots across save, retry, p
  const image=await contentWorker.fetch(new Request('https://content.test/s/large-fixture/image.jpg'),environment);assert.equal(image.status,200);assert.equal((await image.arrayBuffer()).byteLength,400000);
  f.micro.prepare('INSERT INTO microsite_draft_trash VALUES(?,?,?)').run(draft.id,'now','fixture');f.micro.prepare('DELETE FROM microsite_draft_tickets WHERE draft_id=?').run(draft.id);
  assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,404);
+});
+
+
+test('authorized teammates share imported drafts, preserve provenance and assets, reject stale edits and revoke previews independently',async t=>{
+ const f=fixture(t),manage=management(f);
+ const invitationResponse=await manage({action:'invite',email:'taylor@trantergrey.com',requestId:crypto.randomUUID()});assert.equal(invitationResponse.status,201);const invitation=await invitationResponse.json();
+ const connect=async(code)=>{const tokens=await f.token(code,'tg:personal microsites:manage');const client=new Client({name:'shared-drafts',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());return {tokens,call:(name,args={})=>client.callTool({name,arguments:args})};};
+ const owner=await connect(),teammate=await connect(invitation.code);
+ const input={title:'Imported team proposal',slug:'shared-proposal',files:[{path:'index.html',content:'<h1>Original</h1>'},{path:'asset.png',encoding:'base64',content:'iVBORw0KGgo='}],requestId:crypto.randomUUID()};
+ const saved=await owner.call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved));const draft=saved.structuredContent.draft;
+ const listing=JSON.parse((await teammate.call('list_page_drafts',{limit:1})).content[0].text);assert.equal(listing.total,1);assert.equal(listing.drafts[0].id,draft.id);
+ const opened=await teammate.call('get_page_draft',{draftId:draft.id});assert.ok(!opened.isError,JSON.stringify(opened));
+ const previewEnv={...f.env,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
+ assert.equal((await contentWorker.fetch(new Request(opened._meta.preview.url),previewEnv)).status,200);
+ const edit={title:input.title,slug:input.slug,draftId:draft.id,expectedRevision:draft.revision,edits:[{path:'index.html',content:'<h1>Teammate revision</h1>',encoding:'utf8'}],requestId:crypto.randomUUID()};
+ const changed=await teammate.call('save_page_draft',edit);assert.ok(!changed.isError,JSON.stringify(changed));const revision=changed.structuredContent.draft.revision;assert.notEqual(revision,draft.revision);
+ assert.equal((await teammate.call('save_page_draft',edit)).structuredContent.draft.revision,revision);
+ assert.equal((await owner.call('save_page_draft',{...edit,requestId:crypto.randomUUID()})).isError,true);
+ const latest=await owner.call('get_page_draft',{draftId:draft.id});assert.equal(latest.structuredContent.draft.revision,revision);
+ assert.equal(f.micro.prepare('SELECT owner FROM microsite_drafts WHERE id=?').get(draft.id).owner,'chatgpt-personal-mcp');
+ const actors=f.micro.prepare("SELECT actor FROM microsite_audit WHERE action='save_draft' AND page_id=? ORDER BY rowid").all(draft.id);assert.equal(actors.length,2);assert.match(actors[1].actor,/^mcp-invitation:/);
+ assert.equal(changed.structuredContent.draft.fileManifest.length,2);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
+ await f.form('/revoke',{token:owner.tokens.refresh,client_id:owner.tokens.grant.client_id});
+ assert.equal((await contentWorker.fetch(new Request(latest._meta.preview.url),previewEnv)).status,404);
+ assert.equal((await contentWorker.fetch(new Request(changed._meta.preview.url),previewEnv)).status,200);
+});
+
+
+test('shared draft commands enforce read/write scopes, concurrent revisions and admin-only Trash',async t=>{
+ const f=fixture(t);const {saveDraft,readDraft,listDrafts,manageDraft,requestChange,requestChanges}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/drafts.mjs')));
+ const actor=(id,scopes)=>({id,type:'integration',scopes:new Set(scopes)}),a=actor('creator',['pages:read','pages:publish']),b=actor('teammate',['pages:read','pages:publish']),reader=actor('reader',['pages:read']),outsider=actor('outsider',[]);
+ const input={title:'Shared',slug:'shared',files:[{path:'index.html',content:'<h1>Shared source</h1>'},{path:'image.png',encoding:'base64',content:'iVBORw0KGgo='}],requestId:crypto.randomUUID()};const draft=await saveDraft(f.env,a,input);
+ assert.equal((await listDrafts(f.env,reader)).total,1);assert.equal((await readDraft(f.env,reader,draft.id)).id,draft.id);
+ await assert.rejects(readDraft(f.env,outsider,draft.id),/Permission denied/);await assert.rejects(listDrafts(f.env,outsider),/Permission denied/);await assert.rejects(saveDraft(f.env,reader,input),/Permission denied/);
+ const change={draftId:draft.id,expectedRevision:draft.revision,path:'index.html',elementId:'e1',change:'Shorten title',requestId:crypto.randomUUID()};assert.equal((await requestChange(f.env,b,change)).draftId,draft.id);assert.equal((await requestChanges(f.env,b,{draftId:draft.id,expectedRevision:draft.revision,changes:[{path:'index.html',elementId:'e1',change:'Shorten title'}],requestId:crypto.randomUUID()})).draftId,draft.id);
+ const edit={title:input.title,slug:input.slug,draftId:draft.id,expectedRevision:draft.revision,edits:[{path:'index.html',content:'<h1>Changed</h1>',encoding:'utf8'}]};const concurrent=await Promise.allSettled([saveDraft(f.env,a,{...edit,requestId:crypto.randomUUID()}),saveDraft(f.env,b,{...edit,requestId:crypto.randomUUID()})]);assert.equal(concurrent.filter(x=>x.status==='fulfilled').length,1);
+ const current=await readDraft(f.env,b,draft.id);assert.deepEqual(current.files.find(x=>x.path==='image.png'),{...input.files[1]});assert.equal(f.micro.prepare("SELECT COUNT(*) n FROM microsite_audit WHERE action='save_draft'").get().n,2);
+ const lifecycle={draftId:draft.id,expectedRevision:current.revision,requestId:crypto.randomUUID(),approved:true};await assert.rejects(manageDraft(f.env,{...b,scopes:new Set(['pages:read','pages:publish','pages:admin'])},'trash',lifecycle),/Permission denied/);
+ const admin={id:'website-admin',type:'user',scopes:new Set(['pages:read','pages:publish','pages:admin'])};await manageDraft(f.env,admin,'trash',lifecycle);assert.equal((await listDrafts(f.env,b)).total,0);await assert.rejects(readDraft(f.env,b,draft.id),/not accessible/);await assert.rejects(listDrafts(f.env,b,0,20,true),/Permission denied/);await assert.rejects(saveDraft(f.env,b,{...edit,expectedRevision:current.revision,requestId:crypto.randomUUID()}),/not accessible/);
 });
