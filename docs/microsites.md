@@ -369,3 +369,15 @@ Refresh primary TG app metadata, start a new chat and reopen the preview for v4.
 Source references: [MCP sandbox permissions](https://apps.extensions.modelcontextprotocol.io/api/interfaces/app.McpUiResourcePermissions.html),
 [host display modes](https://apps.extensions.modelcontextprotocol.io/api/classes/app.App.html#requestdisplaymode),
 [SpeechRecognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).
+
+
+Workspace/dictation verification: implementation `5751cb5`; primary MCP 0.13.0
+version `8767a21a-7227-42ed-afeb-b1a760b10c10`. All 61 tests, TypeScript, widget
+JavaScript syntax and Worker dry-run passed. Browser fixtures verified wide and
+narrow layouts, taller height, hide/reopen controls, host fullscreen/return with
+queue retention, simulated spoken text appended to typing, stop/review, one
+combined spoken/typed submission, permission-denial text retention and unsupported
+browser fallback. No real microphone was accessed. Live read-only checks passed
+v4 microphone metadata, v3 compatibility, generated-preview microphone denial,
+compact BGCGA result size, 44-tool inventory and OAuth renewal/revocation.
+No business records were changed by these verification calls.
