@@ -336,3 +336,36 @@ active use, so its live tab was left alone. Production Pages canonical deploymen
 `2263b6c1-37d6-4d9b-a12a-13c0e228ee01` serves source commit `37d514e` and retains
 all 22 secrets. An unauthenticated programmatic HTML check was rejected (403);
 no protection was changed to bypass it. The content Worker was unchanged.
+
+
+## Larger editor workspace and dictation — December 1, 2026
+
+Workbench v4 opens a 680px preview (smaller layouts 640/560px), a sticky edit
+panel beside it on wide screens, and a separate panel below on narrow screens.
+**Taller preview** increases height to 960px (900/800px on smaller layouts).
+**Hide edits** gives the preview full width; selecting an element reopens the
+panel. The edit queue and entry survive layout/fullscreen changes and draft
+refreshes at the same revision. **Expand editor** requests host fullscreen when
+advertised; **Back to chat** returns inline. A host may keep the editor inline.
+
+**Dictate change** uses browser SpeechRecognition/webkitSpeechRecognition from
+an explicit user click, appends to existing text, shows interim/final words and
+offers Stop dictation. Review text, then Add to change list and Send changes.
+It never adds/sends/publishes automatically. Text has the existing 2,000-character
+limit; active dictation locks conflicting queue/target edits. Recognition stops
+on teardown, page hide or visibility loss; no auto-restart.
+
+Only v4 requests `_meta.ui.permissions.microphone`; legacy v2/v3 do not. Hosts
+may decline the permission. Feature/policy detection and recognition errors
+provide a device-dictation/typing fallback. Browser speech services may process
+audio remotely. TG has no audio upload/transcription endpoint, audio storage or
+new provider credential. Generated microsite frames retain microphone=() and
+receive no microphone capability. Real host/browser microphone acceptance still
+needs the user's trial; browser QA uses a simulated recognition adapter.
+
+All 44 tools/business contracts/scopes remain unchanged. This presentation change
+requires only the primary MCP Worker deployment, not Pages or the content Worker.
+Refresh primary TG app metadata, start a new chat and reopen the preview for v4.
+Source references: [MCP sandbox permissions](https://apps.extensions.modelcontextprotocol.io/api/interfaces/app.McpUiResourcePermissions.html),
+[host display modes](https://apps.extensions.modelcontextprotocol.io/api/classes/app.App.html#requestdisplaymode),
+[SpeechRecognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition).

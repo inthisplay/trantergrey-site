@@ -506,3 +506,11 @@ replacements with edits to preserve all omitted files and stored assets. A new
 private draft can copy an existing pageId without sending files through chat.
 The count stays 44; refresh metadata and start a new chat for the changed source
 contract. An exhausted conversation cannot be reset by deployment.
+
+
+Workbench v4 adds a taller preview, a collapsible sticky edit panel, host-supported
+fullscreen and optional browser dictation for change requests. v2/v3 resources
+remain compatible. Only v4 requests optional host microphone permission; generated
+microsites keep microphone denied. No tools/scopes or business API changes.
+Refresh metadata/new chat to use v4; real microphone access depends on the host
+and browser. No audio is uploaded to TG. See [editor details](microsites.md).
