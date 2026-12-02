@@ -315,3 +315,15 @@ Retry/CAS/audit and explicit publication approval apply to both paths.
 
 The 44-tool inventory is unchanged. Preview widgets consume the same ID/revision
 metadata as before; there is no need to send source into widget metadata either.
+
+
+Context fix verification: all 61 tests, TypeScript, MCP dry-run and Pages release
+checks passed. Primary MCP 0.12.0 deployed as
+`2ef3c814-b97c-43f4-b606-7768df57b45e`; Pages context adapter deployment
+`82ea8c4c.trantergrey-site-git.pages.dev`. The actual BGCGA draft's preview
+response is 3,630 bytes with all 34 files represented by metadata, no encoded
+asset data, and a verified 6,000-character paged text read. Existing live reads,
+OAuth renewal/rotation and revocation passed. Draft content was not mutated by
+the verification. The Microsites admin presentation also adopts TG dark panels,
+red active controls, mono labels and sufficient header clearance; this UI-only
+change needs no new API endpoints, tools, scopes or migrations.
