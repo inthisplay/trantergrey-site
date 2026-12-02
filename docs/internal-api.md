@@ -680,3 +680,13 @@ JSON request cap. Authentication/scopes, same-origin admin checks, retry IDs, CA
 and audit remain unchanged. Large draft source/retry JSON is stored privately
 in R2 with small D1 references; old inline snapshots stay readable. See
 [microsite storage/deployment notes](microsites.md). No database migration.
+
+
+Microsite partial source edits: `save-draft` accepts `edits` containing named UTF-8
+text replacements for an existing `draftId`/`expectedRevision`. Omitted files and
+binary assets are preserved; `files` continues to mean complete replacement and
+cannot be combined with `edits`. With `pageId`/title/unchanged slug and neither
+files nor edits, the command creates a complete private copy of the page. All
+adapters share these validations, retry/CAS/audit and authorization. HTTP source
+reads remain complete; only MCP source projections are paged/metadata-only to
+protect chat context. See [source contracts](microsites.md).

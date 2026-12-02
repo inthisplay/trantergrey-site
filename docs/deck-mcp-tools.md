@@ -497,3 +497,12 @@ Existing publishing grants can send up to 12 MiB of JSON; other MCP/OAuth bodies
 retain 32 KiB. All 44 tools and scopes remain unchanged. Refresh tool metadata
 and open a new chat for the expanded schemas. Imported local images/fonts remain
 private until a separately approved publication. See [microsites](microsites.md).
+
+
+Context protection: MCP get/save draft and get page return a compact fileManifest
+instead of full binary/source files. Read text with sourcePath/sourceOffset and
+follow source.nextOffset (6,000 characters by default, maximum 12,000). Save text
+replacements with edits to preserve all omitted files and stored assets. A new
+private draft can copy an existing pageId without sending files through chat.
+The count stays 44; refresh metadata and start a new chat for the changed source
+contract. An exhausted conversation cannot be reset by deployment.

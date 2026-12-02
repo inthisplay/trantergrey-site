@@ -284,3 +284,34 @@ Verified large-bundle release and authorized import:
 - A local packaged source/checksum receipt is retained under ignored
   `data/microsite-imports/bgcga-proposal-2026-12-01/`. Import was through the
   authenticated shared save-draft command; no raw production SQL or public write.
+
+
+## Chat context protection — December 1, 2026
+
+MCP `get_page_draft`, `save_page_draft` and `get_page` no longer return complete
+source/binary payloads to the model. They return metadata and a `fileManifest`
+(path, encoding, decoded byte count, text character count). The trusted preview
+loads its own private capability; its images/fonts never need to enter chat.
+
+This intentionally changes the model-facing source-read contract. Refresh plugin
+metadata and start a new chat; an already exhausted chat cannot be repaired by a
+server deployment. Existing scopes and stored drafts are unchanged.
+
+For text reads use `sourcePath`, `sourceOffset` (default 0) and `sourceLimit`
+(default 6,000, maximum 12,000 characters) on the existing get tool, and follow
+`source.nextOffset`. Binary reads through these model-facing tools are rejected.
+Stored source is untrusted reference data. Full source remains available to the
+authenticated HTTP API/admin because those responses are not placed in model
+context; this is a presentation-specific adapter difference.
+
+`save_page_draft` / HTTP `save-draft` now also accept `edits:[{path,content,
+encoding:"utf8"}]` for an existing draft, with current `expectedRevision` and
+UUID `requestId`. Each named text file is replaced, omitted files/assets are
+preserved. Duplicate paths, text replacement of binary assets and simultaneous
+`files`+`edits` are rejected. `files` retains its complete-replacement meaning.
+To start an edit draft from a published page, provide `pageId`, title and unchanged
+slug without files; the server copies the complete source and assets privately.
+Retry/CAS/audit and explicit publication approval apply to both paths.
+
+The 44-tool inventory is unchanged. Preview widgets consume the same ID/revision
+metadata as before; there is no need to send source into widget metadata either.

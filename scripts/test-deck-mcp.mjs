@@ -1100,7 +1100,7 @@ test('queued microsite changes validate all elements atomically and keep one ret
  assert.equal((await call('request_page_changes',{...input,changes:[{...input.changes[0],change:'Different input'}]})).isError,true);
  assert.equal((await call('request_page_changes',{...input,requestId:crypto.randomUUID(),expectedRevision:crypto.randomUUID()})).isError,true);
  assert.equal((await call('request_page_changes',{...input,requestId:crypto.randomUUID(),changes:Array.from({length:9},()=>({...input.changes[0],change:'x'.repeat(1000)}))})).isError,true);
- const source=(await call('get_page_draft',{draftId:draft.id})).structuredContent.draft;assert.equal(source.revision,draft.revision);assert.equal(source.files[0].content,draft.files[0].content);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
+ const source=(await call('get_page_draft',{draftId:draft.id,sourcePath:'index.html'})).structuredContent.draft;assert.equal(source.revision,draft.revision);assert.equal(source.source.content,'<h1>Original headline</h1><p>Original copy</p><button>Original CTA</button>');assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
  const legacy=await client.readResource({uri:'ui://trantergrey/microsite-workbench-v2.html'});assert.equal(legacy.contents[0].mimeType,'text/html;profile=mcp-app');
 });
 
@@ -1120,14 +1120,14 @@ test('admin draft Trash excludes ordinary reads, invalidates previews and restor
  const trashed=await http('',input);assert.equal(trashed.status,200);assert.equal((await trashed.json()).data.status,'trashed');assert.equal((await http('',input)).status,200);
  assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,404);assert.equal((await call('get_page_draft',{draftId:draft.id})).isError,true);assert.equal((await http('?draftId='+draft.id)).status,404);
  assert.equal(JSON.parse((await call('list_page_drafts')).content[0].text).total,0);assert.equal((await(await http('?kind=trash')).json()).data.total,1);
- assert.equal((await call('save_page_draft',{draftId:draft.id,expectedRevision:draft.revision,title:draft.title,slug:draft.slug,files:draft.files,requestId:crypto.randomUUID()})).isError,true);
+ assert.equal((await call('save_page_draft',{draftId:draft.id,expectedRevision:draft.revision,title:draft.title,slug:draft.slug,files:[{path:'index.html',content:'<h1>Keep this source</h1>'}],requestId:crypto.randomUUID()})).isError,true);
  assert.equal((await call('request_page_changes',{draftId:draft.id,expectedRevision:draft.revision,changes:[{path:'index.html',elementId:'e1',change:'No edit after trash'}],requestId:crypto.randomUUID()})).isError,true);
  assert.equal((await contentWorker.fetch(new Request('https://content.test/s/trash-fixture/index.html'),environment)).status,200);assert.equal(f.micro.prepare('SELECT published FROM microsite_pages WHERE id=?').get(page.id).published,1);
  const credentialId=crypto.randomUUID(),secret='test-secret-for-scoped-credential-123456789',secretHash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tg_'+credentialId+'_'+secret))).toString('hex');
  f.db.prepare('INSERT INTO api_integration_credentials(id,name,secret_hash,scopes_json,created_at) VALUES(?,?,?,?,?)').run(credentialId,'Fixture publisher',secretHash,'["pages:read","pages:publish","pages:admin"]','now');
  const integration=new Request('https://trantergrey.com/api/internal/v1/microsites',{method:'POST',headers:{authorization:'Bearer tg_'+credentialId+'_'+secret},body:JSON.stringify({...input,action:'restore-draft',requestId:crypto.randomUUID()})});assert.equal((await micrositeHttp(integration,f.env)).status,403);
  const restored=await http('',{...input,action:'restore-draft',requestId:crypto.randomUUID()});assert.equal(restored.status,200);
- const readable=await call('get_page_draft',{draftId:draft.id});assert.ok(!readable.isError);assert.equal(readable.structuredContent.draft.files[0].content,draft.files[0].content);assert.equal((await(await http('?kind=trash')).json()).data.total,0);
+ const readable=await call('get_page_draft',{draftId:draft.id,sourcePath:'index.html'});assert.ok(!readable.isError);assert.equal(readable.structuredContent.draft.source.content,'<h1>Keep this source</h1>');assert.equal((await(await http('?kind=trash')).json()).data.total,0);
  assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,404);assert.equal((await contentWorker.fetch(new Request(readable._meta.preview.url),environment)).status,200);
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_versions WHERE draft_id=?').get(draft.id).n,1);
 });
@@ -1142,7 +1142,15 @@ test('large microsite bundles use private object snapshots across save, retry, p
  assert.ok(f.micro.prepare('SELECT length(files_json) n FROM microsite_draft_versions WHERE draft_id=?').get(draft.id).n<200);
  assert.ok(f.micro.prepare('SELECT length(result) n FROM microsite_requests WHERE request_id=?').get(input.requestId).n<200);
  assert.equal((await call('save_page_draft',input)).structuredContent.draft.revision,draft.revision);
- const loaded=(await call('get_page_draft',{draftId:draft.id})).structuredContent.draft;assert.equal(loaded.files[1].content,files[1].content);
+ const loaded=(await call('get_page_draft',{draftId:draft.id})).structuredContent.draft;assert.equal(loaded.files,undefined);assert.equal(loaded.fileManifest[1].bytes,400000);assert.ok(JSON.stringify(saved).length<15000);assert.ok(JSON.stringify(loaded).length<15000);assert.ok(!JSON.stringify(saved).includes(files[1].content.slice(0,1000)));
+ let collected='',offset=0;do{const result=await call('get_page_draft',{draftId:draft.id,sourcePath:'index.html',sourceOffset:offset,sourceLimit:12000});const chunk=result.structuredContent.draft.source;assert.ok(chunk.content.length<=12000);collected+=chunk.content;offset=chunk.nextOffset;}while(offset!==null);assert.equal(collected,files[0].content);
+ assert.equal((await call('get_page_draft',{draftId:draft.id,sourcePath:'image.jpg'})).isError,true);
+ const editInput={draftId:draft.id,expectedRevision:draft.revision,title:draft.title,slug:draft.slug,edits:[{path:'asset-0.css',content:'body{color:red}'}],requestId:crypto.randomUUID()};const edit=await call('save_page_draft',editInput);assert.ok(!edit.isError,JSON.stringify(edit.content));const edited=edit.structuredContent.draft;assert.equal(edited.fileManifest.length,files.length);assert.equal((await call('save_page_draft',editInput)).structuredContent.draft.revision,edited.revision);
+ assert.equal((await call('save_page_draft',{...editInput,requestId:crypto.randomUUID()})).isError,true);
+ assert.equal((await call('save_page_draft',{...editInput,expectedRevision:edited.revision,requestId:crypto.randomUUID(),edits:[{path:'image.jpg',content:'bad'}]})).isError,true);
+ f.db.prepare('INSERT INTO admin_sessions VALUES(?,?,?,?)').run('large-admin','Admin','admin@trantergrey.com','2099-01-01');
+ const full=async id=>(await(await micrositeHttp(new Request('https://trantergrey.com/api/admin/microsites?draftId='+id,{headers:{cookie:'tg_admin=large-admin'}}),f.env,true)).json()).data.draft;
+ const fullDraft=await full(draft.id);assert.equal(fullDraft.files.find(file=>file.path==='image.jpg').content,files[1].content);assert.equal(fullDraft.files.find(file=>file.path==='asset-0.css').content,'body{color:red}');draft.revision=edited.revision;
  const denied=await f.token();const largeBody=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'save_page_draft',arguments:input}});
  assert.equal((await f.fetch('/mcp',{method:'POST',headers:{authorization:'Bearer '+denied.access},body:largeBody})).status,413);
  assert.equal((await f.fetch('/mcp',{method:'POST',body:largeBody})).status,413);
@@ -1153,7 +1161,8 @@ test('large microsite bundles use private object snapshots across save, retry, p
  const failed=await call('save_page_draft',{...input,slug:'failed-fixture',requestId:crypto.randomUUID()});assert.equal(failed.isError,true);assert.equal(f.micro.prepare('SELECT count(*) n FROM microsite_drafts').get().n,1);f.env.MICROSITE_FILES.put=originalPut;
  const published=await call('publish_page_draft',{draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true});assert.ok(!published.isError,JSON.stringify(published.content));
  const id=JSON.parse(published.content[0].text).id;
- const page=JSON.parse((await call('get_page',{id})).content[0].text);assert.equal(page.files[1].content,files[1].content);
+ const page=JSON.parse((await call('get_page',{id})).content[0].text);assert.equal(page.files,undefined);assert.ok(JSON.stringify(page).length<15000);assert.equal(page.fileManifest.find(file=>file.path==='image.jpg').bytes,400000);
+ const copied=await call('save_page_draft',{pageId:id,title:page.title,slug:page.slug,requestId:crypto.randomUUID()});assert.ok(!copied.isError,JSON.stringify(copied.content));const fullCopy=await full(copied.structuredContent.draft.id);assert.equal(fullCopy.files.find(file=>file.path==='image.jpg').content,files[1].content);assert.equal(fullCopy.files.length,files.length);
  const image=await contentWorker.fetch(new Request('https://content.test/s/large-fixture/image.jpg'),environment);assert.equal(image.status,200);assert.equal((await image.arrayBuffer()).byteLength,400000);
  f.micro.prepare('INSERT INTO microsite_draft_trash VALUES(?,?,?)').run(draft.id,'now','fixture');f.micro.prepare('DELETE FROM microsite_draft_tickets WHERE draft_id=?').run(draft.id);
  assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,404);

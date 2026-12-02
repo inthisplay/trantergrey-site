@@ -1,13 +1,13 @@
 import {storeSourceJson,readSourceJson} from './source-storage';
 import { z } from 'zod';
 import type { ApiActor } from '../internal-api';
-import { fileSchema, publishSchema, validateFiles, MicrositeError, storageFailure, mutate, prior, type Storage } from './commands';
+import { fileSchema, publishSchema, validateFiles, MicrositeError, storageFailure, mutate, prior, get, type Storage } from './commands';
 import { elementsForFile } from './preview-document';
 
 export type DraftEnvironment = Storage & { CONTENT_ORIGIN?: string; PREVIEW_SESSION_ID?: string };
 export type DraftFile = z.infer<typeof fileSchema>;
 export type Draft = { id: string; owner: string; title: string; slug: string; revision: string; created_at: string; updated_at: string; page_id: string | null };
-export const draftSchema = publishSchema.omit({ approved: true }).extend({ pageId: z.string().uuid().optional(), draftId: z.string().uuid().optional(), expectedRevision: z.string().uuid().optional() }).strict();
+export const draftSchema = publishSchema.omit({ approved: true }).extend({ files:publishSchema.shape.files.optional(), edits:z.array(fileSchema.extend({encoding:z.literal('utf8').default('utf8')})).min(1).max(64).optional(), pageId: z.string().uuid().optional(), draftId: z.string().uuid().optional(), expectedRevision: z.string().uuid().optional() }).strict();
 export const changeItemSchema = z.object({path:z.string().min(1).max(160),elementId:z.string().regex(/^e[0-9]{1,5}$/),change:z.string().trim().min(1).max(2000)}).strict();
 export const changesSchema = z.object({draftId:z.string().uuid(),expectedRevision:z.string().uuid(),changes:z.array(changeItemSchema).min(1).max(10),requestId:z.string().uuid()}).strict().refine(input=>input.changes.reduce((n,item)=>n+item.change.length,0)<=8000,'Keep the batch under 8,000 characters.');
 export const changeSchema = z.object({ draftId: z.string().uuid(), expectedRevision: z.string().uuid(), path: z.string().min(1).max(160), elementId: z.string().regex(/^e[0-9]{1,5}$/), change: z.string().trim().min(1).max(2000), requestId: z.string().uuid() }).strict();
@@ -31,7 +31,9 @@ async function replay(env: Storage, actor: ApiActor, requestId: string, digest: 
 export async function saveDraft(env: Storage, actor: ApiActor, raw: unknown) {
   permitDraft(actor, true); permitDraft(actor);
   const parsed = draftSchema.safeParse(raw); if (!parsed.success) throw new MicrositeError('Invalid draft input. Use a name, slug, complete file set, UUID requestId and current revision for edits.');
-  const input = parsed.data; validateFiles(input.files);
+  const input = parsed.data;
+  if(input.files&&input.edits)throw new MicrositeError('Use files for complete replacement or edits for partial text changes, not both.');
+  if(input.edits&&!input.draftId)throw new MicrositeError('Text edits require an existing draft and current revision.');
   if (Boolean(input.draftId) !== Boolean(input.expectedRevision)) throw new MicrositeError('Draft edits require both draftId and expectedRevision.');
   const digest = await hash(JSON.stringify({ action: 'save_draft', input }));
   const previous = await replay(env, actor, input.requestId, digest); if (previous) return previous;
@@ -43,14 +45,19 @@ export async function saveDraft(env: Storage, actor: ApiActor, raw: unknown) {
     const linked = await env.MICROSITE_DATA.prepare('SELECT slug FROM microsite_pages WHERE id=?').bind(pageId).first<{slug: string}>();
     if (!linked || linked.slug !== input.slug) throw new MicrositeError('Use the existing page URL when creating an update draft.');
   }
+  let files=input.files;
+  if(input.edits&&current){const paths=new Set<string>();for(const edit of input.edits){if(paths.has(edit.path))throw new MicrositeError('Duplicate edit path.');paths.add(edit.path);if(current.files.some(file=>file.path===edit.path&&file.encoding==='base64'))throw new MicrositeError('Text edits cannot replace a stored binary asset.');}files=[...current.files.filter(file=>!paths.has(file.path)),...input.edits];}
+  if(!files&&pageId&&!current)files=(await get(env,actor,pageId)).files;
+  if(!files)throw new MicrositeError('Supply a complete file set, text edits for an existing draft, or pageId to copy a page.');
+  validateFiles(files);
   const id = current?.id ?? crypto.randomUUID(), revision = crypto.randomUUID(), now = new Date().toISOString();
   const statements = [];
   if (current) {
     statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_guards VALUES(?,(SELECT COUNT(*) FROM microsite_drafts WHERE id=? AND (owner=? OR ?=1) AND revision=? AND NOT EXISTS (SELECT 1 FROM microsite_draft_trash t WHERE t.draft_id=microsite_drafts.id)))').bind(revision, id, actor.id, actor.scopes.has('pages:admin') ? 1 : 0, current.revision));
     statements.push(env.MICROSITE_DATA.prepare('UPDATE microsite_drafts SET title=?,slug=?,revision=?,updated_at=? WHERE id=?').bind(input.title, input.slug, revision, now, id));
   } else statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_drafts VALUES(?,?,?,?,?,?,?,?)').bind(id, actor.id, input.title, input.slug, revision, now, now, pageId));
-  statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_draft_versions VALUES(?,?,?,?)').bind(revision, id, await storeSourceJson(env,input.files), now));
-  const result = { id, page_id: pageId, title: input.title, slug: input.slug, revision, created_at: current?.created_at ?? now, updated_at: now, files: input.files, status: 'draft', published: false };
+  statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_draft_versions VALUES(?,?,?,?)').bind(revision, id, await storeSourceJson(env,files), now));
+  const result = { id, page_id: pageId, title: input.title, slug: input.slug, revision, created_at: current?.created_at ?? now, updated_at: now, files, status: 'draft', published: false };
   statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_requests VALUES(?,?,?,?)').bind(actor.id, input.requestId, digest, await storeSourceJson(env,result)));
   statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_audit VALUES(?,?,?,?,?)').bind(crypto.randomUUID(), actor.id, 'save_draft', id, now));
   if (current) statements.push(env.MICROSITE_DATA.prepare('DELETE FROM microsite_guards WHERE id=?').bind(revision));
