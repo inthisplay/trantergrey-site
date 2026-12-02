@@ -1,3 +1,4 @@
+import {readMicrositeBody} from './source-storage';
 import type { AdminEnvironment } from '../admin';
 import { apiActor, apiData, apiError } from '../internal-api';
 import { get, list, mutate, MicrositeError } from './commands';
@@ -24,7 +25,7 @@ export async function micrositeHttp(request:Request,environment:AdminEnvironment
     }
     if(request.method!=='POST')return apiError('method_not_allowed','Use GET or POST.',405);
     if(!actor.scopes.has('pages:publish'))return apiError('forbidden','Microsite publishing permission is required.',403);
-    const text=await request.text();if(new TextEncoder().encode(text).length>32768)return apiError('too_large','Microsite requests are limited to 32 KiB.',413);
+    const text=await readMicrositeBody(request);if(text===null)return apiError('too_large','Microsite requests are limited to 12 MiB.',413);
     let body:Record<string,unknown>;try{body=JSON.parse(text);}catch{return apiError('invalid_json','Send JSON.',400);}
     if(!body||typeof body!=='object'||Array.isArray(body))return apiError('invalid_json','Send a JSON object.',400);
     const {action,...input}=body;

@@ -1,3 +1,4 @@
+import {storeSourceJson,readSourceJson} from './source-storage';
 import { z } from 'zod';
 import type { ApiActor } from '../internal-api';
 import { fileSchema, publishSchema, validateFiles, MicrositeError, storageFailure, mutate, prior, type Storage } from './commands';
@@ -19,13 +20,13 @@ export async function readDraft(env: Storage, actor: ApiActor, id: string) {
   const version = await env.MICROSITE_DATA.prepare('SELECT files_json FROM microsite_draft_versions WHERE id=? AND draft_id=?').bind(row.revision, id).first<{ files_json: string }>();
   if (!version) throw new MicrositeError('Draft source unavailable.');
   const { owner: _owner, ...draft } = row;
-  return { ...draft, status: 'draft' as const, files: JSON.parse(version.files_json) as DraftFile[], published: false as const };
+  return { ...draft, status: 'draft' as const, files: await readSourceJson<DraftFile[]>(env,version.files_json), published: false as const };
 }
 async function replay(env: Storage, actor: ApiActor, requestId: string, digest: string) {
   const row = await env.MICROSITE_DATA.prepare('SELECT digest,result FROM microsite_requests WHERE actor=? AND request_id=?').bind(actor.id, requestId).first<{ digest: string; result: string }>();
   if (!row) return null;
   if (row.digest !== digest) throw new MicrositeError('Retry ID already used with different input.');
-  return JSON.parse(row.result) as Record<string, unknown>;
+  return await readSourceJson<Record<string,unknown>>(env,row.result);
 }
 export async function saveDraft(env: Storage, actor: ApiActor, raw: unknown) {
   permitDraft(actor, true); permitDraft(actor);
@@ -48,9 +49,9 @@ export async function saveDraft(env: Storage, actor: ApiActor, raw: unknown) {
     statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_guards VALUES(?,(SELECT COUNT(*) FROM microsite_drafts WHERE id=? AND (owner=? OR ?=1) AND revision=? AND NOT EXISTS (SELECT 1 FROM microsite_draft_trash t WHERE t.draft_id=microsite_drafts.id)))').bind(revision, id, actor.id, actor.scopes.has('pages:admin') ? 1 : 0, current.revision));
     statements.push(env.MICROSITE_DATA.prepare('UPDATE microsite_drafts SET title=?,slug=?,revision=?,updated_at=? WHERE id=?').bind(input.title, input.slug, revision, now, id));
   } else statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_drafts VALUES(?,?,?,?,?,?,?,?)').bind(id, actor.id, input.title, input.slug, revision, now, now, pageId));
-  statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_draft_versions VALUES(?,?,?,?)').bind(revision, id, JSON.stringify(input.files), now));
+  statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_draft_versions VALUES(?,?,?,?)').bind(revision, id, await storeSourceJson(env,input.files), now));
   const result = { id, page_id: pageId, title: input.title, slug: input.slug, revision, created_at: current?.created_at ?? now, updated_at: now, files: input.files, status: 'draft', published: false };
-  statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_requests VALUES(?,?,?,?)').bind(actor.id, input.requestId, digest, JSON.stringify(result)));
+  statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_requests VALUES(?,?,?,?)').bind(actor.id, input.requestId, digest, await storeSourceJson(env,result)));
   statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_audit VALUES(?,?,?,?,?)').bind(crypto.randomUUID(), actor.id, 'save_draft', id, now));
   if (current) statements.push(env.MICROSITE_DATA.prepare('DELETE FROM microsite_guards WHERE id=?').bind(revision));
   try { await env.MICROSITE_DATA.batch(statements); }
@@ -78,7 +79,7 @@ export async function requestChange(env: Storage, actor: ApiActor, raw: unknown)
   const result = { changeRequestId: input.requestId, draftId: draft.id, expectedRevision: draft.revision, path: file!.path, element, change: input.change, publishApproved: false };
   try { await env.MICROSITE_DATA.batch([
     env.MICROSITE_DATA.prepare('INSERT INTO microsite_guards VALUES(?,(SELECT COUNT(*) FROM microsite_drafts WHERE id=? AND (owner=? OR ?=1) AND revision=? AND NOT EXISTS (SELECT 1 FROM microsite_draft_trash t WHERE t.draft_id=microsite_drafts.id)))').bind(input.requestId, draft.id, actor.id, actor.scopes.has('pages:admin') ? 1 : 0, draft.revision),
-    env.MICROSITE_DATA.prepare('INSERT INTO microsite_requests VALUES(?,?,?,?)').bind(actor.id, input.requestId, digest, JSON.stringify(result)),
+    env.MICROSITE_DATA.prepare('INSERT INTO microsite_requests VALUES(?,?,?,?)').bind(actor.id, input.requestId, digest, await storeSourceJson(env,result)),
     env.MICROSITE_DATA.prepare('INSERT INTO microsite_audit VALUES(?,?,?,?,?)').bind(crypto.randomUUID(), actor.id, 'draft_change', draft.id, new Date().toISOString()),
     env.MICROSITE_DATA.prepare('DELETE FROM microsite_guards WHERE id=?').bind(input.requestId),
   ]); } catch(error) { const retry = await replay(env, actor, input.requestId, digest); if (retry) return retry; throw storageFailure(error,'Draft changed while submitting. Refresh before trying again.'); }

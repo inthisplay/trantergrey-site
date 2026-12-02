@@ -132,8 +132,9 @@ only to that new database. No historical TG migrations are bulk-applied.
 Pages preview uses the same bindings as production, like the existing app;
 it is not an isolated mutation-test environment. Tests use local fixtures.
 
-Source limits remain 16 files, 16 KiB/file, 20 KiB decoded total, 32 KiB per MCP
-or microsite API request. Static HTML/CSS/JS only; bundle dependencies. No
+Source limits are 64 files, 1 MiB/file, 8 MiB decoded total, and 12 MiB per
+authenticated publishing MCP or scoped microsite API request. OAuth, anonymous
+and non-publishing MCP requests retain the 32 KiB cap. Static HTML/CSS/JS only; bundle dependencies. No
 server code, secrets, package execution, ZIP ingestion or arbitrary URL fetch.
 Draft previews inline local files; external scripts/network fetches, forms,
 cookies/storage and unrestricted external media are unsupported. Native Sites
@@ -235,3 +236,27 @@ Verified refinement release:
 - Production OAuth refresh rotation/revocation, 44-tool discovery, gallery,
   URL checks and Mux reads passed; admin HTML returned 200, anonymous admin API
   401, and a nonexistent public slug 404. No live business mutations were tested.
+
+
+## Larger local-site imports — December 1, 2026
+
+Existing draft/page file fields and scopes remain unchanged. Binary assets use
+base64; local fonts and license text are supported. Complete replacements, CAS,
+retry receipts, atomic audit, private previews and explicit publication approval
+still apply to imported sites. No new endpoint or tool is needed: use
+`save_page_draft` or the existing `save-draft` HTTP action. File arrays now allow
+64 entries, 1 MiB per decoded file and 8 MiB total; wire JSON is limited to 12 MiB.
+Only authenticated MCP publishers receive that larger transport allowance.
+
+Draft source and save receipts larger than 64 KiB use immutable objects in the
+private microsite R2 bucket; D1 keeps small references and authoritative revision,
+retry, owner and audit records. Source objects commit before the atomic D1 pointer
+transaction. Failed/conflicting saves may leave unreferenced private objects, but
+never advance the draft or published page. Old inline D1 snapshots remain readable.
+No database migration is required. Deploy the content Worker, primary MCP and
+Pages before importing. Keep content Worker changes in sync so it can resolve
+private large-draft snapshots.
+
+Refresh plugin metadata/new chat for the larger file schema; existing grants need
+no scope expansion or reconnection. Large image bundles can make tool responses
+substantial; preserve binary content exactly when sending full replacement files.

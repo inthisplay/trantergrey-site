@@ -1131,3 +1131,30 @@ test('admin draft Trash excludes ordinary reads, invalidates previews and restor
  assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,404);assert.equal((await contentWorker.fetch(new Request(readable._meta.preview.url),environment)).status,200);
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_versions WHERE draft_id=?').get(draft.id).n,1);
 });
+
+test('large microsite bundles use private object snapshots across save, retry, preview and publication',async t=>{
+ const f=fixture(t),tokens=await f.token(undefined,'tg:personal microsites:manage');
+ const client=new Client({name:'large-site-fixture',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());
+ const call=(name,args={})=>client.callTool({name,arguments:args});
+ const files=[{path:'index.html',content:'<h1>Large fixture</h1><img src="image.jpg"><!--'+ ' '.repeat(30000)+'-->'},{path:'image.jpg',content:Buffer.alloc(400000,7).toString('base64'),encoding:'base64'},...Array.from({length:17},(_,i)=>({path:`asset-${i}.css`,content:'body{}'}))];
+ const input={title:'Large fixture',slug:'large-fixture',files,requestId:crypto.randomUUID()};
+ const saved=await call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved.content));const draft=saved.structuredContent.draft;
+ assert.ok(f.micro.prepare('SELECT length(files_json) n FROM microsite_draft_versions WHERE draft_id=?').get(draft.id).n<200);
+ assert.ok(f.micro.prepare('SELECT length(result) n FROM microsite_requests WHERE request_id=?').get(input.requestId).n<200);
+ assert.equal((await call('save_page_draft',input)).structuredContent.draft.revision,draft.revision);
+ const loaded=(await call('get_page_draft',{draftId:draft.id})).structuredContent.draft;assert.equal(loaded.files[1].content,files[1].content);
+ const denied=await f.token();const largeBody=JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'save_page_draft',arguments:input}});
+ assert.equal((await f.fetch('/mcp',{method:'POST',headers:{authorization:'Bearer '+denied.access},body:largeBody})).status,413);
+ assert.equal((await f.fetch('/mcp',{method:'POST',body:largeBody})).status,413);
+ const environment={...f.env,CONTENT_ORIGIN:'https://content.test',MICROSITE_ORIGIN:f.env.DECK_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(new URL(request.url).pathname)}};
+ const preview=await contentWorker.fetch(new Request(saved._meta.preview.url),environment);assert.equal(preview.status,200);assert.match(await preview.text(),/data:image\/jpeg;base64,/);
+ const oversize=await call('save_page_draft',{...input,requestId:crypto.randomUUID(),files:[files[0],{path:'big.jpg',content:Buffer.alloc(1024*1024+1).toString('base64'),encoding:'base64'}]});assert.equal(oversize.isError,true);
+ const originalPut=f.env.MICROSITE_FILES.put;f.env.MICROSITE_FILES.put=async()=>{throw Error('isolated storage failure')};
+ const failed=await call('save_page_draft',{...input,slug:'failed-fixture',requestId:crypto.randomUUID()});assert.equal(failed.isError,true);assert.equal(f.micro.prepare('SELECT count(*) n FROM microsite_drafts').get().n,1);f.env.MICROSITE_FILES.put=originalPut;
+ const published=await call('publish_page_draft',{draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true});assert.ok(!published.isError,JSON.stringify(published.content));
+ const id=JSON.parse(published.content[0].text).id;
+ const page=JSON.parse((await call('get_page',{id})).content[0].text);assert.equal(page.files[1].content,files[1].content);
+ const image=await contentWorker.fetch(new Request('https://content.test/s/large-fixture/image.jpg'),environment);assert.equal(image.status,200);assert.equal((await image.arrayBuffer()).byteLength,400000);
+ f.micro.prepare('INSERT INTO microsite_draft_trash VALUES(?,?,?)').run(draft.id,'now','fixture');f.micro.prepare('DELETE FROM microsite_draft_tickets WHERE draft_id=?').run(draft.id);
+ assert.equal((await contentWorker.fetch(new Request(saved._meta.preview.url),environment)).status,404);
+});

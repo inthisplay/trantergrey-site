@@ -4,15 +4,15 @@ import type { ApiActor } from '../internal-api';
 import { z } from 'zod';
 
 export type Storage = { MICROSITE_DATA: AdminEnvironment['TG_DATA']; MICROSITE_FILES: NonNullable<AdminEnvironment['PRODUCTION_ARCHIVE']>; MICROSITE_ORIGIN: string; TG_DATA?: AdminEnvironment['TG_DATA']; CONTENT_ORIGIN?: string };
-export const fileSchema = z.object({ path: z.string().max(160), content: z.string().max(22000), encoding: z.enum(['utf8', 'base64']).default('utf8') }).strict();
-export const publishSchema = z.object({ title: z.string().trim().min(1).max(160), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(80), files: z.array(fileSchema).min(1).max(16), requestId: z.string().uuid(), approved: z.literal(true) }).strict();
+export const fileSchema = z.object({ path: z.string().max(160), content: z.string().max(1400000), encoding: z.enum(['utf8', 'base64']).default('utf8') }).strict();
+export const publishSchema = z.object({ title: z.string().trim().min(1).max(160), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(80), files: z.array(fileSchema).min(1).max(64), requestId: z.string().uuid(), approved: z.literal(true) }).strict();
 export const updateSchema = publishSchema.omit({ slug: true }).extend({ id: z.string().uuid(), expectedRevision: z.string().uuid() });
 export const manageSchema = z.object({ id: z.string().uuid(), expectedRevision: z.string().uuid(), requestId: z.string().uuid(), approved: z.literal(true) }).strict();
 export const detailsSchema = manageSchema.extend({title:publishSchema.shape.title.optional(),slug:publishSchema.shape.slug.optional()}).refine(input=>input.title!==undefined||input.slug!==undefined,'Supply a title or slug.');
 type Page = { id: string; slug: string; title: string; creator: string; created_at: string; updated_at: string; revision: string; version: string; published: number };
 type File = z.infer<typeof fileSchema>;
 type Manifest = { path: string; type: string; encoding: File['encoding'] }[];
-const types: Record<string, string> = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2' };
+const types: Record<string, string> = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
 export class MicrositeError extends Error { constructor(message:string,public status=400){super(message);} }
 export function storageFailure(error:unknown,message:string){const constraint=error instanceof Error && /(?:UNIQUE|CHECK) constraint failed/i.test(error.message);return new MicrositeError(message,constraint?409:503);}
 function fail(message: string, status=400): never { throw new MicrositeError(message,status); }
@@ -32,7 +32,7 @@ export function validateFiles(files: File[]) {
     seen.add(file.path);
     const type = types[file.path.split('.').pop()!]; if (!type) fail('Unsupported static file type.');
     const body = decode(file); bytes += body.byteLength;
-    if (body.byteLength > 16384 || bytes > 20480) fail('Microsite limit: 16 KiB per file, 20 KiB total.');
+    if (body.byteLength > 1024*1024 || bytes > 8*1024*1024) fail('Microsite limit: 1 MiB per file, 8 MiB total.');
     return { file, body, type };
   });
   if (!seen.has('index.html')) fail('index.html is required.');
@@ -108,11 +108,13 @@ export async function get(env: Storage, actor: ApiActor, id: string, versionsOff
   for (const file of JSON.parse(v.manifest) as Manifest) {
     const object = await env.MICROSITE_FILES.get(`${id}/${p.version}/${file.path}`); if (!object) fail('Incomplete stored version.');
     const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
-    files.push({ path: file.path, encoding: file.encoding, content: file.encoding === 'utf8' ? new TextDecoder().decode(bytes) : btoa(String.fromCharCode(...bytes)) });
+    files.push({ path: file.path, encoding: file.encoding, content: file.encoding === 'utf8' ? new TextDecoder().decode(bytes) : encodeBytes(bytes) });
   }
   const versions = await env.MICROSITE_DATA.prepare('SELECT id,created_at FROM microsite_versions WHERE page_id=? ORDER BY created_at DESC,id DESC LIMIT 20 OFFSET ?').bind(id, versionsOffset).all();
   const count = await env.MICROSITE_DATA.prepare('SELECT COUNT(*) AS total FROM microsite_versions WHERE page_id=?').bind(id).first<{ total: number }>();
   return { ...result(p, env.MICROSITE_ORIGIN), files, versions: versions.results, versionsTotal: count!.total, nextVersionsOffset: versionsOffset + versions.results.length < count!.total ? versionsOffset + versions.results.length : null };
 }
+
+function encodeBytes(bytes:Uint8Array){let value='';for(let i=0;i<bytes.length;i+=8192)value+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(value);}
 
 function nextGuard(id: string, version: string) { return `publish-draft:${id}:${version}`; }

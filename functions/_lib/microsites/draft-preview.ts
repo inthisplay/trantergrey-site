@@ -1,3 +1,4 @@
+import {readSourceJson} from './source-storage';
 import type { Storage } from './commands';
 import { hash, type DraftFile } from './drafts';
 import { compileDraft } from './preview-document';
@@ -11,7 +12,7 @@ export async function draftPreviewResponse(request: Request, env: Storage) {
   const row = await env.MICROSITE_DATA.prepare(`SELECT v.files_json,t.channel FROM microsite_draft_tickets t JOIN microsite_draft_versions v ON v.id=t.revision AND v.draft_id=t.draft_id JOIN microsite_drafts d ON d.id=t.draft_id WHERE t.hash=? AND t.expires_at>?`).bind(await hash(token), Math.floor(Date.now() / 1000)).first<{ files_json: string; channel: string }>();
   if (!row) return new Response('Preview expired. Refresh it in ChatGPT.', { status: 404, headers });
   try {
-    const html = compileDraft(JSON.parse(row.files_json) as DraftFile[], url.searchParams.get('path') ?? 'index.html', row.channel, url.href);
+    const html = compileDraft(await readSourceJson<DraftFile[]>(env,row.files_json), url.searchParams.get('path') ?? 'index.html', row.channel, url.href);
     return new Response(request.method === 'HEAD' ? null : html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
       'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://image.mux.com; font-src data:; media-src data:; frame-src https://player.mux.com https://www.youtube-nocookie.com; connect-src 'none'; object-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors ${env.MICROSITE_ORIGIN} https://chatgpt.com https://*.chatgpt.com https://*.oaiusercontent.com https://*.openai.com`,
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' } });

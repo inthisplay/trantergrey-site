@@ -24,7 +24,7 @@ const instructions = 'TranterGrey personal MCP manages live Deck cards, videos a
 const securitySchemes = [{ type: 'oauth2', scopes: ['tg:personal'] }];
 
 export function createServer(env: TrialEnvironment, actor: ApiActor = mcpActor(), sessionId?: string) {
-  const server = new McpServer({ name: 'trantergrey-deck-trial', version: '0.10.0' }, { instructions: instructions + (env.MICROSITE_DATA ? '\n'+onboardingInstructions+'\nUse save_page_draft for clickable private previews. The preview lets users queue several element changes and send one request_page_changes receipt. Confirm the receipt expectedRevision still matches the draft, apply the entire ordered change list together, and save one revised draft. If stale, ask the user to review the list against the updated preview. Read the current draft before editing; save the same draftId/current expectedRevision to refresh it. Use publish_page_draft after separate publication approval. For existing pages create a draft with pageId and the unchanged slug. If the brief mentions Mux or video, open search_microsite_videos. Use the fixed original-image get_design_options gallery; never substitute other images. Microsite tools require microsites:manage consent; if denied ask the user to reconnect with that permission. Limits: 16 files, 16 KiB per file, 20 KiB source, 32 KiB whole MCP request. Bundle dependencies. Published pages are public/unlisted, without passwords.' : '') });
+  const server = new McpServer({ name: 'trantergrey-deck-trial', version: '0.11.0' }, { instructions: instructions + (env.MICROSITE_DATA ? '\n'+onboardingInstructions+'\nUse save_page_draft for clickable private previews. The preview lets users queue several element changes and send one request_page_changes receipt. Confirm the receipt expectedRevision still matches the draft, apply the entire ordered change list together, and save one revised draft. If stale, ask the user to review the list against the updated preview. Read the current draft before editing; save the same draftId/current expectedRevision to refresh it. Use publish_page_draft after separate publication approval. For existing pages create a draft with pageId and the unchanged slug. If the brief mentions Mux or video, open search_microsite_videos. Use the fixed original-image get_design_options gallery; never substitute other images. Microsite tools require microsites:manage consent; if denied ask the user to reconnect with that permission. Limits: 64 files, 1 MiB per file, 8 MiB source, 12 MiB whole publishing MCP request. Bundle dependencies. Published pages are public/unlisted, without passwords.' : '') });
   registerDeckWidget(server, env.DECK_ORIGIN);
   server.registerTool('list_deck_columns', {
     title: 'List Deck columns', description: 'Get active Deck column names and IDs before creating a card. Does not read existing cards.',
@@ -80,12 +80,13 @@ export default {
       }
       // Limit both JSON MCP messages and OAuth form bodies before parsing.
       if (request.method === 'POST') {
-        if (Number(request.headers.get('content-length')) > 32768) return json({ error: 'request_too_large' }, 413);
+        const maxBody = url.pathname==='/mcp' && ((await authorized(request,env))||null)?.scopes.has('pages:publish') ? 12*1024*1024 : 32768;
+        if (Number(request.headers.get('content-length')) > maxBody) return json({ error: 'request_too_large' }, 413);
         const reader = request.body?.getReader();
         const chunks: Uint8Array[] = []; let size = 0;
         if (reader) while (true) {
           const { value, done } = await reader.read(); if (done) break;
-          size += value.length; if (size > 32768) { await reader.cancel(); return json({ error: 'request_too_large' }, 413); }
+          size += value.length; if (size > maxBody) { await reader.cancel(); return json({ error: 'request_too_large' }, 413); }
           chunks.push(value);
         }
         const body = new Uint8Array(size); let offset = 0;

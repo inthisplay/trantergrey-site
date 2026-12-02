@@ -490,3 +490,10 @@ The Deck UI summarizes creators and content contributors; existing
 history. No new MCP tool or scope is needed, and the compact byline field is not
 added to MCP results. The website read cache uses `deck-board-v2` and migration
 0066; no MCP deployment is required for that presentation change.
+
+
+Microsite source capacity is now 64 files, 1 MiB/file and 8 MiB decoded total.
+Existing publishing grants can send up to 12 MiB of JSON; other MCP/OAuth bodies
+retain 32 KiB. All 44 tools and scopes remain unchanged. Refresh tool metadata
+and open a new chat for the expanded schemas. Imported local images/fonts remain
+private until a separately approved publication. See [microsites](microsites.md).

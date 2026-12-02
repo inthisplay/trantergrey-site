@@ -672,3 +672,11 @@ against a single saved revision, up to 2,000 instruction characters each and
 without modifying source or publishing. Existing draft HTTP editing commands
 remain unchanged; batch requests only coordinate the chat preview UI. See
 [microsite contracts and migration order](microsites.md). No OAuth scope changes.
+
+
+Microsite capacity update: existing `save-draft` and publish/update contracts now
+allow 64 files, 1 MiB per decoded file and 8 MiB total, within a streamed 12 MiB
+JSON request cap. Authentication/scopes, same-origin admin checks, retry IDs, CAS
+and audit remain unchanged. Large draft source/retry JSON is stored privately
+in R2 with small D1 references; old inline snapshots stay readable. See
+[microsite storage/deployment notes](microsites.md). No database migration.
