@@ -410,3 +410,16 @@ Deploy both the primary MCP and the content Worker; Pages/API contracts are
 unchanged and need no new endpoint or migration for this presentation-only work.
 Refresh TG metadata/new chat for v5 and reopen the draft to obtain a freshly
 instrumented preview.
+
+
+Interaction release verified: source `7e2f4e0`, primary MCP 0.14.0
+`a38d9d41-e6f0-4b70-95a7-af8838e3c3aa`, content Worker
+`fec29ad6-8b9e-45d4-9bb3-bc9a78434e3b`. All 61 tests, TypeScript, both Worker
+dry-runs and widget/bridge JavaScript syntax passed. Browser fixture QA verified
+icon-only mic start/stop by mouse and Space, hold-Space native button/modal
+interaction, release restoring selection, normal Spaces in site/editor inputs
+and single-element spotlight including an open dialog. Speech stayed simulated.
+Live read-only checks verified v5 UI, v4 microphone compatibility, compact draft
+metadata, updated private Space/spotlight bridge, unchanged generated microphone
+denial, 44-tool discovery and OAuth renewal/revocation. No draft source or live
+page content was changed by verification.
