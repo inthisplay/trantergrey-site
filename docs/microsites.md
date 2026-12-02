@@ -327,3 +327,12 @@ OAuth renewal/rotation and revocation passed. Draft content was not mutated by
 the verification. The Microsites admin presentation also adopts TG dark panels,
 red active controls, mono labels and sufficient header clearance; this UI-only
 change needs no new API endpoints, tools, scopes or migrations.
+
+
+Admin styling verified in the exported production build using local read-only
+fixture responses: header clearance, dark draft list, selected state, preview
+panel and primary/destructive action styling passed browser QA. Safari was in
+active use, so its live tab was left alone. Production Pages canonical deployment
+`2263b6c1-37d6-4d9b-a12a-13c0e228ee01` serves source commit `37d514e` and retains
+all 22 secrets. An unauthenticated programmatic HTML check was rejected (403);
+no protection was changed to bypass it. The content Worker was unchanged.
