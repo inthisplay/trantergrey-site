@@ -1,0 +1,242 @@
+/* TG meeting client theme. Selectors verified against the PlugNmeet Cloud client.
+   Loaded by designCustomization.custom_css_url, including the iframe fallback.
+   Keep these tokens scoped: PlugNmeet shares the document with our website. */
+@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700&display=swap');
+
+:is(#plugNmeet-app, #headlessui-portal-root) {
+  --font-sans: Manrope, sans-serif;
+  --font-mono: 'DM Mono', monospace;
+  --color-primary-color: #b2414c;
+  --color-secondary-color: #df9199;
+  --color-Blue: #b2414c;
+  --color-Blue2-50: #2c191d;
+  --color-Blue2-500: #b2414c;
+  --color-Blue2-600: #98333d;
+  --color-Blue2-700: #852c36;
+  --color-Blue2-800: #df9199;
+  --color-Dark-blue: #852c36;
+  --color-dark-primary: #151111;
+  --color-dark-secondary: #0b0a0a;
+  --color-dark-secondary2: #302124;
+  --color-dark-secondary3: #21191b;
+  --color-dark-text: #d8cfcc;
+  --color-Gray-25: #191515;
+  --color-Gray-50: #211c1d;
+  --color-Gray-100: #2a2425;
+  --color-Gray-200: #403638;
+  --color-Gray-300: #57494c;
+  --color-Gray-500: #a99b9e;
+  --color-Gray-600: #baadb0;
+  --color-Gray-700: #d8cfcc;
+  --color-Gray-800: #30292b;
+  --color-Gray-900: #191515;
+  --color-Gray-950: #0b0a0a;
+  font-family: Manrope, sans-serif;
+  color: #f5f2ed;
+}
+
+#plugNmeet-app {
+  background: #0b0a0a;
+}
+
+/* Match the frontend's square corners, including client utility classes. */
+:is(#plugNmeet-app, #headlessui-portal-root) :not(:where(.excalidraw, .excalidraw *)),
+:is(#plugNmeet-app, #headlessui-portal-root) :not(:where(.excalidraw, .excalidraw *))::before,
+:is(#plugNmeet-app, #headlessui-portal-root) :not(:where(.excalidraw, .excalidraw *))::after {
+  border-radius: 0 !important;
+}
+
+/* Neutral surfaces and copy use TG's dark palette in either client mode.
+   Leave the whiteboard's independent canvas UI and media content alone. */
+:is(#plugNmeet-app, #headlessui-portal-root) .bg-white:not(:where(.excalidraw *)) {
+  background-color: #191515;
+}
+
+:is(#plugNmeet-app, #headlessui-portal-root) :is(.text-Gray-800, .text-Gray-900, .text-Gray-950, .text-Gray-950\/90, .text-gray-800, .text-gray-900, .text-gray-950):not(:where(.excalidraw *)) {
+  color: #f5f2ed;
+}
+
+#plugNmeet-app :is(#main-area, .waiting-room, .error-app-bg, .error-page, #startupJoinModal) {
+  background: radial-gradient(ellipse at 90% 0%, #35171d 0%, transparent 50%), #0b0a0a !important;
+}
+
+#plugNmeet-app :is(.loader, .error-page) > .overlay {
+  background-image: none !important;
+}
+
+#plugNmeet-app .loader {
+  background: #0b0a0a;
+}
+
+#plugNmeet-app :is(#main-header, #main-footer) {
+  background: #151111 !important;
+  border-color: #403638;
+  color: #f5f2ed;
+}
+
+/* A few header SVGs have fixed blue/gray colors instead of theme tokens. */
+#plugNmeet-app #main-header button svg {
+  color: #f5f2ed;
+}
+
+/* Also hide the switch in the remote iframe fallback, where our client
+   configuration is unavailable but this shared stylesheet is loaded. */
+#plugNmeet-app #main-header button[aria-label="Toggle theme"] {
+  display: none !important;
+}
+
+/* The website footer uses the same class names. Restore the client's toolbar
+   layout explicitly; retain its responsive visibility and control widths. */
+#plugNmeet-app #main-footer :is(.footer-left, .footer-right) {
+  inset: auto;
+  flex-direction: row;
+  align-items: center;
+  text-align: start;
+  font-size: inherit;
+}
+
+#plugNmeet-app #main-footer .footer-left {
+  display: flex;
+  gap: 4px;
+}
+
+#plugNmeet-app #main-footer .footer-right {
+  display: none;
+  grid-template-columns: none;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (min-width: 768px) {
+  #plugNmeet-app #main-footer .footer-right {
+    display: flex;
+  }
+}
+
+@media (min-width: 1920px) {
+  #plugNmeet-app #main-footer .footer-left {
+    gap: 8px;
+  }
+}
+
+/* Tooltips use dark text by default, independently of the Gray text tokens. */
+:is(#plugNmeet-app, #headlessui-portal-root) .tooltip {
+  background: #f5f2ed !important;
+  color: #151111 !important;
+}
+
+:is(#plugNmeet-app, #headlessui-portal-root) :is(input, textarea)::placeholder {
+  color: #baadb0;
+  opacity: 1;
+}
+
+#plugNmeet-app .side-panel-bg-color {
+  background: #191515 !important;
+  color: #f5f2ed;
+}
+
+:is(#plugNmeet-app, #headlessui-portal-root) .primary-button {
+  background: #98333d !important;
+  border-color: #b2414c !important;
+  color: #fff !important;
+  box-shadow: none;
+}
+
+:is(#plugNmeet-app, #headlessui-portal-root) .primary-button:hover:not(:disabled) {
+  background: #b2414c !important;
+}
+
+:is(#plugNmeet-app, #headlessui-portal-root) .secondary-button {
+  background: #252020 !important;
+  border-color: #57494c;
+  color: #f5f2ed !important;
+  box-shadow: none;
+}
+
+#plugNmeet-app .footer-icon-bg {
+  background: #252020 !important;
+  color: #f5f2ed !important;
+}
+
+#plugNmeet-app .footer-icon-bg:hover {
+  background: #403036 !important;
+}
+
+/* Remove the client's pale blue active rings without masking its muted,
+   warning, recording or keyboard-focus indicators. Keep border width stable. */
+#plugNmeet-app #main-footer [class~="border-[rgba(124,206,247,0.25)]"] {
+  border-color: transparent;
+}
+
+@media (max-width: 767px) {
+  #plugNmeet-app #main-footer [class~="max-md:border-[rgba(124,206,247,0.25)]"] {
+    border-color: transparent;
+  }
+}
+
+#plugNmeet-app .waiting-room-logo {
+  height: 54px;
+  margin-bottom: 24px;
+}
+
+#plugNmeet-app .camera-muted-fallback {
+  background: #21191b;
+}
+
+/* Use the entire presentation area instead of the client's 1000px wrapper
+   and inline player dimensions set to 70% of the viewport. */
+#plugNmeet-app .Div-external-media-player {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#plugNmeet-app .externalMediaPlayerWrapper {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+#plugNmeet-app .externalMediaPlayerWrapper > * {
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  --media-object-fit: contain;
+}
+
+/* Preserve visible keyboard focus and PlugNmeet's red/green status colors. */
+:is(#plugNmeet-app, #headlessui-portal-root) :is(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid #df9199;
+  outline-offset: 3px;
+}
+
+/* Mux library tab inside PlugNmeet's native external media dialog. */
+.tg-meet-library { color: #f5f2ed; }
+.tg-meet-library-search { display: grid; gap: 8px; font-size: 14px; font-weight: 600; }
+.tg-meet-library-search input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #57494c; background: #0b0a0a; color: #f5f2ed; font: inherit; }
+.tg-meet-library-note { margin: 12px 0; color: #baadb0; font-size: 13px; line-height: 1.6; }
+.tg-meet-library-selected { margin: 12px 0; color: #f5f2ed; font-size: 14px; }
+.tg-meet-library-results { display: grid; gap: 8px; max-height: clamp(120px, calc(100svh - 460px), 380px); overflow: auto; padding: 3px; }
+.tg-meet-library-video { width: 100%; display: grid; grid-template-columns: 100px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px; text-align: left; border: 1px solid #403638; background: #191515; color: #f5f2ed; cursor: pointer; }
+.tg-meet-library-video:hover { background: #252020; }
+.tg-meet-library-video[aria-pressed="true"] { border-color: #b2414c; background: #302124; }
+.tg-meet-library-video img, .tg-meet-library-no-thumb { width: 100px; aspect-ratio: 16 / 9; object-fit: cover; background: #0b0a0a; }
+.tg-meet-library-no-thumb { display: grid; place-items: center; font-size: 12px; color: #baadb0; }
+.tg-meet-library-video strong { display: block; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.tg-meet-library-video small { display: block; margin-top: 5px; color: #baadb0; font-size: 12px; }
+.tg-meet-library-choice { font: 500 11px 'DM Mono', monospace; text-transform: uppercase; }
+.tg-meet-library-pagination { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; gap: 12px; color: #baadb0; font-size: 13px; }
+.tg-meet-library-pagination button, .tg-meet-library-error button { border: 1px solid #57494c; padding: 8px 12px; color: #f5f2ed; background: #252020; cursor: pointer; }
+.tg-meet-library-error { color: #ffb4bd; font-size: 14px; margin-block: 12px; }
+@media (max-width: 600px) {
+  .tg-meet-library-video { grid-template-columns: 76px minmax(0, 1fr); gap: 10px; }
+  .tg-meet-library-video img, .tg-meet-library-no-thumb { width: 76px; }
+  .tg-meet-library-choice { grid-column: 2; }
+}

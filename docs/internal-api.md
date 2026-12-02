@@ -699,3 +699,37 @@ protect chat context. See [source contracts](microsites.md).
 ## Shared team microsite drafts
 
 At the owner’s explicit request, all active drafts, including existing imports, are shared across authorized TG microsite connections. `pages:read` permits listing, reading and obtaining a private preview; edits and publication still require `pages:publish` (MCP `microsites:manage` consent). Base-only MCP grants gain no access. The same shared commands serve the website, scoped HTTP API and MCP. Private means unpublished, not limited to the creator. Creator provenance remains unchanged and each edit is audited under its actual actor, with actor-scoped retry receipts and required current revisions preventing stale overwrites. Trash/restore and Trash listing remain verified website-admin operations. Preview capabilities remain short-lived and bound to the requesting session, independently revocable. Publication still requires separate explicit approval. No schema migration, OAuth scope change or reconnection is needed for already-authorized microsite users; refresh MCP tool metadata and start a new chat for updated instructions.
+
+## Meeting video library
+
+The TG meeting client adds a **Mux library** tab to **Play External Video**.
+`GET /api/meet/videos?query=&cursor=&limit=` is a meeting-session read adapter,
+not an internal API bearer endpoint. It accepts the current PlugNmeet host JWT
+in `Authorization: Bearer ...`; the configured issuer and room must match and
+PlugNmeet must verify its signature, expiry, active room and block list before
+any catalog read. Possessing a guest token or the meeting URL is insufficient.
+A valid host token now permits reading the public-ready subset of TG's catalog.
+No signed/private playback IDs, URLs, or metadata are returned by this adapter.
+Existing scoped video search/detail endpoints and MCP tools remain available
+for authenticated catalog reads; their grants and schemas are unchanged.
+
+Results contain `data[{id,title,client,duration,thumbnailUrl,url}]` and
+`meta{total,nextCursor}`. The URL is the existing public Mux HLS stream. Search
+matches title, client and tags; newest-first ordering uses asset IDs to break
+ties. Limit defaults to 12, maximum 48. Total counts only ready/public assets
+matching the query in the current non-deleted catalog snapshot. A stale cursor
+returns 409; pagination is not a snapshot of concurrent catalog changes.
+Shared rate limiting and privacy-safe Connection health cover this endpoint.
+
+Selecting a result changes only the native dialog's draft. The host must press
+**Play** to call PlugNmeet's existing authenticated `/api/externalMediaPlayer`
+with its renewed session token. PlugNmeet performs host/online-participant checks
+and synchronizes playback. This existing start operation is non-idempotent and
+is never automatically retried by the extension. No MP4 generation, visibility
+change, upload, or association is performed.
+
+Meeting control intentionally stays within the connected host client; no new
+TG API mutation or MCP tool is added. Those integrations have no live meeting
+participant token or room-control grant. Search via existing `search_videos` and
+`get_video` remains the integration equivalent; remotely launching room playback
+is an explicit remaining gap.

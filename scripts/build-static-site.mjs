@@ -6,6 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const meeting = spawnSync(process.execPath, [path.join(project, 'scripts/build-meeting-client.mjs')], { cwd: project, stdio: 'inherit' });
+if (meeting.status !== 0) process.exit(meeting.status ?? 1);
 const staging = mkdtempSync(path.join(tmpdir(), 'trantergrey-static-'));
 const output = path.join(project, 'out');
 

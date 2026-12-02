@@ -529,3 +529,14 @@ the MCP Worker. Refresh metadata/new chat and reopen the preview.
 ## Shared team microsite drafts
 
 At the owner’s explicit request, all active drafts, including existing imports, are shared across authorized TG microsite connections. `pages:read` permits listing, reading and obtaining a private preview; edits and publication still require `pages:publish` (MCP `microsites:manage` consent). Base-only MCP grants gain no access. The same shared commands serve the website, scoped HTTP API and MCP. Private means unpublished, not limited to the creator. Creator provenance remains unchanged and each edit is audited under its actual actor, with actor-scoped retry receipts and required current revisions preventing stale overwrites. Trash/restore and Trash listing remain verified website-admin operations. Preview capabilities remain short-lived and bound to the requesting session, independently revocable. Publication still requires separate explicit approval. No schema migration, OAuth scope change or reconnection is needed for already-authorized microsite users; refresh MCP tool metadata and start a new chat for updated instructions.
+
+## Meeting Mux picker
+
+The website meeting client's **Play External Video → Mux library** tab uses
+host-authenticated `GET /api/meet/videos` for the ready/public catalog subset.
+The existing `search_videos` and `get_video` tools provide integration catalog
+access. Tool inventory, OAuth scopes and grants do not change. Starting shared
+meeting playback remains a connected-host-only PlugNmeet action, with no MCP
+mutation: it requires that client's current participant token and explicit
+**Play** click. No visibility changes or MP4 preparation occur. See
+[the meeting library contract](internal-api.md#meeting-video-library).

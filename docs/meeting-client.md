@@ -1,0 +1,45 @@
+# TG meeting client
+
+The website hosts the PlugNmeet browser client; PlugNmeet Cloud continues to
+host meeting rooms, media and recordings. This does not self-host the service.
+
+`node scripts/build-meeting-client.mjs` builds the pinned upstream revision
+`748001e0038689aee980374ad1abd7dd2c4ddcfa` (2.5.6-41), applying only the small
+external-media-modal extension in `scripts/meeting-client/TgMuxLibrary.tsx`.
+The build also keeps the native dialog open if its Play request fails.
+The upstream MIT license is included with the generated assets.
+
+The ordinary `build:site` workflow builds this client before exporting Next.js.
+It requires Git and access to the npm registry on a cold build. Its dependency
+lockfile and upstream revision are pinned; installs do not run lifecycle scripts.
+The build cache lives in the OS temporary directory, outside the source tree.
+Generated files live in ignored `public/vendor/plugnmeet/`, including a manifest
+that `MeetPortal` loads alongside the configured Cloud server URL. An unchanged
+extension reuses its generated assets. Assets are at most a few MB per file.
+
+On **More options → Play External Video**, the first tab is **Mux library**.
+Hosts search by title, client or tag, select a result, then press **Play**.
+The unchanged native player handles synchronized play, pause and seek. Direct
+links and file uploads remain available in their original tabs. The library
+read endpoint uses the current native Redux session token, including token
+renewals; it does not reuse the eventually-expired join token from the URL.
+Host access intentionally grants search over public-ready catalog videos;
+private/signed videos do not appear. See `internal-api.md#meeting-video-library`.
+
+`public/meet-theme.css` applies the TG visual theme, removes the theme toggle,
+uses square corners (including pseudo-element speaker rings), removes active
+blue frames and loader dots, and corrects conflicting website-footer classes.
+It is loaded before the meeting client and passed through custom design config.
+
+If the customized client fails to load, the existing external Cloud iframe
+remains the fallback. It receives the TG theme but has no Mux library extension.
+A published client update requires refreshing/rejoining the meeting. It needs
+no database migration, MCP metadata refresh, or OAuth reconnection.
+
+For an upstream upgrade, deliberately change the pinned revision, inspect the
+modal patch and native API/protocol changes, and rerun both application and
+native type checks. The patch fails closed when its expected source changes.
+Verify search, pagination, selection, cancellation and shared playback with
+isolated fixtures, not the team's live meeting. Keep Cloud and browser-client
+compatibility under review; upstream Cloud assets no longer update this pinned
+browser client automatically.

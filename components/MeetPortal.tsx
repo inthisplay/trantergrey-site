@@ -17,8 +17,30 @@ declare global {
       staticAssetsPath: string;
       enableSimulcast: boolean;
       enableDynacast: boolean;
+      disableDarkMode: boolean;
+      designCustomization: ReturnType<typeof meetingDesign>;
     };
   }
+}
+
+// Shared with the iframe fallback so both clients receive the same TG theme.
+function meetingDesign(origin: string) {
+  return {
+    primary_color: '#b2414c',
+    primary_btn_bg_color: '#98333d',
+    primary_btn_text_color: '#ffffff',
+    secondary_color: '#df9199',
+    secondary_btn_bg_color: '#252020',
+    secondary_btn_text_color: '#f5f2ed',
+    header_bg_color: '#151111',
+    footer_bg_color: '#151111',
+    footer_icon_bg_color: '#252020',
+    footer_icon_color: '#f5f2ed',
+    side_panel_bg_color: '#191515',
+    background_color: '#0b0a0a',
+    custom_logo: `${origin}/assets/tg-logo-white-red.png`,
+    custom_css_url: `${origin}/meet-theme.css?v=1`,
+  };
 }
 
 function addStylesheet(href: string) {
@@ -63,6 +85,8 @@ export function MeetPortal() {
     let cancelled = false;
     let fallbackServerUrl = '';
     setLoadingClient(true);
+    // Start the theme before the remote client renders its initial loader.
+    addStylesheet(meetingDesign(window.location.origin).custom_css_url);
 
     (async () => {
       const response = await fetch('/api/meet/client-files');
@@ -70,16 +94,22 @@ export function MeetPortal() {
       if (!response.ok || manifest.error) throw new Error(manifest.error || 'The meeting interface is unavailable.');
       if (cancelled) return;
       fallbackServerUrl = manifest.serverUrl;
+      const clientResponse = await fetch('/vendor/plugnmeet/manifest.json');
+      if (!clientResponse.ok) throw new Error('The TG meeting interface is unavailable.');
+      const client = await clientResponse.json() as { staticAssetsPath: string; css: string[]; js: string[] };
       window.plugNmeetConfig = {
         serverUrl: manifest.serverUrl,
-        staticAssetsPath: manifest.staticAssetsPath,
+        staticAssetsPath: new URL(client.staticAssetsPath, window.location.origin).toString(),
         enableSimulcast: true,
         enableDynacast: true,
+        // Use one TG appearance; disable the client's separate theme switch.
+        disableDarkMode: true,
+        designCustomization: meetingDesign(window.location.origin),
       };
-      manifest.css.forEach(addStylesheet);
-      for (const script of manifest.js) {
+      client.css.forEach(addStylesheet);
+      for (const src of client.js) {
         if (cancelled) return;
-        await addScript(script.src, script.module);
+        await addScript(src, true);
       }
       if (!cancelled) setLoadingClient(false);
     })().catch((cause) => {
@@ -87,6 +117,7 @@ export function MeetPortal() {
         if (fallbackServerUrl) {
           const url = new URL('/', fallbackServerUrl);
           url.searchParams.set('access_token', token);
+          url.searchParams.set('custom_design', JSON.stringify(meetingDesign(window.location.origin)));
           setFallbackUrl(url.toString());
         } else {
           setError(cause instanceof Error ? cause.message : 'The meeting interface is unavailable.');
