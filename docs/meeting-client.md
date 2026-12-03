@@ -8,7 +8,9 @@ Verified website team users can preview and download text files through
 `GET /api/admin/meeting-results`. Cloud credentials and one-time download URLs
 stay server-side. Results are not copied into D1 or made public. Files are
 limited to 2 MiB; previews truncate after 200,000 characters with a disclosure.
-Content is rendered as plain text, including WebVTT transcript timestamps.
+Provider HTML is parsed into plain text without executing markup. Transcript
+previews retain WebVTT timestamps with readable speaker labels. Downloads
+preserve the original Cloud text/VTT file.
 
 The account check on December 3 found saved summaries and a speech transcript
 in Cloud's Room Artifacts, plus a small remaining Insights credit balance.

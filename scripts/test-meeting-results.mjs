@@ -7,9 +7,9 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 const temp = await mkdtemp(join(tmpdir(), 'tg-results-test-'));
 after(() => rm(temp, { recursive: true, force: true }));
-await build({ entryPoints: ['functions/_lib/meeting-results.ts', 'functions/api/admin/meeting-results.ts'], bundle: true, platform: 'node', format: 'esm', outbase: 'functions', outdir: temp });
-const lib = await import(pathToFileURL(join(temp, '_lib/meeting-results.js')));
-const route = await import(pathToFileURL(join(temp, 'api/admin/meeting-results.js')));
+await build({ entryPoints: ['functions/_lib/meeting-results.ts', 'functions/api/admin/meeting-results.ts', 'lib/meeting-result-content.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp });
+const lib = await import(pathToFileURL(join(temp, 'functions/_lib/meeting-results.js')));
+const route = await import(pathToFileURL(join(temp, 'functions/api/admin/meeting-results.js')));
 const env = { PLUGNMEET_SERVER_URL: 'https://meeting.test', PLUGNMEET_API_KEY: 'key', PLUGNMEET_API_SECRET: 'fixture-secret', PLUGNMEET_ROOM_ID: 'our-room' };
 const row = (options = {}) => ({ artifact_id: 'artifact-1', room_id: '641_our-room', type: 'MEETING_SUMMARY', created: '2026-12-03T18:00:00Z', metadata: { file_info: { file_path: '/private/path.txt', file_size: 30 } }, ...options });
 const withFetch = async (mock, run) => { const previous = globalThis.fetch; globalThis.fetch = mock; try { await run(); } finally { globalThis.fetch = previous; } };
@@ -98,4 +98,14 @@ test('Cloud regional redirects work while unrelated origins and paths are refuse
       await assert.rejects(lib.readMeetingArtifact(cloud, 'artifact-1'), { status: 502 });
     }
   });
+});
+
+
+test('provider HTML becomes safe readable text and VTT previews show speaker labels', async () => {
+  const { meetingDisplayText } = await import(pathToFileURL(join(temp, 'lib/meeting-result-content.js')));
+  const formatted = meetingDisplayText('Meeting Summary for: private-id\n\n---\n<h3>Summary</h3><p>One &amp; two.</p><ul><li>Do this</li></ul><script>bad()</script><img src="https://tracker.test/pixel">', 'summary');
+  assert.equal(formatted, 'Summary\n\nOne & two.\n\n• Do this');
+  const transcript = meetingDisplayText('WEBVTT\n\nNOTE Transcription for meeting: private-id\n\n1\n00:00:00.000 --> 00:00:02.000\n<v Tyler>Hello.</v>', 'transcript');
+  assert.ok(transcript.includes('Tyler: Hello.')); assert.ok(transcript.includes('00:00:02.000'));
+  assert.ok(!transcript.includes('private-id'));
 });
