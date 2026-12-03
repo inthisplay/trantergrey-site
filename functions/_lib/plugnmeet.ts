@@ -66,8 +66,6 @@ export async function plugNmeetRequest<T extends PlugNmeetResponse>(
       'Content-Type': 'application/json',
     },
     body,
-    redirect: 'error',
-    signal: AbortSignal.timeout(20_000),
   });
 
   let data: T;

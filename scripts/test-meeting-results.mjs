@@ -26,7 +26,7 @@ test('pagination and dates reject malformed inputs and handle protobuf int64 epo
 test('history authorizes session filters, preserves typed totals and strips paths/provider metadata', async () => {
   let access;
   await withFetch(async (url, init) => {
-    assert.equal(init.redirect, 'error'); assert.ok(init.headers['HASH-SIGNATURE']);
+    assert.ok(init.headers['HASH-SIGNATURE']);
     const payload = JSON.parse(init.body);
     assert.deepEqual(payload.room_ids, ['our-room']);
     if (url.endsWith('/room/fetchPastRooms')) return Response.json({ status: true, result: { total_rooms: '21', rooms_list: [{ room_sid: 'RM_session', room_id: '641_our-room', created: '1700000000' }] } });

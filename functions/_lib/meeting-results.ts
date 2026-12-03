@@ -63,6 +63,18 @@ function artifact(value: unknown, roomId: string) {
   return { id: resultId(text(row.artifact_id)), kind, createdAt: resultDate(row.created), ready: Boolean(text(file.file_path)), bytes: Number(file.file_size) || 0 };
 }
 const limit = 20;
+async function serviceRequest(env: PlugNmeetEnv, path: string, payload: Record<string, unknown>) {
+  try { return await plugNmeetRequest(env, path, payload); }
+  catch (error) {
+    // Fixed diagnostic codes only; never log upstream messages or private data.
+    const message = error instanceof Error ? error.message : '';
+    const code = message === 'Meeting service is not configured yet.' ? 'configuration'
+      : message === 'The meeting service returned an unreadable response.' ? 'unreadable'
+      : error instanceof TypeError ? 'network' : 'rejected';
+    console.error(JSON.stringify({ diagnostic: 'meeting_results', stage: path === '/room/fetchPastRooms' ? 'history' : path === '/artifact/fetch' ? 'list' : path === '/artifact/info' ? 'info' : 'token', code }));
+    throw new MeetingResultsError('The meeting service could not supply this result.', 502);
+  }
+}
 function pageMeta(totalValue: unknown, offset: number, count: number) {
   const total = Number(totalValue);
   if (!Number.isSafeInteger(total) || total < 0) throw new MeetingResultsError('Invalid meeting result count.', 502);
@@ -70,7 +82,7 @@ function pageMeta(totalValue: unknown, offset: number, count: number) {
 }
 export async function listMeetingSessions(env: PlugNmeetEnv, offset: number) {
   const { roomId } = plugNmeetRoom(env);
-  const response = await plugNmeetRequest(env, '/room/fetchPastRooms', { room_ids: [roomId], from: offset, limit, order_by: 'DESC' });
+  const response = await serviceRequest(env, '/room/fetchPastRooms', { room_ids: [roomId], from: offset, limit, order_by: 'DESC' });
   const result = object(response.result), rows = result.rooms_list ?? [];
   if (!Array.isArray(rows)) throw new MeetingResultsError('Invalid meeting history.', 502);
   const data = await Promise.all(rows.map(async value => {
@@ -86,7 +98,7 @@ export async function listMeetingArtifacts(env: PlugNmeetEnv, access: string, ki
   // issued from this room's history, including for empty/past-the-end pages.
   const sid = await verifiedSession(env, access);
   const { roomId } = plugNmeetRoom(env);
-  const response = await plugNmeetRequest(env, '/artifact/fetch', { room_ids: [roomId], room_sid: sid, type: types[kind], from: offset, limit, order_by: 'DESC' });
+  const response = await serviceRequest(env, '/artifact/fetch', { room_ids: [roomId], room_sid: sid, type: types[kind], from: offset, limit, order_by: 'DESC' });
   const result = object(response.result), rows = result.artifacts_list ?? [];
   if (!Array.isArray(rows)) throw new MeetingResultsError('Invalid meeting results.', 502);
   const data = rows.map(value => artifact(value, roomId));
@@ -95,14 +107,14 @@ export async function listMeetingArtifacts(env: PlugNmeetEnv, access: string, ki
 }
 export const maxResultBytes = 2 * 1024 * 1024;
 export async function readMeetingArtifact(env: PlugNmeetEnv, id: string) {
-  const response = await plugNmeetRequest(env, '/artifact/info', { artifact_id: id });
+  const response = await serviceRequest(env, '/artifact/info', { artifact_id: id });
   const raw = object(response.artifact_info);
   if (!sameRoom(raw.room_id, plugNmeetRoom(env).roomId) || !kindOf(raw.type)) throw new MeetingResultsError('Meeting result not found.', 404);
   const info = artifact(raw, plugNmeetRoom(env).roomId);
   if (info.id !== id) throw new MeetingResultsError('Meeting result not found.', 404);
   if (!info.ready) throw new MeetingResultsError('This result does not have a downloadable file yet.', 409);
   if (info.bytes > maxResultBytes) throw new MeetingResultsError('This result exceeds the 2 MB viewing and download limit.', 413);
-  const tokenResponse = await plugNmeetRequest(env, '/artifact/getDownloadToken', { artifact_id: id });
+  const tokenResponse = await serviceRequest(env, '/artifact/getDownloadToken', { artifact_id: id });
   const token = text(tokenResponse.token);
   if (!token || !/^[a-zA-Z0-9._-]+$/.test(token)) throw new MeetingResultsError('Unable to open this meeting result.', 502);
   // The credential-bearing one-time URL stays on the server. Never follow an
