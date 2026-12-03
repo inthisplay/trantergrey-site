@@ -14,6 +14,7 @@ export async function recordIntegrationEvent(env: AdminEnvironment, surface: Sur
   return reference;
 }
 export function operationLabel(path: string) {
+  if (path === '/api/admin/meeting-results') return 'meeting-results/read';
   if (path === '/api/admin/mux-assets/static-rendition') return 'mux/static-rendition';
   if (/^\/api\/internal\/v1\/clients\/[^/]+\/deletion$/.test(path)) return 'clients/deletion';
   if (/^\/api\/internal\/v1\/cards\/[^/]+\/comments$/.test(path)) return 'cards/comments';

@@ -14,6 +14,7 @@ const links = [
   { href: '/admin/microsites', number: '04', title: 'Microsites', description: 'Review drafts, publish pages and manage retained versions.' },
   { href: '/admin/contacts', number: '05', title: 'Contact notes', description: 'Review new-project submissions.' },
   { href: '/admin/access', number: '06', title: 'Admin access', description: 'Name the team and manage website sessions.' },
+  { href: '/meet/results/', number: '07', title: 'Meeting notes', description: 'Read and download meeting summaries and transcripts.' },
 ];
 
 export function AdminHub() {

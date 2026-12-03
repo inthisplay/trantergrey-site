@@ -1,5 +1,26 @@
 # Internal API v1
 
+## Private meeting archive (session-only)
+
+`GET /api/admin/meeting-results` requires a verified website team session;
+integration bearers and native meeting JWTs are rejected. Modes: `sessions`
+(default), `artifacts` (`session` proof from history, `kind=summary|transcript`),
+`preview` and `download` (`id`). Lists accept a numeric `offset`, return up to
+20 records and `{total, offset, limit, nextOffset}`. Totals count Cloud rows
+for that session/type, including rows without a file. History covers completed
+sessions for the configured TG room; it is not a report of capture success.
+Session proofs expire in one hour; refresh history to renew them.
+
+Preview returns plain text with a 200,000-character disclosure limit; downloads
+are text attachments, capped at 2 MiB. Credentials, provider metadata and file
+paths stay server-side. Reads use shared D1 rate limits; failures appear in
+Connection health without transcript text. No mutation operations are exposed.
+
+This capability intentionally has no scoped internal API or MCP adapter:
+current grants do not consent to reading saved meeting conversations. A future
+adapter requires a dedicated permission and explicit consent. See
+[meeting capture and archive behavior](meeting-client.md#private-meeting-notes).
+
 Microsites now have shared production commands, the primary MCP integration,
 `/api/internal/v1/microsites`, session-only `/api/admin/microsites`, and
 `/admin/microsites` management. See [contracts, permissions, isolation and

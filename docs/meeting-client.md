@@ -1,5 +1,35 @@
 # TG meeting client
 
+## Private meeting notes
+
+`/meet/results/` lists completed TG Meeting sessions and separately paginates
+their summaries (artifact type 2) and stored speech transcripts (type 4).
+Verified website team users can preview and download text files through
+`GET /api/admin/meeting-results`. Cloud credentials and one-time download URLs
+stay server-side. Results are not copied into D1 or made public. Files are
+limited to 2 MiB; previews truncate after 200,000 characters with a disclosure.
+Content is rendered as plain text, including WebVTT transcript timestamps.
+
+The account check on December 3 found saved summaries and a speech transcript
+in Cloud's Room Artifacts, plus a small remaining Insights credit balance.
+This confirms generated files exist; it does not establish the accuracy of
+every transcript or summary. No provider keys, plan or billing settings changed.
+
+For summaries, the host starts AI Tools → Meeting summarization with a prompt,
+then stops it or ends the meeting. Results follow asynchronous processing.
+For transcription, the host enables the service and each speaker starts their
+own transcription session with storage allowed and microphone enabled. Captions
+without storage do not create an archived transcript. Refresh after processing.
+
+This is intentionally a website-admin-only archive. Guest/host meeting links
+and current API/MCP grants do not include consent to read saved conversations.
+The scoped internal API and MCP have no meeting-results capability yet; adding
+one requires a dedicated permission and explicit new consent rather than
+broadening existing video/client grants. No schema migration or MCP refresh
+is required for this UI. See the integration capability documentation.
+
+## Customized meeting client
+
 The website hosts the PlugNmeet browser client; PlugNmeet Cloud continues to
 host meeting rooms, media and recordings. This does not self-host the service.
 

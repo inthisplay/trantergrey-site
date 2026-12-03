@@ -218,6 +218,6 @@ export function MeetPortal() {
         {error && <p className="meet-error" role="alert">{error}</p>}
       </form>
     </section>
-    <p className="meet-footnote">Private link · Not listed in site navigation</p>
+    <p className="meet-footnote"><a href="/meet/results/">Meeting notes &amp; transcripts ↗</a> · Team sign-in required</p>
   </main>;
 }

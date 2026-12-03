@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { test, after } from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+const temp = await mkdtemp(join(tmpdir(), 'tg-results-test-'));
+after(() => rm(temp, { recursive: true, force: true }));
+await build({ entryPoints: ['functions/_lib/meeting-results.ts', 'functions/api/admin/meeting-results.ts'], bundle: true, platform: 'node', format: 'esm', outbase: 'functions', outdir: temp });
+const lib = await import(pathToFileURL(join(temp, '_lib/meeting-results.js')));
+const route = await import(pathToFileURL(join(temp, 'api/admin/meeting-results.js')));
+const env = { PLUGNMEET_SERVER_URL: 'https://meeting.test', PLUGNMEET_API_KEY: 'key', PLUGNMEET_API_SECRET: 'fixture-secret', PLUGNMEET_ROOM_ID: 'our-room' };
+const row = (options = {}) => ({ artifact_id: 'artifact-1', room_id: '641_our-room', type: 'MEETING_SUMMARY', created: '2026-12-03T18:00:00Z', metadata: { file_info: { file_path: '/private/path.txt', file_size: 30 } }, ...options });
+const withFetch = async (mock, run) => { const previous = globalThis.fetch; globalThis.fetch = mock; try { await run(); } finally { globalThis.fetch = previous; } };
+
+test('pagination and dates reject malformed inputs and handle protobuf int64 epoch strings', () => {
+  assert.equal(lib.resultOffset(null), 0);
+  for (const value of ['-1', '0.5', 'NaN', '1e4', '10000000']) assert.throws(() => lib.resultOffset(value), { status: 400 });
+  assert.equal(lib.resultDate('1700000000'), '2023-11-14T22:13:20.000Z');
+  assert.equal(lib.resultDate('0'), null);
+  assert.equal(lib.resultDate('invalid'), null);
+  for (const id of ['', '../private', 'a/b', 'x'.repeat(201)]) assert.throws(() => lib.resultId(id), { status: 400 });
+});
+
+test('history authorizes session filters, preserves typed totals and strips paths/provider metadata', async () => {
+  let access;
+  await withFetch(async (url, init) => {
+    assert.equal(init.redirect, 'error'); assert.ok(init.headers['HASH-SIGNATURE']);
+    const payload = JSON.parse(init.body);
+    assert.deepEqual(payload.room_ids, ['our-room']);
+    if (url.endsWith('/room/fetchPastRooms')) return Response.json({ status: true, result: { total_rooms: '21', rooms_list: [{ room_sid: 'RM_session', room_id: '641_our-room', created: '1700000000' }] } });
+    assert.equal(payload.room_sid, 'RM_session'); assert.equal(payload.type, 2);
+    return Response.json({ status: true, result: { total_artifacts: '2', artifacts_list: [row()] } });
+  }, async () => {
+    const history = await lib.listMeetingSessions(env, 0);
+    assert.equal(history.meta.nextOffset, 1); access = history.data[0].access;
+    const files = await lib.listMeetingArtifacts(env, access, 'summary', 0);
+    assert.equal(files.meta.total, 2); assert.equal(files.meta.nextOffset, 1);
+    assert.equal(files.data[0].ready, true);
+    assert.ok(!JSON.stringify(files).includes('/private/'));
+  });
+  await withFetch(() => { throw new Error('Must reject before network'); }, async () => {
+    for (const value of ['RM_unrelated', access.replace('RM_session', 'RM_other'), access.slice(0, -1) + (access.endsWith('a') ? 'b' : 'a')]) await assert.rejects(lib.listMeetingArtifacts(env, value, 'summary', 0), { status: 400 });
+  });
+});
+
+test('artifact preview refuses unrelated rooms and usage artifacts before creating a token', async () => {
+  for (const artifact of [row({ room_id: 'other-room' }), row({ room_id: 'other_our-room' }), row({ type: 'MEETING_SUMMARY_USAGE' }), row({ artifact_id: 'different-id' })]) {
+    await withFetch(async url => { assert.ok(url.endsWith('/artifact/info')); return Response.json({ artifact_info: artifact }); }, async () => {
+      await assert.rejects(lib.readMeetingArtifact(env, 'artifact-1'), { status: 404 });
+    });
+  }
+});
+
+test('one-time URLs remain server-side; plaintext and actual streaming size limits survive misleading metadata', async () => {
+  let oversized = false;
+  await withFetch(async (url, init) => {
+    if (url.endsWith('/artifact/info')) return Response.json({ artifact_info: row() });
+    if (url.endsWith('/artifact/getDownloadToken')) return Response.json({ token: 'one.time.token' });
+    assert.equal(url, 'https://meeting.test/download/artifact/one.time.token'); assert.equal(init.redirect, 'error');
+    return new Response(oversized ? 'x'.repeat(lib.maxResultBytes + 1) : '<script>not markup</script>', { headers: { 'Content-Type': 'text/plain' } });
+  }, async () => {
+    const result = await lib.readMeetingArtifact(env, 'artifact-1');
+    assert.equal(result.content, '<script>not markup</script>');
+    assert.ok(!JSON.stringify(result).includes('one.time.token'));
+    oversized = true;
+    await assert.rejects(lib.readMeetingArtifact(env, 'artifact-1'), { status: 413 });
+  });
+});
+
+test('archive requires verified website session; bearer and meeting JWT cannot authorize it', async () => {
+  const db = { prepare: () => ({ bind() { return this; }, first: async () => ({ hits: 1 }), run: async () => ({}) }) };
+  await withFetch(() => { throw new Error('Unauthenticated requests must not reach Cloud'); }, async () => {
+    for (const authorization of ['', 'Bearer integration-token', 'Bearer meeting.jwt.token']) {
+      const response = await route.onRequestGet({ request: new Request('https://tg.test/api/admin/meeting-results', { headers: { authorization } }), env: { ...env, TG_DATA: db } });
+      assert.equal(response.status, 401); assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+    }
+  });
+});

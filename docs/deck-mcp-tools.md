@@ -1,5 +1,11 @@
 # TranterGrey personal MCP — 40 conversation tools and 4 widget tools
 
+Meeting notes at `/meet/results/` are intentionally website-admin-only. Existing
+MCP grants do not authorize access to stored conversations, so there are no
+meeting history/transcript/summary tools. A future adapter needs a dedicated
+scope and explicit consent; tool inventory and current scopes are unchanged.
+See [meeting archive contract](internal-api.md#private-meeting-archive-session-only).
+
 The primary MCP now includes 17 microsite tools, bringing its inventory to 44.
 See [the complete microsite inventory, setup and contracts](microsites.md).
 Explicit `microsites:manage` consent enables page read/publish scopes; existing
