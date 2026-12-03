@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 const temp = await mkdtemp(join(tmpdir(), 'tg-results-test-'));
 after(() => rm(temp, { recursive: true, force: true }));
-await build({ entryPoints: ['functions/_lib/meeting-results.ts', 'functions/api/admin/meeting-results.ts', 'lib/meeting-result-content.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp });
+await build({ entryPoints: ['functions/_lib/meeting-results.ts', 'functions/api/admin/meeting-results.ts', 'lib/meeting-result-content.ts', 'lib/meeting-result-poll.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp });
 const lib = await import(pathToFileURL(join(temp, 'functions/_lib/meeting-results.js')));
 const route = await import(pathToFileURL(join(temp, 'functions/api/admin/meeting-results.js')));
 const env = { PLUGNMEET_SERVER_URL: 'https://meeting.test', PLUGNMEET_API_KEY: 'key', PLUGNMEET_API_SECRET: 'fixture-secret', PLUGNMEET_ROOM_ID: 'our-room' };
@@ -126,4 +126,72 @@ test('no-artifact responses are empty results; real Cloud failures remain errors
       await assert.rejects(lib.listMeetingArtifacts(env, access, 'summary', 0), { status: 502 });
     }
   });
+});
+
+
+const { watchMeetingResults } = await import(pathToFileURL(join(temp, 'lib/meeting-result-poll.js')));
+const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+function pollingFixture() {
+  let visible = true, listener, nextId = 0;
+  const timers = new Map();
+  return {
+    visibility: { visible: () => visible, subscribe: fn => { listener = fn; return () => { listener = undefined; }; } },
+    scheduler: { schedule: (fn, delay) => { const id = ++nextId; timers.set(id, { fn, delay }); return id; }, cancel: id => timers.delete(id) },
+    timers,
+    async tick() { const [id, timer] = timers.entries().next().value; timers.delete(id); timer.fn(); await flush(); },
+    async show(value) { visible = value; listener?.(); await flush(); },
+    subscribed: () => Boolean(listener),
+  };
+}
+
+test('automatic checks transition from empty to ready, open new results and stop without overlapping requests', async () => {
+  const fixture = pollingFixture(), results = [];
+  let reads = 0;
+  const stop = watchMeetingResults({ ...fixture, repeat: true,
+    read: async () => ++reads === 1 ? [] : [{ id: 'new-summary', ready: true }],
+    ready: rows => rows.some(row => row.ready), onResult: rows => results.push(rows), onError: () => assert.fail('unexpected polling error'),
+  });
+  await flush();
+  assert.equal(reads, 1); assert.deepEqual(results, [[]]);
+  assert.equal([...fixture.timers.values()][0].delay, 15000);
+  await fixture.tick();
+  assert.equal(results[1][0].id, 'new-summary'); assert.equal(reads, 2);
+  assert.equal(fixture.timers.size, 0); assert.equal(fixture.subscribed(), false);
+  stop(); await fixture.show(true); assert.equal(reads, 2);
+});
+
+test('hidden tabs pause checks and discarded requests cannot update a changed or unmounted meeting', async () => {
+  const fixture = pollingFixture(), pending = [], results = [];
+  const stop = watchMeetingResults({ ...fixture, repeat: true,
+    read: signal => new Promise(resolve => pending.push({ signal, resolve })),
+    ready: () => false, onResult: result => results.push(result), onError: () => assert.fail('aborted requests must stay silent'),
+  });
+  assert.equal(pending.length, 1);
+  await fixture.show(true); assert.equal(pending.length, 1);
+  await fixture.show(false); assert.equal(pending[0].signal.aborted, true);
+  pending[0].resolve('stale'); await flush(); assert.deepEqual(results, []); assert.equal(fixture.timers.size, 0);
+  await fixture.show(true); assert.equal(pending.length, 2);
+  stop(); assert.equal(pending[1].signal.aborted, true);
+  pending[1].resolve('also stale'); await flush(); assert.deepEqual(results, []); assert.equal(fixture.timers.size, 0);
+});
+
+test('transient failures back off; expired proofs and login failures stop rather than claiming processing', async () => {
+  for (const finalStatus of [400, 401, 403]) {
+    const fixture = pollingFixture(), errors = [];
+    let status = 503;
+    watchMeetingResults({ ...fixture, repeat: true,
+      read: async () => { throw Object.assign(new Error('fixture failure'), { status }); },
+      ready: () => false, onResult: () => assert.fail('failed fetch is not an empty result'), onError: (error, retrying) => errors.push(retrying),
+    });
+    await flush(); assert.equal([...fixture.timers.values()][0].delay, 30000);
+    await fixture.tick(); assert.equal([...fixture.timers.values()][0].delay, 60000);
+    status = 429; await fixture.tick(); assert.equal([...fixture.timers.values()][0].delay, 60000);
+    status = finalStatus; await fixture.tick(); assert.equal(errors.at(-1), false); assert.equal(fixture.timers.size, 0);
+  }
+});
+
+test('paused checks load once and stay stopped even when results are still empty', async () => {
+  const fixture = pollingFixture(); let reads = 0;
+  watchMeetingResults({ ...fixture, repeat: false, read: async () => { reads++; return []; }, ready: () => false, onResult: () => {}, onError: () => assert.fail('unexpected error') });
+  await flush(); assert.equal(reads, 1); assert.equal(fixture.timers.size, 0); assert.equal(fixture.subscribed(), false);
 });

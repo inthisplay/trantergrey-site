@@ -27,6 +27,20 @@ An artifact-list `NOT_FOUND` response is normalized to an empty list. No file
 yet does not prove a provider job is running: capture may not have started.
 Authentication, network, provider and individual-file failures remain errors.
 
+The selected result type checks for a downloadable file automatically, waiting
+15 seconds between successful empty responses. It preserves the selected
+meeting and opens the first ready file when it appears, then stops polling.
+The waiting UI says a summary *may* still be processing: the public API does
+not expose the provider's pending job state, and absence is not proof of capture.
+Checks pause while the tab is hidden, resume on visibility, and can be paused
+manually. Network/server errors remain visible and retry with 30–60 second
+backoff; rate limits wait 60 seconds. Login/permission/invalid-session errors
+stop checks. Expiring session proofs are renewed from history automatically;
+if the selected session has moved beyond the current or next page, Refresh
+results renews selection. Switching meeting/type cancels old requests and timers.
+This is a presentation-only change using the same session-only API; no new
+endpoint, MCP tool, permissions, database migration or provider capture is added.
+
 This is intentionally a website-admin-only archive. Guest/host meeting links
 and current API/MCP grants do not include consent to read saved conversations.
 The scoped internal API and MCP have no meeting-results capability yet; adding
