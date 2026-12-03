@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { meetingDisplayText } from '@/lib/meeting-result-content';
 import styles from './MeetingResults.module.css';
 
 type Kind = 'summary' | 'transcript';
@@ -54,7 +53,7 @@ export function MeetingResults() {
   useEffect(() => {
     const controller = new AbortController();
     setPreview(null); setPreviewError('');
-    if (selected) load<Preview>({ mode: 'preview', id: selected }, controller.signal).then(value => { if (!controller.signal.aborted) setPreview({ ...value, content: meetingDisplayText(value.content, value.kind) }); }).catch(reason => {
+    if (selected) load<Preview>({ mode: 'preview', id: selected }, controller.signal).then(value => { if (!controller.signal.aborted) setPreview(value); }).catch(reason => {
       if (!controller.signal.aborted) setPreviewError(reason.message);
     });
     return () => controller.abort();

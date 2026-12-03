@@ -2,6 +2,7 @@ import { adminSession, type AdminEnvironment } from '../../_lib/admin';
 import { enforceRateLimit, peer } from '../../_lib/integration-health';
 import { listMeetingArtifacts, listMeetingSessions, readMeetingArtifact, resultId, resultKind, resultOffset, MeetingResultsError } from '../../_lib/meeting-results';
 import type { PlugNmeetEnv } from '../../_lib/plugnmeet';
+import { meetingDisplayText } from '../../../lib/meeting-result-content';
 
 type Context = { request: Request; env: AdminEnvironment & PlugNmeetEnv };
 const headers = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
@@ -23,7 +24,7 @@ export async function onRequestGet({ request, env }: Context): Promise<Response>
     const result = await readMeetingArtifact(env, resultId(params.get('id')));
     if (mode === 'download') return new Response(result.content, { headers: { ...headers, 'Content-Type': result.kind === 'transcript' ? 'text/vtt; charset=utf-8' : 'text/plain; charset=utf-8', 'Content-Disposition': `attachment; filename="${result.filename}"` } });
     const { content, ...info } = result;
-    return Response.json({ ...info, content: content.slice(0, 200_000), truncated: content.length > 200_000 }, { headers });
+    return Response.json({ ...info, content: meetingDisplayText(content.slice(0, 200_000), result.kind), truncated: content.length > 200_000 }, { headers });
   } catch (error) {
     const status = error instanceof MeetingResultsError ? error.status : 503;
     console.error(JSON.stringify({ diagnostic: 'meeting_results', stage: 'response', code: error instanceof MeetingResultsError ? error.message : 'unexpected_failure' }));
