@@ -58,7 +58,7 @@ test('one-time URLs remain server-side; plaintext and actual streaming size limi
   await withFetch(async (url, init) => {
     if (url.endsWith('/artifact/info')) return Response.json({ artifact_info: row() });
     if (url.endsWith('/artifact/getDownloadToken')) return Response.json({ token: 'one.time.token' });
-    assert.equal(url, 'https://meeting.test/download/artifact/one.time.token'); assert.equal(init.redirect, 'error');
+    assert.equal(url, 'https://meeting.test/download/artifact/one.time.token'); assert.equal(init.redirect, 'manual');
     return new Response(oversized ? 'x'.repeat(lib.maxResultBytes + 1) : '<script>not markup</script>', { headers: { 'Content-Type': 'text/plain' } });
   }, async () => {
     const result = await lib.readMeetingArtifact(env, 'artifact-1');
@@ -75,6 +75,25 @@ test('archive requires verified website session; bearer and meeting JWT cannot a
     for (const authorization of ['', 'Bearer integration-token', 'Bearer meeting.jwt.token']) {
       const response = await route.onRequestGet({ request: new Request('https://tg.test/api/admin/meeting-results', { headers: { authorization } }), env: { ...env, TG_DATA: db } });
       assert.equal(response.status, 401); assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+    }
+  });
+});
+
+
+test('Cloud regional redirects work while unrelated origins and paths are refused', async () => {
+  const cloud = { ...env, PLUGNMEET_SERVER_URL: 'https://edge.plugnmeet.cloud' };
+  let destination = 'https://region.plugnmeet.cloud/download/artifact/one.time.token';
+  await withFetch(async url => {
+    if (url.endsWith('/artifact/info')) return Response.json({ artifact_info: row() });
+    if (url.endsWith('/artifact/getDownloadToken')) return Response.json({ token: 'one.time.token' });
+    if (url.startsWith('https://edge.')) return new Response(null, { status: 302, headers: { location: destination } });
+    assert.equal(url, 'https://region.plugnmeet.cloud/download/artifact/one.time.token');
+    return new Response('A real summary');
+  }, async () => {
+    assert.equal((await lib.readMeetingArtifact(cloud, 'artifact-1')).content, 'A real summary');
+    for (const value of ['https://attacker.test/private', 'http://region.plugnmeet.cloud/download/artifact/one.time.token', 'https://region.plugnmeet.cloud/other-path']) {
+      destination = value;
+      await assert.rejects(lib.readMeetingArtifact(cloud, 'artifact-1'), { status: 502 });
     }
   });
 });

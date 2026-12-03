@@ -106,6 +106,27 @@ export async function listMeetingArtifacts(env: PlugNmeetEnv, access: string, ki
   return { data, meta: pageMeta(result.total_artifacts ?? 0, offset, data.length) };
 }
 export const maxResultBytes = 2 * 1024 * 1024;
+async function artifactDownload(env: PlugNmeetEnv, token: string) {
+  const configured = new URL(publicPlugNmeetConfig(env).serverUrl);
+  let url = new URL(`/download/artifact/${token}`, `${configured.href}/`);
+  for (let hop = 0; hop < 5; hop++) {
+    const response = await fetch(url.href, { redirect: 'manual', signal: AbortSignal.timeout(20_000) });
+    if (response.status < 300 || response.status >= 400) return response;
+    const location = response.headers.get('location');
+    if (!location) throw new MeetingResultsError('The meeting download returned an invalid redirect.', 502);
+    const next = new URL(location, url);
+    // Cloud routes edge downloads to its regional servers. Permit only the
+    // configured origin or official Cloud hosts serving this same artifact.
+    const regional = configured.hostname.endsWith('.plugnmeet.cloud') && next.hostname.endsWith('.plugnmeet.cloud') && next.pathname === url.pathname;
+    if (next.protocol !== 'https:' || next.username || next.password || (next.port && next.port !== '443') || (next.origin !== configured.origin && !regional)) {
+      console.error(JSON.stringify({ diagnostic: 'meeting_results', stage: 'download_redirect', code: 'untrusted_destination', host: next.hostname }));
+      throw new MeetingResultsError('The meeting download needs an unsupported redirect.', 502);
+    }
+    await response.body?.cancel();
+    url = next;
+  }
+  throw new MeetingResultsError('The meeting download redirected too many times.', 502);
+}
 export async function readMeetingArtifact(env: PlugNmeetEnv, id: string) {
   const response = await serviceRequest(env, '/artifact/info', { artifact_id: id });
   const raw = object(response.artifact_info);
@@ -119,7 +140,7 @@ export async function readMeetingArtifact(env: PlugNmeetEnv, id: string) {
   if (!token || !/^[a-zA-Z0-9._-]+$/.test(token)) throw new MeetingResultsError('Unable to open this meeting result.', 502);
   // The credential-bearing one-time URL stays on the server. Never follow an
   // arbitrary provider redirect or expose its token/path in a client response.
-  const download = await fetch(`${publicPlugNmeetConfig(env).serverUrl}/download/artifact/${token}`, { redirect: 'error', signal: AbortSignal.timeout(20_000) });
+  const download = await artifactDownload(env, token);
   if (!download.ok || !download.body || /text\/html/i.test(download.headers.get('content-type') || '')) throw new MeetingResultsError('The meeting result could not be downloaded.', 502);
   const reader = download.body.getReader(), chunks: Uint8Array[] = [];
   let size = 0;
