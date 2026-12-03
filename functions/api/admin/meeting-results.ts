@@ -26,6 +26,7 @@ export async function onRequestGet({ request, env }: Context): Promise<Response>
     return Response.json({ ...info, content: content.slice(0, 200_000), truncated: content.length > 200_000 }, { headers });
   } catch (error) {
     const status = error instanceof MeetingResultsError ? error.status : 503;
+    console.error(JSON.stringify({ diagnostic: 'meeting_results', stage: 'response', code: error instanceof MeetingResultsError ? error.message : 'unexpected_failure' }));
     // The Pages middleware records 5xx in Connection health without error text.
     return Response.json({ error: error instanceof MeetingResultsError && status < 500 ? error.message : 'Meeting notes are temporarily unavailable. Please try again.' }, { status, headers });
   }

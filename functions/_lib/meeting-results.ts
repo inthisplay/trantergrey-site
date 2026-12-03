@@ -137,7 +137,10 @@ export async function readMeetingArtifact(env: PlugNmeetEnv, id: string) {
   if (info.bytes > maxResultBytes) throw new MeetingResultsError('This result exceeds the 2 MB viewing and download limit.', 413);
   const tokenResponse = await serviceRequest(env, '/artifact/getDownloadToken', { artifact_id: id });
   const token = text(tokenResponse.token);
-  if (!token || !/^[a-zA-Z0-9._-]+$/.test(token)) throw new MeetingResultsError('Unable to open this meeting result.', 502);
+  if (!token || !/^[a-zA-Z0-9._-]+$/.test(token)) {
+    console.error(JSON.stringify({ diagnostic: 'meeting_results', stage: 'token_validation', code: token ? 'unexpected_format' : 'missing_token', fields: Object.keys(tokenResponse).filter(field => /^[a-z_]{1,40}$/.test(field)) }));
+    throw new MeetingResultsError('Unable to open this meeting result.', 502);
+  }
   // The credential-bearing one-time URL stays on the server. Never follow an
   // arbitrary provider redirect or expose its token/path in a client response.
   const download = await artifactDownload(env, token);
