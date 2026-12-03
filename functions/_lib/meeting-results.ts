@@ -64,7 +64,7 @@ function artifact(value: unknown, roomId: string) {
 }
 const limit = 20;
 async function serviceRequest(env: PlugNmeetEnv, path: string, payload: Record<string, unknown>) {
-  try { return await plugNmeetRequest(env, path, payload); }
+  try { return await plugNmeetRequest(env, path, payload, { timeoutMs: 20_000 }); }
   catch (error) {
     // Fixed diagnostic codes only; never log upstream messages or private data.
     const message = error instanceof Error ? error.message : '';

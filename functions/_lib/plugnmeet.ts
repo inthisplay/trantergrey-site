@@ -47,6 +47,7 @@ export async function plugNmeetRequest<T extends PlugNmeetResponse>(
   env: PlugNmeetEnv,
   path: string,
   payload: Record<string, unknown>,
+  options?: { timeoutMs: number },
 ): Promise<T> {
   const { serverUrl, apiKey, apiSecret } = requiredConfig(env);
   const body = JSON.stringify(payload);
@@ -66,6 +67,7 @@ export async function plugNmeetRequest<T extends PlugNmeetResponse>(
       'Content-Type': 'application/json',
     },
     body,
+    ...(options ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
   });
 
   let data: T;
