@@ -23,6 +23,10 @@ For transcription, the host enables the service and each speaker starts their
 own transcription session with storage allowed and microphone enabled. Captions
 without storage do not create an archived transcript. Refresh after processing.
 
+An artifact-list `NOT_FOUND` response is normalized to an empty list. No file
+yet does not prove a provider job is running: capture may not have started.
+Authentication, network, provider and individual-file failures remain errors.
+
 This is intentionally a website-admin-only archive. Guest/host meeting links
 and current API/MCP grants do not include consent to read saved conversations.
 The scoped internal API and MCP have no meeting-results capability yet; adding

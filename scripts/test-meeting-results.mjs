@@ -109,3 +109,21 @@ test('provider HTML becomes safe readable text and VTT previews show speaker lab
   assert.ok(transcript.includes('Tyler: Hello.')); assert.ok(transcript.includes('00:00:02.000'));
   assert.ok(!transcript.includes('private-id'));
 });
+
+test('no-artifact responses are empty results; real Cloud failures remain errors', async () => {
+  let failure = { status: false, status_code: 'NOT_FOUND', msg: 'fixture not found' }, httpStatus = 200;
+  await withFetch(async url => url.endsWith('/room/fetchPastRooms')
+    ? Response.json({ result: { total_rooms: 1, rooms_list: [{ room_sid: 'RM_empty', room_id: 'our-room' }] } })
+    : Response.json(failure, { status: httpStatus }), async () => {
+    const history = await lib.listMeetingSessions(env, 0), access = history.data[0].access;
+    for (const status of [200, 404]) {
+      httpStatus = status;
+      const result = await lib.listMeetingArtifacts(env, access, 'summary', 0);
+      assert.deepEqual(result.data, []); assert.equal(result.meta.total, 0); assert.equal(result.meta.nextOffset, null);
+    }
+    for (const [status, code] of [[401, 'UNAUTHENTICATED'], [500, 'NOT_FOUND'], [200, 'INTERNAL_SERVER_ERROR']]) {
+      httpStatus = status; failure = { status: false, status_code: code, msg: 'private upstream detail' };
+      await assert.rejects(lib.listMeetingArtifacts(env, access, 'summary', 0), { status: 502 });
+    }
+  });
+});

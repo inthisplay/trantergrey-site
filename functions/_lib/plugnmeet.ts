@@ -17,6 +17,10 @@ type PlugNmeetResponse = {
 
 const encoder = new TextEncoder();
 
+export class PlugNmeetServiceError extends Error {
+  constructor(message: string, public statusCode: string | number | undefined, public httpStatus: number) { super(message); }
+}
+
 function normalizeServerUrl(value: string) {
   return value.trim().replace(/\/+$/, '');
 }
@@ -78,7 +82,7 @@ export async function plugNmeetRequest<T extends PlugNmeetResponse>(
   }
 
   if (!response.ok || data.status === false) {
-    throw new Error(typeof data.msg === 'string' && data.msg ? data.msg : 'The meeting service could not complete the request.');
+    throw new PlugNmeetServiceError(typeof data.msg === 'string' && data.msg ? data.msg : 'The meeting service could not complete the request.', data.status_code, response.status);
   }
 
   return data;

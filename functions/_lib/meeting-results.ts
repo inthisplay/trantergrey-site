@@ -1,4 +1,4 @@
-import { plugNmeetRequest, plugNmeetRoom, publicPlugNmeetConfig, type PlugNmeetEnv } from './plugnmeet';
+import { plugNmeetRequest, plugNmeetRoom, publicPlugNmeetConfig, PlugNmeetServiceError, type PlugNmeetEnv } from './plugnmeet';
 
 export class MeetingResultsError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -66,6 +66,11 @@ const limit = 20;
 async function serviceRequest(env: PlugNmeetEnv, path: string, payload: Record<string, unknown>) {
   try { return await plugNmeetRequest(env, path, payload, { timeoutMs: 20_000 }); }
   catch (error) {
+    // Upstream returns NOT_FOUND for an artifact query with zero matching rows.
+    // Preserve real authentication/provider failures and single-file errors.
+    if (path === '/artifact/fetch' && error instanceof PlugNmeetServiceError && error.statusCode === 'NOT_FOUND' && (error.httpStatus === 200 || error.httpStatus === 404)) {
+      return { status: true, result: { total_artifacts: 0, artifacts_list: [] } };
+    }
     // Fixed diagnostic codes only; never log upstream messages or private data.
     const message = error instanceof Error ? error.message : '';
     const code = message === 'Meeting service is not configured yet.' ? 'configuration'
