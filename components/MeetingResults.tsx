@@ -23,7 +23,9 @@ export function MeetingResults() {
   async function load<T>(params: Record<string, string>, signal: AbortSignal): Promise<T> {
     const response = await fetch(endpoint(params), { cache: 'no-store', signal });
     if (response.status === 401) { setNeedsLogin(true); throw new Error('Sign in with your team account to view meeting notes.'); }
-    const payload = await response.json();
+    let payload;
+    try { payload = await response.json(); }
+    catch { throw new Error('Meeting notes are temporarily unavailable. Please refresh and try again.'); }
     if (!response.ok) throw new Error(typeof payload.error === 'string' ? payload.error : payload.error?.message || 'Unable to load meeting notes.');
     return payload;
   }

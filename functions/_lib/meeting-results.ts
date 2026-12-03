@@ -117,9 +117,11 @@ async function artifactDownload(env: PlugNmeetEnv, token: string) {
     const next = new URL(location, url);
     // Cloud routes edge downloads to its regional servers. Permit only the
     // configured origin or official Cloud hosts serving this same artifact.
-    const regional = configured.hostname.endsWith('.plugnmeet.cloud') && next.hostname.endsWith('.plugnmeet.cloud') && next.pathname === url.pathname;
-    if (next.protocol !== 'https:' || next.username || next.password || (next.port && next.port !== '443') || (next.origin !== configured.origin && !regional)) {
-      console.error(JSON.stringify({ diagnostic: 'meeting_results', stage: 'download_redirect', code: 'untrusted_destination', host: next.hostname }));
+    const cloud = configured.hostname.endsWith('.plugnmeet.cloud');
+    const regional = cloud && next.hostname.endsWith('.plugnmeet.cloud') && next.pathname === url.pathname;
+    const storage = cloud && next.hostname === 'storage.plugnmeet.cloud';
+    if (next.protocol !== 'https:' || next.username || next.password || (next.port && next.port !== '443') || (next.origin !== configured.origin && !regional && !storage)) {
+      console.error(JSON.stringify({ diagnostic: 'meeting_results', stage: 'download_redirect', code: 'untrusted_destination' }));
       throw new MeetingResultsError('The meeting download needs an unsupported redirect.', 502);
     }
     await response.body?.cancel();

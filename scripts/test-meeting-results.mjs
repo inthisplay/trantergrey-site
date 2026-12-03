@@ -87,11 +87,13 @@ test('Cloud regional redirects work while unrelated origins and paths are refuse
     if (url.endsWith('/artifact/info')) return Response.json({ artifact_info: row() });
     if (url.endsWith('/artifact/getDownloadToken')) return Response.json({ token: 'one.time.token' });
     if (url.startsWith('https://edge.')) return new Response(null, { status: 302, headers: { location: destination } });
-    assert.equal(url, 'https://region.plugnmeet.cloud/download/artifact/one.time.token');
+    assert.ok(url === 'https://region.plugnmeet.cloud/download/artifact/one.time.token' || url === 'https://storage.plugnmeet.cloud/artifacts/file?signature=fixture');
     return new Response('A real summary');
   }, async () => {
     assert.equal((await lib.readMeetingArtifact(cloud, 'artifact-1')).content, 'A real summary');
-    for (const value of ['https://attacker.test/private', 'http://region.plugnmeet.cloud/download/artifact/one.time.token', 'https://region.plugnmeet.cloud/other-path']) {
+    destination = 'https://storage.plugnmeet.cloud/artifacts/file?signature=fixture';
+    assert.equal((await lib.readMeetingArtifact(cloud, 'artifact-1')).content, 'A real summary');
+    for (const value of ['https://storage.plugnmeet.cloud.attacker.test/file', 'https://attacker.test/private', 'http://region.plugnmeet.cloud/download/artifact/one.time.token', 'https://region.plugnmeet.cloud/other-path']) {
       destination = value;
       await assert.rejects(lib.readMeetingArtifact(cloud, 'artifact-1'), { status: 502 });
     }
