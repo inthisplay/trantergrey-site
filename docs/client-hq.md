@@ -116,3 +116,103 @@ and a new connection consent. No live client is deleted as a release test.
 The shared Mux/Deck client picker keeps typed text local until the user selects an
 existing option or explicitly clicks Add. Blurring a partial name cancels that search
 rather than saving it as a new client. Choosing No client explicitly clears assignment.
+
+## Branded client download pages
+
+In Docs & files, choose **Select files**, select up to 50 downloadable files across
+primary/additional linked folders, and choose **Prepare download page**. Selection
+survives folder navigation. The dialog accepts a title, optional plain-text message
+and optional expiration in the operator's local time. Creating the link explicitly
+authorizes anonymous holders to preview/download only those selected files. It does
+not create Drive permissions, move files, or publish the underlying client folder.
+
+The `/d/<key>` download page retains standard TG navigation and introduces
+“Download files prepared for [client]”, including the current client logo. Thumbnails
+load lazily through authenticated server-side Drive requests; clicking opens a modal
+for images, PDFs (including PDF exports of supported Google documents), browser-
+supported audio/video and small text files. Other formats have a type fallback.
+Filenames stay light grey until hover/focus; Download and Select appear above each
+thumbnail on hover/focus, and remain visible on touchscreens. Selection reveals
+Download selected; Download all remains available. Google UI/login is not involved.
+
+Download pages are saved under the workspace’s **Download pages** disclosure, with
+Open, Copy link, Edit and Disable link controls. Editing preserves omitted fields
+and requires the current version. Regular Docs & files selection still feeds
+**Prepare download page** when creating a new delivery. To add files to an existing
+delivery, use the same selection and choose **Add to existing page**, pick an
+available page, review the merged selection and **Save changes**. Existing files
+are retained and duplicates are skipped; disabled pages cannot be selected.
+The chooser loads fresh pages with pagination and keeps the 50-file limit.
+
+Existing-page editing shows thumbnail cards with click-to-preview and **Remove**
+controls. Thumbnails and previews use the authenticated, ancestry-checked Drive
+endpoint; no public link is created just to inspect a file. Image, PDF, video,
+audio and text previews reuse the download preview viewer, without Drive deletion
+controls. A failed thumbnail falls back to a file-type card; preview errors retain
+the filename and removal control. Cancel leaves the page unchanged; saving keeps
+its share link and other details. Keep 1–50 files. Removing a file does not delete
+it from Drive. There is no separate file browser inside the delivery editor.
+Disabled links stay disabled; create a new page for a new grant. Revocation/expiry
+blocks new requests, but cannot retract downloaded bytes or stop a transfer already
+in progress. Deleting the client cascades to pages; retry/audit evidence is retained.
+
+Original Drive contents are live, not frozen copies. The page stores a metadata
+snapshot; renames/sizes/thumb availability displayed in the grid reflect the last
+selection save, while actual previews/downloads use the current file. Missing,
+trashed, restricted or moved-outside-root files fail closed. Each file request and
+ZIP preflight rechecks exact linked-root and configured-shared-drive ancestry.
+
+Individual files stream from Drive with validated byte ranges. ZIP downloads
+stream sequentially using zip.js STORE mode (no recompression), ZIP64 and backpressure;
+files are not accumulated in memory or copied to object storage. Duplicate names
+are disambiguated and path separators sanitized. Upstream failures terminate the
+archive rather than silently skipping files. Disconnect cancels upstream reads.
+Initial limits: 50 files, 20 GiB of known file sizes per delivery/ZIP; supported
+Google native files export as PDFs (Google's 10 MB export limit still applies).
+Unknown export sizes are not included in the known-byte limit. Large production
+transfers and broad browser/ZIP-client compatibility still require validation.
+
+Migration `0068_client_download_pages.sql` belongs to TG_DATA. New tables store pages plus a durable request/audit ledger. Creates, edits and
+disables require UUID requestId; identical retries cannot duplicate writes or audit
+entries, conflicting payloads reject, and edit/disable requires expectedVersion.
+Pages and audit writes commit atomically. No new Google OAuth scope or credential is needed.
+
+Management intentionally remains verified website/PWA-session-only: publishing a
+file delivery grants anonymous access through the organization's Drive credential,
+which existing scoped API/MCP grants do not authorize. No existing grant is broadened.
+The integration gap is delivery/file listing, creation, editing and disabling; a future
+API/MCP capability needs separately consented file-sharing scopes and matching tools.
+Public links are bearer capabilities; treat them as private. Only selected file
+content and the client name/logo are exposed. The public API supports GET only.
+
+Run `node scripts/test-client-downloads.mjs` for isolated authorization, ancestry,
+expiration, retry/concurrency/audit, version conflict, range, ZIP content, upstream
+failure and cancellation tests. Real client records are not mutated by tests.
+
+`node scripts/test-client-downloads-runtime.mjs` additionally verifies ZIP output
+in an isolated workerd runtime without live credentials, records or Node APIs.
+
+## Short client download links
+
+Canonical links use `/d/` plus a 12-character, case-sensitive random alphanumeric
+key. Keys come from Web Crypto with rejection sampling, not client names, titles
+or truncated hex hashes. The unique database constraint prevents duplicates;
+allocation retries an existing collision. The page URL stays short while serving
+the existing download shell; file requests retain the scoped bearer API and rate
+limits. Existing `/downloads?share=<64-character-token>` links continue to work.
+
+Apply only migrations 0068 and 0069 that are missing from the chosen TG_DATA database.
+0069 adds a unique legacy-token column; it does not expose old tokens in management
+results. Then run `node scripts/shorten-client-download-links.mjs --local` (or explicit
+`--remote` during an authorized production release). The migration uses the shared
+server command, current revisions, durable per-page retry IDs and atomic audit/
+ledger/page writes. It assigns existing pages new short keys, retains their old
+bearer tokens and preserves files, title, message, expiry and disabled state. Both
+links are disabled or expire together. The command is a trusted deployment migration,
+not a new HTTP/API/MCP operation or an expanded integration grant. Reopen an existing
+editor after conversion because its version changes. The script logs counts only.
+
+The December 4 release includes migrations 0068/0069, the existing-page visual
+editor and short-link conversion. Deploy the Pages application after applying
+only the missing migrations and running conversion for the target database. The
+MCP Worker has no new tool or scope for download links.

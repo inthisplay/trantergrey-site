@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Article, Briefcase, Contact, Layout, Server, Video } from 'pixelarticons/react';
 
 type HeaderLinksProps = {
   showAdmin: boolean;
@@ -39,12 +40,12 @@ function AdminMenu() {
       setExpanded(!expanded);
     }}><span aria-hidden="true" /></button>
     <div id={id} className="header-admin-links" hidden={!visible}>
-      <a href="/admin">Admin dashboard</a>
-      <a href="/admin/mux">Mux library</a>
-      <a href="/admin/production">The Deck</a>
-      <a href="/admin/rolodex">The Rolodex</a>
-      <a href="/admin/clients">Client HQ</a>
-      <a href="/admin/microsites">Microsites</a>
+      <a href="/admin"><Layout aria-hidden="true" focusable="false" />Admin Dashboard</a>
+      <a href="/admin/mux"><Video aria-hidden="true" focusable="false" />Mux Library</a>
+      <a href="/admin/production"><Server aria-hidden="true" focusable="false" />The Deck</a>
+      <a href="/admin/rolodex"><Contact aria-hidden="true" focusable="false" />The Rolodex</a>
+      <a href="/admin/clients"><Briefcase aria-hidden="true" focusable="false" />Client HQ</a>
+      <a href="/admin/pitch"><Article aria-hidden="true" focusable="false" />Pitch Pages</a>
     </div>
   </div>;
 }

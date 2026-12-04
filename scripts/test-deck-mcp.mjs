@@ -1020,6 +1020,7 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  assert.equal((await old.call('list_deck_columns')).isError,undefined);
  const stored=f.auth.prepare("SELECT data FROM oauth_records WHERE kind='session'").get();assert.equal(JSON.parse(stored.data).scope,'tg:personal');
  const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,44);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
+ for(const name of ['check_page_slug','get_design_options','publish_page','list_pages','list_page_drafts','save_page_draft']) { const description=tools.find(tool=>tool.name===name).description; for(const term of ['Pitch Pages','pitch','proposal','microsite']) assert.ok(description.includes(term),name+' exposes '+term+' terminology'); }
  const input={title:'Release fixture',slug:'release-fixture',files:[{path:'index.html',content:'<h1>Private draft</h1><iframe src="https://player.mux.com/publicVideo"></iframe>'}],requestId:crypto.randomUUID()};
  const saved=await a.call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved));const draft=saved.structuredContent.draft;
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);

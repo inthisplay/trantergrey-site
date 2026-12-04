@@ -51,3 +51,15 @@
 
 /tg-team-icon.png
   Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+
+/downloads*
+  X-Robots-Tag: noindex, nofollow, noarchive, nosnippet, noimageindex
+  Referrer-Policy: no-referrer
+
+/api/downloads*
+  Referrer-Policy: no-referrer
+
+/d/*
+  X-Robots-Tag: noindex, nofollow, noarchive, nosnippet, noimageindex
+  Referrer-Policy: no-referrer
+  Cache-Control: private, no-store

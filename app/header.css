@@ -324,9 +324,17 @@
 }
 
 .header-admin-links a {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   padding: 12px;
   white-space: nowrap;
+}
+
+.header-admin-links a > svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
 }
 
 .header-admin-links a:is(:hover, :focus-visible) {

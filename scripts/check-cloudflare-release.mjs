@@ -2,6 +2,12 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 const requiredFiles = [
   'out/login.html',
+  'out/downloads.html',
+  'functions/api/downloads.ts',
+  'functions/d/[key].ts',
+  'functions/api/admin/client-downloads.ts',
+  'migrations/0068_client_download_pages.sql',
+  'migrations/0069_client_download_short_links.sql',
   'out/_headers',
   'functions/api/auth/google.ts',
   'functions/api/auth/google/callback.ts',
@@ -112,10 +118,10 @@ if (!showcase.includes('<MuxVideoPlayer') || showcase.includes('<iframe')) {
 }
 
 const header = readFileSync('components/SiteHeader.tsx', 'utf8');
-if (!header.includes("fetch('/api/admin/session'") || !header.includes('showAdmin && !open && <AdminMenu />') || !header.includes('href="/admin">Admin')) {
+if (!header.includes("fetch('/api/admin/session'") || !header.includes('showAdmin && !open && <AdminMenu />') || !/href="\/admin">[^\n]*Admin Dashboard<\/a>/.test(header)) {
   throw new Error('The site navigation must show the Admin link only for an authenticated session.');
 }
-if (!header.includes('header-admin-menu') || !header.includes('href="/admin/mux">Mux library</a>')) {
+if (!header.includes('header-admin-menu') || !/href="\/admin\/mux">[^\n]*Mux Library<\/a>/.test(header)) {
   throw new Error('The logo-side Admin menu must include the Mux library link.');
 }
 

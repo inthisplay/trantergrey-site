@@ -31,7 +31,8 @@ export async function requestSafety(request: Request, env: AdminEnvironment): Pr
       }
     } finally { reader.releaseLock(); }
   }
-  const bucket = path === '/api/contact' ? ['public_contact', 6] as const
+  const bucket = path === '/api/downloads' ? (url.searchParams.get('mode')==='zip' ? ['client-downloads/zip', 10] as const : ['client-downloads/public', 600] as const)
+    : path === '/api/contact' ? ['public_contact', 6] as const
     : path === '/api/meet/join' ? ['public_meeting', 60] as const
     : path === '/api/watch/download' ? ['public_download', unsafe ? 180 : 600] as const
     : path.startsWith('/api/watch/') || path === '/api/showcase' ? ['public_watch', 600] as const : null;

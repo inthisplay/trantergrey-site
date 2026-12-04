@@ -32,6 +32,7 @@ const client=new Client({name:'tg-owner-readonly-smoke',version:'0.2.0'});
 try {
   await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${access_token}`}}}));
   const {tools}=await client.listTools();assert.equal(tools.length,44);console.log('Discovered 44 authenticated tools.');
+  for(const name of ['check_page_slug','get_design_options','publish_page','list_pages','list_page_drafts','save_page_draft']) for(const term of ['Pitch Pages','pitch','proposal']) assert.ok(tools.find(tool=>tool.name===name).description.includes(term),name+' exposes '+term+' terminology');
   const widgetUri=tools.find(tool=>tool.name==='get_deck_card')._meta.ui.resourceUri;
   assert.equal(tools.find(tool=>tool.name==='get_video')._meta.ui.resourceUri,widgetUri);
   assert.equal((await client.readResource({uri:widgetUri})).contents[0].mimeType,'text/html;profile=mcp-app');

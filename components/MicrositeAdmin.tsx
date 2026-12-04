@@ -11,9 +11,9 @@ const endpoint = '/api/admin/microsites';
 const pendingWrites = new Map<string, string>();
 async function read<T>(path = ''): Promise<T> {
   const response = await fetch(endpoint + path, { cache: 'no-store' });
-  if (response.status === 401) { window.location.assign('/login?next=/admin/microsites'); throw Error('Sign in to manage microsites.'); }
+  if (response.status === 401) { window.location.assign('/login?next=/admin/pitch'); throw Error('Sign in to manage Pitch Pages.'); }
   const payload = await response.json();
-  if (!response.ok) throw Error(payload.error?.message ?? 'Microsites are temporarily unavailable.');
+  if (!response.ok) throw Error(payload.error?.message ?? 'Pitch Pages are temporarily unavailable.');
   return payload.data;
 }
 async function write(body: Record<string, unknown>) {
@@ -30,12 +30,13 @@ export function MicrositeAdmin() {
   const [kind, setKind] = useState<Kind>('pages'), [offset, setOffset] = useState(0), [items, setItems] = useState<(Page | Draft)[]>([]);
   const [total, setTotal] = useState(0), [next, setNext] = useState<number | null>(null), [selected, setSelected] = useState<PageDetail | null>(null);
   const [draft, setDraft] = useState<DraftDetail | null>(null), [trashed, setTrashed] = useState<Draft | null>(null);
+  const [listFailed, setListFailed] = useState(false);
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [error, setError] = useState(''), [message, setMessage] = useState(''), [reload, setReload] = useState(0);
   useEffect(() => {
-    let current = true; setLoading(true); setError('');
+    let current = true; setLoading(true); setListFailed(false); setError('');
     read<{ pages?: Page[]; drafts?: Draft[]; total: number; nextOffset: number | null }>(`?kind=${kind}&offset=${offset}`).then(data => {
       if (current) { setItems(data.pages ?? data.drafts ?? []); setTotal(data.total); setNext(data.nextOffset); }
-    }).catch(reason => { if (current) setError(reason.message); }).finally(() => { if (current) setLoading(false); });
+    }).catch(reason => { if (current) { setError(reason.message); setListFailed(true); setItems([]); setNext(null); } }).finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [kind, offset, reload]);
   function tab(value: Kind) { setKind(value); setOffset(0); setSelected(null); setDraft(null); setTrashed(null); setMessage(''); setError(''); }
@@ -73,18 +74,18 @@ export function MicrositeAdmin() {
     const restored = await read<DraftDetail>('?draftId=' + trashed.id); setTrashed(null); setDraft(restored); setKind('drafts'); setOffset(0); setReload(value => value + 1); setMessage('Draft restored.');
   }
   return <section className={styles.root}>
-    <header className={styles.intro}><p className={styles.eyebrow}>Private control room / Publishing</p><h1>Microsites</h1><p>Review drafts and manage pages published from ChatGPT. Live pages use <strong>trantergrey.com/p/</strong>.</p><p className={styles.note}>Published pages are public and unlisted. Draft previews expire after 15 minutes. Publishing requires a separate approval.</p><a className={styles.back} href="/admin">← All management</a></header>
+    <header className={styles.intro}><p className={styles.eyebrow}>Private control room / Publishing</p><h1>Pitch Pages</h1><p>Review drafts and manage pages published from ChatGPT. Live pages use <strong>trantergrey.com/p/</strong>.</p><p className={styles.note}>Published pages are public and unlisted. Draft previews expire after 15 minutes. Publishing requires a separate approval.</p><a className={styles.back} href="/admin">← All management</a></header>
     <div className={styles.toolbar}><div className={styles.tabs}>{(['pages', 'drafts', 'trash'] as const).map(value => <button key={value} disabled={busy} aria-pressed={kind === value} onClick={() => tab(value)}>{value === 'pages' ? 'Pages' : value === 'drafts' ? 'Drafts' : 'Trash'}</button>)}</div><button disabled={busy || loading} onClick={() => setReload(value => value + 1)}>Refresh list</button></div>
     {error && <p role="alert" className={styles.error}>{error}</p>}{message && <p className={styles.notice} role="status">{message}</p>}
     <div className={styles.layout}><div className={styles.sidebar}>
-      <p className={styles.listHeading}>{loading ? 'Loading…' : `${total} ${kind === 'trash' ? 'trashed drafts' : kind}`} · {kind === 'pages' ? 'Published and unpublished pages' : kind === 'trash' ? 'Restorable drafts' : 'All team drafts'}</p>
-      {!loading && !items.length && <p>{kind === 'trash' ? 'Trash is empty.' : `No ${kind} yet. Start a microsite in your TG ChatGPT connection.`}</p>}
+      <p className={styles.listHeading}>{loading ? 'Loading…' : listFailed ? 'List unavailable' : `${total} ${kind === 'trash' ? 'trashed drafts' : kind}`} · {kind === 'pages' ? 'Published and unpublished pages' : kind === 'trash' ? 'Restorable drafts' : 'All team drafts'}</p>
+      {!loading && !listFailed && !items.length && <p>{kind === 'trash' ? 'Trash is empty.' : `No ${kind} yet. Start a Pitch Page in your TG ChatGPT connection.`}</p>}
       <ul className={styles.list}>{!loading && items.map(item => <li key={item.id}><button disabled={busy} aria-current={(selected?.id ?? draft?.draft.id ?? trashed?.id) === item.id ? true : undefined} onClick={() => open(item)}><strong>{item.title}</strong><span>/p/{item.slug}/</span><small>{kind === 'trash' ? 'Trashed' : 'status' in item ? item.status : 'Draft'} · {new Date(item.updated_at).toLocaleString()}</small></button></li>)}</ul>
-      <div className={styles.tabs}><button disabled={offset === 0 || busy || loading} onClick={() => setOffset(Math.max(0, offset - 20))}>Previous</button><button disabled={next === null || busy || loading} onClick={() => setOffset(next!)}>Next</button></div>
+      <div className={styles.tabs}><button disabled={offset === 0 || busy || loading || listFailed} onClick={() => setOffset(Math.max(0, offset - 20))}>Previous</button><button disabled={next === null || busy || loading || listFailed} onClick={() => setOffset(next!)}>Next</button></div>
     </div><div className={`${styles.detail} ${!selected && !draft && !trashed ? styles.empty : ''}`}>
-      {!selected && !draft && !trashed && <><h2>Choose a microsite.</h2><p>Select a page or draft to preview it and manage its next steps.</p></>}
+      {!selected && !draft && !trashed && <><h2>Choose a Pitch Page.</h2><p>Select a page or draft to preview it and manage its next steps.</p></>}
       {trashed && <><h2>{trashed.title}</h2><p>/p/{trashed.slug}/ · In Trash</p><p>This draft’s source is retained for recovery. Restore it to create a new private preview.</p><button disabled={busy} onClick={() => run(restoreDraft)}>Restore draft</button></>}
-      {draft && <><h2>{draft.draft.title}</h2><p>/p/{draft.draft.slug}/ · Private draft</p><iframe title="Private microsite draft" sandbox="allow-scripts" referrerPolicy="no-referrer" src={draft.preview.url} /><div className={styles.tabs}><button disabled={busy} onClick={() => run(async () => { setDraft(await read<DraftDetail>('?draftId=' + draft.draft.id)); })}>Refresh preview</button><button className={styles.primary} disabled={busy} onClick={() => run(publish)}>Publish saved draft</button><button className={styles.danger} disabled={busy} onClick={() => run(trashDraft)}>Delete draft</button></div><p>Use ChatGPT’s edit mode to describe content or layout changes.</p></>}
+      {draft && <><h2>{draft.draft.title}</h2><p>/p/{draft.draft.slug}/ · Private draft</p><iframe title="Private Pitch Page draft" sandbox="allow-scripts" referrerPolicy="no-referrer" src={draft.preview.url} /><div className={styles.tabs}><button disabled={busy} onClick={() => run(async () => { setDraft(await read<DraftDetail>('?draftId=' + draft.draft.id)); })}>Refresh preview</button><button className={styles.primary} disabled={busy} onClick={() => run(publish)}>Publish saved draft</button><button className={styles.danger} disabled={busy} onClick={() => run(trashDraft)}>Delete draft</button></div><p>Use ChatGPT’s edit mode to describe content or layout changes.</p></>}
       {selected && <><h2>{selected.title}</h2><p>{selected.status} · /p/{selected.slug}/</p><p>Created {new Date(selected.created_at).toLocaleString()} · {selected.creator}</p><button onClick={() => run(async () => { await navigator.clipboard.writeText(selected.url); setMessage('URL copied.'); })}>Copy URL</button>
         <form key={selected.revision} onSubmit={event => {
           event.preventDefault(); const values = new FormData(event.currentTarget), title = String(values.get('title') ?? ''), slug = String(values.get('slug') ?? '');

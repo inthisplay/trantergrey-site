@@ -1,8 +1,17 @@
 # Microsites in the primary TG MCP
 
 Microsites are available through the existing primary MCP, a shared internal API
-and **Admin → Microsites** (`/admin/microsites`). The isolated test remains
+and **Admin → Pitch Pages** (`/admin/pitch`). The isolated test remains
 separate; test pages and grants are not migrated automatically.
+
+The admin display name is **Pitch Pages**. This is a presentation-only rename;
+the old `/admin/microsites` admin URL redirects to `/admin/pitch`. Existing
+API paths, public `/p/` links, MCP tool names and scopes are unchanged.
+MCP onboarding and discovery descriptions recognize **Pitch Pages**, **pitch**
+and **proposal** as names for this existing microsite workflow. General pitch or
+proposal requests still need context that the user wants a TG web page. Refresh
+plugin metadata and start a new chat after the Worker update; existing publishing
+grants need no reconnection.
 
 ## Connection and conversation
 
@@ -428,3 +437,11 @@ page content was changed by verification.
 ## Shared team microsite drafts
 
 At the owner’s explicit request, all active drafts, including existing imports, are shared across authorized TG microsite connections. `pages:read` permits listing, reading and obtaining a private preview; edits and publication still require `pages:publish` (MCP `microsites:manage` consent). Base-only MCP grants gain no access. The same shared commands serve the website, scoped HTTP API and MCP. Private means unpublished, not limited to the creator. Creator provenance remains unchanged and each edit is audited under its actual actor, with actor-scoped retry receipts and required current revisions preventing stale overwrites. Trash/restore and Trash listing remain verified website-admin operations. Preview capabilities remain short-lived and bound to the requesting session, independently revocable. Publication still requires separate explicit approval. No schema migration, OAuth scope change or reconnection is needed for already-authorized microsite users; refresh MCP tool metadata and start a new chat for updated instructions.
+
+## Local Pitch Pages setup
+
+`npm run dev` initializes only local `MICROSITE_DATA` from the idempotent
+`workers/microsite-content/schema.sql` before starting the servers. Existing
+local pages and drafts are preserved. Local storage is separate from production;
+this does not import production pages or drafts. The admin list reports load
+failures without presenting a false empty state or a zero-record count.

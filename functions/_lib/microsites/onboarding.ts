@@ -40,8 +40,10 @@ export async function getDesignOptions(env: DesignEnvironment, actor: ApiActor, 
   return { content, structuredContent: { options: selected.map(option => ({ ...option })), total: designOptions.length } };
 }
 
-export const onboardingInstructions = `MICROSITE START WORKFLOW — keep this simple and conversational, with one step at a time. Use information the user has already supplied; do not ask the same question again.
-1. When the user asks to start a new microsite, first ask: "What would you like to name the page?" Wait for the name. Do not invent a name in place of asking.
+export const pitchPageTerminology = 'Pitch Pages is TG’s microsite feature for pitch and proposal pages. Use these tools when the user asks to build, preview, find or edit a TG Pitch Page, pitch microsite or proposal microsite.';
+
+export const onboardingInstructions = `${pitchPageTerminology}\nMICROSITE START WORKFLOW — keep this simple and conversational, with one step at a time. Use information the user has already supplied; do not ask the same question again.
+1. When the user asks to start a new microsite, Pitch Page, pitch page or proposal page, first ask: "What would you like to name the page?" Wait for the name. Do not invent a name in place of asking.
 2. Derive a short, descriptive slug from the name: usually 2–5 meaningful lowercase words, hyphen-separated, preferably under 48 characters. Avoid long titles, filler, random IDs and dates unless useful. Before suggesting ANY candidate, call check_page_slug with that exact slug. If taken, choose another meaningful candidate and check it before suggesting it. Existing unpublished pages also occupy their paths.
 3. Present the checked /p/slug/ path and the actual TranterGrey.com URL. Ask the user to approve the path or provide a change. Wait for explicit approval. If denied or changed, check the revised candidate before asking again. URL approval is not publication approval. Never claim an available path is reserved.
 4. After URL approval ask: "Please describe what the finished microsite should include—its purpose, audience, content or sections, images/videos, interactions and any must-haves. A short brief is fine." Wait for the brief; do not generate the finished site before this.

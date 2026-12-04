@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer, request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 import path from 'node:path';
@@ -18,13 +18,16 @@ function cloudflareRequest(pathname) {
 }
 
 const proxy = createServer((request, response) => {
-  const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+  const localUrl = new URL(request.url || '/', 'http://localhost');
+  const pathname = localUrl.pathname;
+  // Serve short-link shells through Next dev so its JS/HMR chunks stay aligned.
+  const shortDownload = /^\/d\/(?:[A-Za-z0-9]{12}|[a-f0-9]{64})\/?$/.test(pathname);
   const port = cloudflareRequest(pathname) ? 3102 : 3101;
   const upstream = httpRequest({
     hostname: '127.0.0.1',
     port,
     method: request.method,
-    path: request.url,
+    path: shortDownload ? `/downloads${localUrl.search}` : request.url,
     headers: request.headers,
   }, (upstreamResponse) => {
     response.writeHead(upstreamResponse.statusCode || 502, upstreamResponse.headers);
@@ -34,6 +37,8 @@ const proxy = createServer((request, response) => {
     if (!response.headersSent) response.writeHead(502, { 'content-type': 'text/plain; charset=utf-8' });
     response.end('The local development service is starting. Refresh in a moment.');
   });
+  response.on('close', () => upstream.destroy());
+  request.on('aborted', () => upstream.destroy());
   request.pipe(upstream);
 });
 
@@ -47,6 +52,11 @@ proxy.on('upgrade', (request, socket, head) => {
     if (head.length) upstream.write(head);
     socket.pipe(upstream).pipe(socket);
   });
+  // Browsers regularly close HMR sockets during navigation. A broken peer must
+  // close its tunnel without taking down the entire local development server.
+  socket.on('error', () => upstream.destroy());
+  socket.on('close', () => upstream.destroy());
+  upstream.on('close', () => socket.destroy());
   upstream.on('error', () => socket.destroy());
 });
 
@@ -71,11 +81,16 @@ function stop(signal = 'SIGTERM') {
     if (!child.killed) child.kill(signal);
   }
   proxy.close();
+  proxy.closeAllConnections();
 }
 
 process.on('SIGINT', () => stop('SIGINT'));
 process.on('SIGTERM', () => stop('SIGTERM'));
 process.on('exit', () => stop());
+
+// Prepare only the isolated local Pitch Pages database; never touches remote data.
+const micrositeSetup = spawnSync(process.execPath, [wranglerBin, 'd1', 'execute', 'MICROSITE_DATA', '--local', '--persist-to', '.wrangler/state', '--file', 'workers/microsite-content/schema.sql'], { cwd: project, stdio: 'inherit' });
+if (micrositeSetup.status !== 0) process.exit(micrositeSetup.status ?? 1);
 
 start(process.execPath, [nextBin, 'dev', '-p', '3101']);
 start(process.execPath, [

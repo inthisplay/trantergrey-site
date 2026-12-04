@@ -1,5 +1,11 @@
 # TranterGrey personal MCP — 40 conversation tools and 4 widget tools
 
+Pitch Pages at `/admin/pitch` is the admin name for microsites. MCP onboarding and discovery tool
+descriptions also recognize pitch and proposal pages. This terminology update
+keeps existing endpoints, tool names, schemas and scopes; no migration or
+reconnection is needed for existing publishing grants. Refresh plugin metadata
+and start a new chat after deploying the MCP Worker.
+
 Meeting notes at `/meet/results/` are intentionally website-admin-only. Existing
 MCP grants do not authorize access to stored conversations, so there are no
 meeting history/transcript/summary tools. A future adapter needs a dedicated
@@ -546,3 +552,22 @@ meeting playback remains a connected-host-only PlugNmeet action, with no MCP
 mutation: it requires that client's current participant token and explicit
 **Play** click. No visibility changes or MP4 preparation occur. See
 [the meeting library contract](internal-api.md#meeting-video-library).
+
+## Client HQ download pages — session-only boundary
+
+Docs & files can select existing files across linked roots and publish a branded
+bearer-link delivery with live thumbnails, modal previews, streamed individual and
+ZIP downloads, expiration and link disabling. Management uses shared server commands
+in `functions/_lib/client-downloads.ts` via the verified same-origin website session.
+The website adds its regular Docs & files selection through “Add to existing
+page”, then reviews thumbnail/preview cards with removal controls while preserving
+the share link. It uses the existing session-only
+edit command, version checks and durable retry IDs. Existing clients:read/write
+grants do not consent to anonymously sharing private Drive content, so no MCP tool
+or existing scope is broadened. Delivery/file listing,
+creation, editing and disabling remain integration gaps requiring a separately
+consented file-sharing capability. Tool inventory and Worker are unchanged. Migration
+0068/0069 and short `/d/<12-character-key>` links are part of the December 4 Pages
+release; no plugin refresh or reconnection is needed
+for this website-only implementation. See [Client HQ](client-hq.md#branded-client-download-pages)
+and [API contracts](internal-api.md#client-hq-download-pages).

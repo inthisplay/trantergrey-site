@@ -1,5 +1,11 @@
 # Internal API v1
 
+Pitch Pages is the admin name for microsites. MCP onboarding and discovery tool
+descriptions also recognize pitch and proposal pages. This terminology update
+keeps existing endpoints, tool names, schemas and scopes; no migration or
+reconnection is needed for existing publishing grants. Refresh plugin metadata
+and start a new chat after deploying the MCP Worker.
+
 ## Private meeting archive (session-only)
 
 `GET /api/admin/meeting-results` requires a verified website team session;
@@ -23,7 +29,7 @@ adapter requires a dedicated permission and explicit consent. See
 
 Microsites now have shared production commands, the primary MCP integration,
 `/api/internal/v1/microsites`, session-only `/api/admin/microsites`, and
-`/admin/microsites` management. See [contracts, permissions, isolation and
+`/admin/pitch` management (the old `/admin/microsites` URL redirects). See [contracts, permissions, isolation and
 rollout](microsites.md). Existing API grants and legacy full-scope credentials
 do not gain `pages:read`/`pages:publish`; website sessions receive those plus
 server-only `pages:admin`. The isolated test remains separate.
@@ -754,3 +760,49 @@ TG API mutation or MCP tool is added. Those integrations have no live meeting
 participant token or room-control grant. Search via existing `search_videos` and
 `get_video` remains the integration equivalent; remotely launching room playback
 is an explicit remaining gap.
+
+## Client HQ download pages
+
+Verified website sessions manage deliveries through `GET /api/admin/client-downloads?client=ID&offset=0`
+(20 rows, stable created-at/id ordering, nextOffset; includes active, disabled and
+expired pages, no total). POST is same-origin JSON, requiring action=create|edit|disable,
+clientId and a durable UUID requestId. Create accepts title, message, expiresAt
+(ISO instant or null), and files [{id,rootId}] (1–50, validated against exact linked
+roots and the configured shared drive). Edit/disable additionally require id and
+expectedVersion. Edit preserves omitted fields; files replaces the entire selection.
+The website uses the regular Docs & files selection for new deliveries and
+“Add to existing page”. The latter loads current pages, merges selected files
+without duplicates, and opens the visual editor. Authenticated thumbnails and
+previews use the existing client-hq-drive endpoint. Removal and additions stay
+local until Save sends the resulting files list; Cancel makes no write, the
+share token is preserved, and Drive originals are not deleted.
+Limits: title 160 characters, message 3,000, known file bytes 20 GiB. Returns {page}
+with its fresh version and relative share URL. Identical retries are durable;
+changed request payloads or stale versions reject with 409. Audit is atomic with
+writes. Migrations 0068 and 0069 are required for the December 4 release.
+
+Management returns the canonical `/d/<12-character-key>` relative URL. New keys
+are cryptographically random, case-sensitive alphanumeric values. Existing pages
+are converted by the explicit deployment migration described in Client HQ docs;
+legacy 64-character tokens remain valid aliases. Conversion is version-checked,
+retry-safe and audited atomically. The legacy token is never returned in summaries.
+The `/d/:key` GET/HEAD route serves only the private/no-store download shell without
+redirecting to a longer URL; the authenticated data boundary stays in the public API.
+
+`GET /api/downloads?share=TOKEN` returns only the selected delivery's public manifest. It accepts the new 12-character keys and retained legacy tokens.
+mode=file&file=INDEX streams a selected file, with optional info=1 or download=1;
+mode=thumbnail&file=INDEX streams its current Drive thumbnail; mode=logo streams the
+current client logo. mode=zip streams all files, or files=0,2 selects exact manifest
+indices. Invalid indices, disabled/expired tokens, removed clients and lost folder
+access fail closed. No Google credential or thumbnail URL is returned. New requests
+recheck access; already-running transfers cannot be revoked. Private/no-store,
+no-referrer and noindex headers apply. Shared rate limits permit 600 public file/
+preview requests and 10 ZIP starts per IP/minute. HTTP server failures and ZIP stream
+failures use fixed, privacy-safe Connection health labels; no link tokens or file
+contents are logged. Management retains shared integration rate limiting.
+
+Delivery management is deliberately session-only because it publishes selected
+private Drive content to anonymous link holders. Existing client read/write scopes
+remain unchanged. Scoped API/MCP management and file listing remain a documented
+integration gap pending separately consented Drive-sharing access. See
+[Client HQ download pages](client-hq.md#branded-client-download-pages).
