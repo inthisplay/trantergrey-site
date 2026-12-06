@@ -11,6 +11,7 @@ import { PlaybackIcon } from './PlaybackIcon';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import '@videojs/react/video/skin.css';
 import { VideoPlayer, VideoSkin } from '@videojs/react/video';
+import { Thumbnail } from '@videojs/react';
 import { MuxVideo } from '@videojs/react/media/mux-video';
 import { MuxData } from '@videojs/react/extensions/mux-data';
 import { availableDownloadQualities, downloadQualities, prepareDownload, qualityLabel, startDownload, type DownloadQuality } from '@/lib/watch-download';
@@ -48,6 +49,7 @@ export function MuxVideoPlayer(props: Parameters<typeof ReadyMuxVideoPlayer>[0] 
 
 function ReadyMuxVideoPlayer({ assetId, playbackId, poster, title, muted = false, autoPlay = false, keyboardShortcuts = true, onVideoElement }: { assetId: string; playbackId: string; poster: string | null; title: string; muted?: boolean; autoPlay?: boolean; keyboardShortcuts?: boolean; onVideoElement?: (assetId: string, video: HTMLVideoElement | null) => void }) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const seekRef = useRef<HTMLInputElement>(null);
   const [started, setStarted] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -162,16 +164,15 @@ function ReadyMuxVideoPlayer({ assetId, playbackId, poster, title, muted = false
   }, [keyboardShortcuts]);
   const formatTime = (value: number) => `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, '0')}`;
   const progress = duration > 0 ? Math.min(100, Math.max(0, (currentTime / duration) * 100)) : 0;
-  const previewAtPointer = (event: MouseEvent<HTMLElement>) => {
-    if (!duration) return;
-    const bounds = event.currentTarget.getBoundingClientRect();
+  const previewAtPointer = (event: MouseEvent<HTMLDivElement>) => {
+    const bounds = seekRef.current?.getBoundingClientRect();
+    if (!duration || !bounds?.width || event.clientY < bounds.top || event.clientY > bounds.bottom) {
+      setHoverPreview(null);
+      return;
+    }
+    // Use the actual seek track for both the timestamp and preview position.
     const percent = Math.min(100, Math.max(0, ((event.clientX - bounds.left) / bounds.width) * 100));
-    setHoverPreview({ percent, time: Math.round(((percent / 100) * duration) * 2) / 2 });
-  };
-  const previewAtBottomPointer = (event: MouseEvent<HTMLDivElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    if (event.clientY < bounds.bottom - 32) { setHoverPreview(null); return; }
-    previewAtPointer(event);
+    setHoverPreview({ percent, time: (percent / 100) * duration });
   };
   const toggleFromSurface = (event: MouseEvent<HTMLDivElement>) => {
     if ((event.target as HTMLElement).closest('button,input,.tg-player-volume')) return;
@@ -193,11 +194,17 @@ function ReadyMuxVideoPlayer({ assetId, playbackId, poster, title, muted = false
         <MuxVideo source={{ playbackId }} playsInline crossOrigin="anonymous" autoPlay={autoPlay} />
         <MuxData metadata={{ video_id: assetId, video_title: title }} />
       </VideoSkin>
-    </VideoPlayer>
-    <div className={`tg-player-interface${started ? ' started' : ''}${controlsVisible ? '' : ' controls-hidden'}`} onClick={toggleFromSurface} onMouseMove={(event) => { wakeControls(); previewAtBottomPointer(event); }} onMouseLeave={() => setHoverPreview(null)}>
+    <div className={`tg-player-interface${started ? ' started' : ''}${controlsVisible ? '' : ' controls-hidden'}`} onClick={toggleFromSurface} onMouseMove={(event) => { wakeControls(); previewAtPointer(event); }} onMouseLeave={() => setHoverPreview(null)}>
       <div className="tg-player-transport"><button className="tg-player-play" type="button" aria-keyshortcuts="Space k" aria-label={playing ? `Pause ${title}` : `Play ${title}`} onClick={togglePlayback}><PlaybackIcon playing={playing} /></button></div>
-<div className="tg-player-bottom" style={{ '--player-progress': `${progress}%` } as CSSProperties}>{hoverPreview && <div className="tg-player-scrub-preview" style={{ left: `${hoverPreview.percent}%` }}><img src={`https://image.mux.com/${playbackId}/thumbnail.jpg?time=${hoverPreview.time}&width=240`} alt="" /><span>{formatTime(hoverPreview.time)}</span></div>}<span>{formatTime(currentTime)} / {formatTime(duration)}</span><input aria-label="Seek" type="range" min="0" max={duration || 0} step="0.1" value={Math.min(currentTime, duration || 0)} onMouseMove={previewAtPointer} onMouseLeave={() => setHoverPreview(null)} onChange={(event) => { const element = video(); if (element) element.currentTime = Number(event.target.value); }} /><div className="tg-player-controls"><div className="tg-player-volume" style={{ '--volume-offset': `${Math.round((isMuted ? 0 : volume) * 64)}px` } as CSSProperties}><div className="tg-player-volume-hitarea" role="slider" aria-label="Volume" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((isMuted ? 0 : volume) * 100)} onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)} onClick={setVolumeFromPointer} onMouseMove={(event) => { if (event.buttons) setVolumeFromPointer(event); }} /><button type="button" aria-keyshortcuts="m" aria-label={isMuted ? 'Unmute' : 'Mute'} onClick={() => { const element = video(); if (!element) return; element.muted = !element.muted; setIsMuted(element.muted); }}><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M163.51,24.81a8,8,0,0,0-8.42.88L85.25,80H40A16,16,0,0,0,24,96v64a16,16,0,0,0,16,16H85.25l69.84,54.31A8,8,0,0,0,168,224V32A8,8,0,0,0,163.51,24.81ZM152,207.64,92.91,161.69A7.94,7.94,0,0,0,88,160H40V96H88a7.94,7.94,0,0,0,4.91-1.69L152,48.36Z" />{!isMuted && volume > .66 && <><path d="M208,104v48a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z" /><path d="M240,88v80a8,8,0,0,1-16,0V88a8,8,0,0,1,16,0Z" /></>}{!isMuted && volume > .05 && volume <= .66 && <path d="M208,104v48a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z" />}</svg></button></div><button type="button" aria-keyshortcuts="f" aria-label="Enter fullscreen" onClick={enterFullscreen}>⛶</button></div></div>
+<div className="tg-player-bottom" style={{ '--player-progress': `${progress}%` } as CSSProperties}>{/* Keep the thumbnail mounted so Mux's storyboard loads before the first hover. */}
+      <div className="tg-player-scrub-preview" aria-hidden="true" data-visible={Boolean(hoverPreview)} style={{ left: `clamp(min(71px, 50%), ${hoverPreview?.percent ?? 0}%, max(calc(100% - 71px), 50%))` }}>
+        <Thumbnail.Root key={playbackId} className="tg-player-storyboard" time={hoverPreview?.time ?? 0}>
+          <Thumbnail.Image loading="eager" />
+        </Thumbnail.Root>
+        <span>{formatTime(hoverPreview?.time ?? 0)}</span>
+      </div><span>{formatTime(currentTime)} / {formatTime(duration)}</span><input ref={seekRef} aria-label="Seek" type="range" min="0" max={duration || 0} step="0.1" value={Math.min(currentTime, duration || 0)} onChange={(event) => { const element = video(); if (element) element.currentTime = Number(event.target.value); }} /><div className="tg-player-controls"><div className="tg-player-volume" style={{ '--volume-offset': `${Math.round((isMuted ? 0 : volume) * 64)}px` } as CSSProperties}><div className="tg-player-volume-hitarea" role="slider" aria-label="Volume" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((isMuted ? 0 : volume) * 100)} onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)} onClick={setVolumeFromPointer} onMouseMove={(event) => { if (event.buttons) setVolumeFromPointer(event); }} /><button type="button" aria-keyshortcuts="m" aria-label={isMuted ? 'Unmute' : 'Mute'} onClick={() => { const element = video(); if (!element) return; element.muted = !element.muted; setIsMuted(element.muted); }}><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M163.51,24.81a8,8,0,0,0-8.42.88L85.25,80H40A16,16,0,0,0,24,96v64a16,16,0,0,0,16,16H85.25l69.84,54.31A8,8,0,0,0,168,224V32A8,8,0,0,0,163.51,24.81ZM152,207.64,92.91,161.69A7.94,7.94,0,0,0,88,160H40V96H88a7.94,7.94,0,0,0,4.91-1.69L152,48.36Z" />{!isMuted && volume > .66 && <><path d="M208,104v48a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z" /><path d="M240,88v80a8,8,0,0,1-16,0V88a8,8,0,0,1,16,0Z" /></>}{!isMuted && volume > .05 && volume <= .66 && <path d="M208,104v48a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z" />}</svg></button></div><button type="button" aria-keyshortcuts="f" aria-label="Enter fullscreen" onClick={enterFullscreen}>⛶</button></div></div>
     </div>
+    </VideoPlayer>
   </div>;
 }
 
