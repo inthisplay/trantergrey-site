@@ -481,3 +481,10 @@ Shared prompt definitions live in `lib/pitch-templates.ts`; generic previews and
 thumbnails live in `public/pitch-templates`. `scripts/build-pitch-template-previews.mjs`
 regenerates placeholder markup/media using the checked-in timeline interaction
 and stylesheet files. It never reads a live or local client proposal.
+
+The slide-deck preview and starter prompt use a 320 ms directional horizontal
+transition: forward enters from the right/exits left, backward reverses it.
+Overview jumps follow the same direction. Controls stay stationary; outgoing
+slides are inert/hidden from assistive technology during motion, interrupted
+transitions settle safely, and reduced-motion viewers get instant navigation.
+This changes the template reference/prompt only, not existing saved proposals.
