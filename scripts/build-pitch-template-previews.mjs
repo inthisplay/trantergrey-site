@@ -1,5 +1,6 @@
 // Generic, client-free design references. These are static presentation examples.
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import { renderPitchSlides } from './pitch-slide-layouts.mjs';
 import { renderTimelinePoint, renderWikiSection } from './pitch-flow-layouts.mjs';
 const root=new URL('../public/pitch-templates/',import.meta.url);
@@ -41,4 +42,15 @@ const wikiJs = new URL('wiki/wiki.js',root);
 fs.appendFileSync(wikiJs, `
 const lightbox=document.getElementById('wiki-lightbox');document.querySelectorAll('[data-wiki-image]').forEach(button=>button.onclick=()=>{lightbox.querySelector('img').src=button.dataset.wikiImage;lightbox.querySelector('img').alt=button.querySelector('img').alt;lightbox.showModal()});lightbox.querySelector('.close').onclick=()=>lightbox.close();
 `);
+// These static assets bypass Next's hashed bundles. Keep cached CSS/JS paired
+// with the markup from this build, including for returning preview visitors.
+for (const kind of ['microsite', 'slides', 'timeline', 'wiki']) {
+ const page = new URL(kind + '/index.html', root);
+ const html = fs.readFileSync(page, 'utf8').replace(/(href|src)="([^"?]+\.(?:css|js))"/g, (match, attribute, path) => {
+  const asset = new URL(path, page);
+  const version = createHash('sha256').update(fs.readFileSync(asset)).digest('hex').slice(0, 12);
+  return `${attribute}="${path}?v=${version}"`;
+ });
+ fs.writeFileSync(page, html);
+}
 console.log('Built four generic previews with no client assets or business data.');

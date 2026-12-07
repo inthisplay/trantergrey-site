@@ -100,3 +100,6 @@ header,footer{border:0}
 }
 
 .station.title-moment .point-name{display:none}
+
+/* Supporting media must stay within the expanded card's padded column. */
+.station.open .extra>img{display:block;width:100%;max-width:100%;height:auto;max-height:320px;object-fit:cover;border-radius:4px;margin-top:24px}
