@@ -499,8 +499,19 @@ a text-left/image-right split. The admin thumbnail previews this variety.
 
 Timeline and wiki previews mix single images with three main-flow galleries
 (a three-image strip, asymmetric trio and four-image grid), plus three oversized
-title-only moments with no imagery. Wiki gallery thumbnails enlarge in an
+title-only moments with no imagery. Timeline title moments place the heading above
+the continuous line and the supporting copy below it. Wiki gallery thumbnails enlarge in an
 accessible dialog; timeline galleries still expand their point inline. The
 continuous navigation, contained overflow and offscreen-collapse behavior are
 retained. Starter prompts ask for the same deliberate variation with new content.
 `scripts/pitch-flow-layouts.mjs` defines these generic compositions.
+
+Every copied starter prompt includes the shared numbered design rule list from
+`pitchTemplateDesignRules` and its selected format's `pitchTemplateFormatRules`
+in `lib/pitch-templates.ts`. These carry forward approved content/branding,
+composition variety, bounded galleries and supporting media, comfortable padding,
+soft or dotted separation, accessible motion, Safari/mobile review and static
+asset versioning. Format rules also preserve timeline title placement, inline
+expansion, contained vertical overflow and stable offscreen collapse; wiki's full
+reading flow and scroll highlighting; and varied, directional slide layouts.
+Update these lists alongside future approved template design decisions.
