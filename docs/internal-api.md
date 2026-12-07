@@ -806,3 +806,21 @@ private Drive content to anonymous link holders. Existing client read/write scop
 remain unchanged. Scoped API/MCP management and file listing remain a documented
 integration gap pending separately consented Drive-sharing access. See
 [Client HQ download pages](client-hq.md#branded-client-download-pages).
+
+
+## Pitch Page template reads
+
+- `GET /microsites?kind=templates` returns `{templates,total,notice}`; all four
+  static catalog entries are returned together without pagination.
+- `GET /microsites?kind=templates&templateId=microsite|slides|timeline|wiki`
+  returns `{template}` including `id`, `name`, `description`, `previewUrl`,
+  `thumbnailUrl`, `structure`, `designRules`, `formatRules`, and the complete
+  `prompt`. Unknown IDs return 404. No create/update/publish side effects.
+
+Both require existing `pages:read`; no grant broadening or new scope. The
+session admin route supports the same GET query. The website admin and these
+commands share `lib/pitch-templates.ts`; MCP exposes `list_pitch_templates`
+(inline tabbed app) and `get_pitch_template` (full prompt/rules). Internal API
+middleware retains shared limits and Connection health monitoring. Refresh
+plugin metadata and start a new chat for new MCP tools; existing Pitch Pages
+authorization remains valid.

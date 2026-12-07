@@ -1,4 +1,4 @@
-# TranterGrey personal MCP — 40 conversation tools and 4 widget tools
+# TranterGrey personal MCP — 42 conversation tools and 4 widget tools
 
 Pitch Pages at `/admin/pitch` is the admin name for microsites. MCP onboarding and discovery tool
 descriptions also recognize pitch and proposal pages. This terminology update
@@ -12,7 +12,7 @@ meeting history/transcript/summary tools. A future adapter needs a dedicated
 scope and explicit consent; tool inventory and current scopes are unchanged.
 See [meeting archive contract](internal-api.md#private-meeting-archive-session-only).
 
-The primary MCP now includes 17 microsite tools, bringing its inventory to 44.
+The primary MCP now includes 19 microsite tools, bringing its inventory to 46.
 See [the complete microsite inventory, setup and contracts](microsites.md).
 Explicit `microsites:manage` consent enables page read/publish scopes; existing
 grants retain their previous capabilities and persistent renewal. Reconnect,
@@ -571,3 +571,32 @@ consented file-sharing capability. Tool inventory and Worker are unchanged. Migr
 release; no plugin refresh or reconnection is needed
 for this website-only implementation. See [Client HQ](client-hq.md#branded-client-download-pages)
 and [API contracts](internal-api.md#client-hq-download-pages).
+
+
+## Pitch Page template chooser and prompt retrieval
+
+`list_pitch_templates` is a read-only conversation tool that opens the four-format
+chooser inline using `ui://trantergrey/pitch-templates-v1.html`. Accessible tabs
+show each real template thumbnail, description and optional interactive preview.
+**Use this template** retrieves `get_pitch_template({templateId})` and sends the
+complete starter prompt, including shared and format-specific rules, as a user
+follow-up. Failed host messaging exposes the full selectable prompt for copying.
+Opening a tab/preview does not select a format or send a message.
+
+`get_pitch_template` accepts exactly `microsite`, `slides`, `timeline`, or `wiki`.
+It returns the full prompt in text and structured template metadata, structure,
+`designRules`, `formatRules`, preview/thumbnail URLs and `prompt`. This is the same
+`lib/pitch-templates.ts` source used by the admin. These reads never create,
+modify or publish a page. A chosen format takes precedence over the legacy five
+visual-reference directions; `get_design_options` retains its original meaning.
+
+Both tools use existing `microsites:manage` consent / `pages:read` authorization,
+shared rate limits and privacy-safe Connection health reporting. No expanded
+scopes or migration. Existing Pitch Pages connections need plugin metadata
+refresh and a new chat to discover these two tools; reconnect only if missing
+Pitch Pages permission. The primary inventory is now 46 (42 conversation, four
+app-only); the isolated publishing experiment remains unchanged.
+
+Examples: “Show me the TG proposal templates” and “Use the timeline template for
+a new proposal.” Clients unable to render the app can use returned preview links
+and call `get_pitch_template` directly.

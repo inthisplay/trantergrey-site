@@ -100,10 +100,11 @@ Admin lifecycle actions `trash-draft` / `restore-draft` take `draftId`,
 preview revocation, audit and retry receipt commit atomically. Identical retries
 return the same receipt; conflicting IDs/revisions return 409.
 
-The primary MCP has **44 tools** (40 conversation, 4 app-only): its previous 27 plus these 17:
+The primary MCP has **46 tools** (42 conversation, 4 app-only): its previous 27 plus these 19:
 
 | Tool | Behavior |
 | --- | --- |
+| `list_pitch_templates` / `get_pitch_template` | Inline four-format chooser / full shared starter prompt and design rules |
 | `check_page_slug` | Read exact production `/p/` availability |
 | `get_design_options` | Fixed gallery of the five supplied originals |
 | `list_pages` / `get_page` | Read pages, source and version history |
@@ -515,3 +516,12 @@ asset versioning. Format rules also preserve timeline title placement, inline
 expansion, contained vertical overflow and stable offscreen collapse; wiki's full
 reading flow and scroll highlighting; and varied, directional slide layouts.
 Update these lists alongside future approved template design decisions.
+
+
+The four formats can also be requested in chat. `list_pitch_templates` opens a
+separate inline tabbed MCP app; `get_pitch_template` retrieves one full prompt
+and its rule lists. The chooser can send the selected prompt into the chat,
+with a copyable fallback. GET `/api/internal/v1/microsites?kind=templates`
+(and the session admin equivalent) lists the same four entries; adding
+`templateId=timeline` returns that full template. Existing `pages:read` applies.
+No page writes or publication occur through these reads or chooser actions.

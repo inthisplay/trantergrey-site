@@ -31,7 +31,7 @@ const access_token=renewed.access_token;console.log('Refresh token issued and ro
 const client=new Client({name:'tg-owner-readonly-smoke',version:'0.2.0'});
 try {
   await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${access_token}`}}}));
-  const {tools}=await client.listTools();assert.equal(tools.length,44);console.log('Discovered 44 authenticated tools.');
+  const {tools}=await client.listTools();assert.equal(tools.length,46);console.log('Discovered 46 authenticated tools.');
   for(const name of ['check_page_slug','get_design_options','publish_page','list_pages','list_page_drafts','save_page_draft']) for(const term of ['Pitch Pages','pitch','proposal']) assert.ok(tools.find(tool=>tool.name===name).description.includes(term),name+' exposes '+term+' terminology');
   const widgetUri=tools.find(tool=>tool.name==='get_deck_card')._meta.ui.resourceUri;
   assert.equal(tools.find(tool=>tool.name==='get_video')._meta.ui.resourceUri,widgetUri);
@@ -53,6 +53,9 @@ try {
   }
   if(process.argv.includes('--microsites')) {
     await call('list_pages');await call('list_page_drafts');
+    const templates=await call('list_pitch_templates');assert.equal(templates.total,4);
+    const template=await call('get_pitch_template',{templateId:'timeline'});assert.ok(template.template.prompt.includes('DESIGN RULE LIST'));assert.ok(template.template.formatRules.some(rule=>rule.includes('ABOVE the timeline')));
+    const templateUri=tools.find(t=>t.name==='list_pitch_templates')._meta.ui.resourceUri;assert.equal((await client.readResource({uri:templateUri})).contents[0].mimeType,'text/html;profile=mcp-app');
     const references=await client.callTool({name:'get_design_options',arguments:{}});assert.ok(!references.isError);assert.equal(references.content.filter(x=>x.type==='image').length,5);
     const galleryUri=tools.find(t=>t.name==='get_design_options')._meta.ui.resourceUri;assert.equal((await client.readResource({uri:galleryUri})).contents[0].mimeType,'text/html;profile=mcp-app');
     const check=await client.callTool({name:'check_page_slug',arguments:{slug:'readonly-check-'+crypto.randomUUID().slice(0,8)}});assert.ok(!check.isError);assert.match(JSON.parse(check.content[0].text).url,/^https:\/\/trantergrey.com\/p\//);

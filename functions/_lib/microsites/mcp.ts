@@ -1,3 +1,4 @@
+import { registerPitchTemplateTools } from './template-mcp';
 import {sourceReadShape,sourceView,type SourceRead} from './source-view';
 import { micrositeAuthorizationRequired } from './authorization';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -12,6 +13,7 @@ import {listDrafts,publishDraft,publishDraftSchema,type DraftEnvironment} from '
 import type {MuxProvider} from './mux-picker';
 export function registerMicrositeTools(server: McpServer, env: Storage & DesignEnvironment & DraftEnvironment, actor: ApiActor, mux?: MuxProvider, mcpOrigin = 'https://trantergrey-deck-mcp-trial.t-jackson.workers.dev') {
   registerEditorTools(server, env, actor, mux, mcpOrigin);
+  registerPitchTemplateTools(server, env, actor, mcpOrigin);
   const _meta = { securitySchemes: [{ type: 'oauth2', scopes: ['tg:personal','microsites:manage'] }] };
   const annotations = (write: boolean) => ({ readOnlyHint: !write, destructiveHint: write, idempotentHint: true, openWorldHint: write });
   const wrap = (run: (input: never) => Promise<unknown>) => async (input: unknown) => {
@@ -37,7 +39,7 @@ export function registerMicrositeTools(server: McpServer, env: Storage & DesignE
       return { isError: true, content: [{ type: 'text' as const, text: error instanceof MicrositeError ? error.message : 'Unable to load design references.' }] };
     }
   });
-  server.registerTool('publish_page', { description: pitchPageTerminology + ' ' + 'For a new site: ask its name, check and get approval for a short descriptive URL, ask for a brief, show the fixed design choices, then create and preview. Recheck the slug and obtain separate explicit approval to publish the finished content. Name/URL/design approval alone never authorizes publication. Reuse requestId and identical input on retries. Returns title, final TranterGrey.com URL, status and warnings. 20 KiB total source limit.', inputSchema: publishSchema.shape, annotations: annotations(true), _meta }, wrap(input => mutate(env, actor, 'publish', input)));
+  server.registerTool('publish_page', { description: pitchPageTerminology + ' ' + 'For a new site: ask its name, check and get approval for a short descriptive URL, ask for a brief, honor the selected four-format template and its get_pitch_template prompt/rules (or offer list_pitch_templates when choosing a format), then create and preview. Use get_design_options only when the user wants the legacy visual-reference directions. Recheck the slug and obtain separate explicit approval to publish the finished content. Name/URL/design approval alone never authorizes publication. Reuse requestId and identical input on retries. Returns title, final TranterGrey.com URL, status and warnings. 20 KiB total source limit.', inputSchema: publishSchema.shape, annotations: annotations(true), _meta }, wrap(input => mutate(env, actor, 'publish', input)));
   server.registerTool('update_page', { description: 'Publish a complete replacement file set to an exact page ID after explicit approval. First get_page for expectedRevision. Preserves URL. Reuse requestId on retries.', inputSchema: updateSchema.shape, annotations: annotations(true), _meta }, wrap(input => mutate(env, actor, 'update', input)));
   server.registerTool('unpublish_page', { description: 'Disable the exact page and all assets after explicit approval; requires current expectedRevision and durable requestId.', inputSchema: manageSchema.shape, annotations: annotations(true), _meta }, wrap(input => mutate(env, actor, 'unpublish', input)));
   server.registerTool('restore_page', { description: 'Publish an exact retained version belonging to this page after explicit approval; first read get_page. Reuse requestId on retries.', inputSchema: manageSchema.extend({ version: z.string().uuid() }).shape, annotations: annotations(true), _meta }, wrap(input => mutate(env, actor, 'restore', input)));

@@ -1,3 +1,4 @@
+import { listPitchTemplates, getPitchTemplate } from './templates';
 import {readMicrositeBody} from './source-storage';
 import type { AdminEnvironment } from '../admin';
 import { apiActor, apiData, apiError } from '../internal-api';
@@ -15,6 +16,10 @@ export async function micrositeHttp(request:Request,environment:AdminEnvironment
   try{
     const env=micrositeEnvironment(environment),url=new URL(request.url);
     if(request.method==='GET'){
+      if(url.searchParams.get('kind')==='templates'){
+        const templateId=url.searchParams.get('templateId');
+        return apiData(templateId===null?listPitchTemplates(actor):getPitchTemplate(actor,templateId));
+      }
       if(url.searchParams.has('slug'))return apiData(await checkSlug(env,actor,url.searchParams.get('slug')!));
       const id=url.searchParams.get('id'),draftId=url.searchParams.get('draftId');
       if(id){if(!uuid.test(id))throw new MicrositeError('Invalid page ID.');return apiData(await get(env,actor,id,offset(url.searchParams.get('versionsOffset'))));}

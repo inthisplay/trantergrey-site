@@ -133,13 +133,13 @@ test('separate consent tabs survive retries and clear only their own cookie', as
   assert.equal((await submit(first, first.cookie)).status, 400);
 });
 
-test('real MCP client discovers 44 tools and creates one audited card across retries', async t => {
+test('real MCP client discovers 46 tools and creates one audited card across retries', async t => {
   const f = fixture(t); const { access } = await f.token();
   const client = new Client({ name: 'deck-test', version: '1.0' });
   const transport = new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${access}` } }, fetch: (url, options) => f.fetch(url, options) });
   await client.connect(transport);
   try {
-    const tools = await client.listTools(); assert.equal(tools.tools.length, 44); assert.equal(new Set(tools.tools.map(x => x.name)).size, 44); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
+    const tools = await client.listTools(); assert.equal(tools.tools.length, 46); assert.equal(new Set(tools.tools.map(x => x.name)).size, 46); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
     const widgetUri = tools.tools.find(tool => tool.name === 'get_deck_card')._meta.ui.resourceUri;
     assert.equal(tools.tools.find(tool => tool.name === 'get_video')._meta.ui.resourceUri, widgetUri);
     assert.deepEqual(tools.tools.find(tool => tool.name === 'load_video_preview')._meta.ui.visibility, ['app']);
@@ -1015,12 +1015,12 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  const f=fixture(t);
  const connect=async(scope)=>{const tokens=await f.token(undefined,scope);const client=new Client({name:'microsite-release',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());return {client,tokens,call:async(name,args={})=>client.callTool({name,arguments:args})};};
  const old=await connect('tg:personal');
- const deniedTools=[['check_page_slug',{slug:'tg-grey-test'}],['get_design_options',{}],['list_pages',{}],['search_microsite_videos',{}],['save_page_draft',{title:'Denied',slug:'denied',files:[{path:'index.html',content:'<h1>No consent</h1>'}],requestId:crypto.randomUUID()}]];
+ const deniedTools=[['list_pitch_templates',{}],['get_pitch_template',{templateId:'timeline'}],['check_page_slug',{slug:'tg-grey-test'}],['get_design_options',{}],['list_pages',{}],['search_microsite_videos',{}],['save_page_draft',{title:'Denied',slug:'denied',files:[{path:'index.html',content:'<h1>No consent</h1>'}],requestId:crypto.randomUUID()}]];
  for(const [name,args] of deniedTools){const denied=await old.call(name,args);assert.equal(denied.isError,true);assert.match(denied.content[0].text,/Reconnect TranterGrey/);const challenge=denied._meta['mcp/www_authenticate'][0];assert.match(challenge,/error="insufficient_scope"/);assert.match(challenge,/error_description="[^"]+"/);assert.match(challenge,/scope="tg:personal microsites:manage"/);assert.ok(challenge.includes(f.env.MCP_ORIGIN+'/.well-known/oauth-protected-resource'));}
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_drafts').get().n,0);
  assert.equal((await old.call('list_deck_columns')).isError,undefined);
  const stored=f.auth.prepare("SELECT data FROM oauth_records WHERE kind='session'").get();assert.equal(JSON.parse(stored.data).scope,'tg:personal');
- const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,44);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
+ const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,46);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
  for(const name of ['check_page_slug','get_design_options','publish_page','list_pages','list_page_drafts','save_page_draft']) { const description=tools.find(tool=>tool.name===name).description; for(const term of ['Pitch Pages','pitch','proposal','microsite']) assert.ok(description.includes(term),name+' exposes '+term+' terminology'); }
  const input={title:'Release fixture',slug:'release-fixture',files:[{path:'index.html',content:'<h1>Private draft</h1><iframe src="https://player.mux.com/publicVideo"></iframe>'}],requestId:crypto.randomUUID()};
  const saved=await a.call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved));const draft=saved.structuredContent.draft;
@@ -1227,4 +1227,32 @@ test('shared draft commands enforce read/write scopes, concurrent revisions and 
  const current=await readDraft(f.env,b,draft.id);assert.deepEqual(current.files.find(x=>x.path==='image.png'),{...input.files[1]});assert.equal(f.micro.prepare("SELECT COUNT(*) n FROM microsite_audit WHERE action='save_draft'").get().n,2);
  const lifecycle={draftId:draft.id,expectedRevision:current.revision,requestId:crypto.randomUUID(),approved:true};await assert.rejects(manageDraft(f.env,{...b,scopes:new Set(['pages:read','pages:publish','pages:admin'])},'trash',lifecycle),/Permission denied/);
  const admin={id:'website-admin',type:'user',scopes:new Set(['pages:read','pages:publish','pages:admin'])};await manageDraft(f.env,admin,'trash',lifecycle);assert.equal((await listDrafts(f.env,b)).total,0);await assert.rejects(readDraft(f.env,b,draft.id),/not accessible/);await assert.rejects(listDrafts(f.env,b,0,20,true),/Permission denied/);await assert.rejects(saveDraft(f.env,b,{...edit,expectedRevision:current.revision,requestId:crypto.randomUUID()}),/not accessible/);
+});
+
+
+test('Pitch Page templates expose exact shared prompts, inline app, read-only API and scope checks', async t => {
+ const f=fixture(t), {access}=await f.token(undefined,'tg:personal microsites:manage');
+ const client=new Client({name:'template-fixture',version:'1'});
+ await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());
+ const tools=(await client.listTools()).tools;
+ const chooser=tools.find(t=>t.name==='list_pitch_templates'),getter=tools.find(t=>t.name==='get_pitch_template');
+ for(const tool of [chooser,getter]) { assert.equal(tool.annotations.readOnlyHint,true);assert.equal(tool.annotations.destructiveHint,false);assert.equal(tool.annotations.idempotentHint,true);assert.deepEqual(tool._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']); }
+ const list=await client.callTool({name:'list_pitch_templates',arguments:{}});assert.equal(list.isError,undefined);assert.equal(list.structuredContent.total,4);assert.deepEqual(list.structuredContent.templates.map(t=>t.id),['microsite','slides','timeline','wiki']);
+ const resource=(await client.readResource({uri:chooser._meta.ui.resourceUri})).contents[0];assert.equal(resource.mimeType,'text/html;profile=mcp-app');assert.deepEqual(resource._meta.ui.csp.frameDomains,['https://trantergrey.com']);assert.match(resource.text,/role="tablist"/);assert.match(resource.text,/sendFollowUpMessage/);assert.match(resource.text,/generation/);assert.match(resource.text,/Copy this full prompt/);assert.doesNotThrow(()=>new Function(resource.text.split('<script type="module">')[1].split('</script>')[0]));
+ const {pitchTemplates,pitchTemplatePrompt,pitchTemplateDesignRules}=await import('../lib/pitch-templates.ts');
+ const credentialId=crypto.randomUUID(),secret='template-fixture-secret-1234567890123456789',bearer='tg_'+credentialId+'_'+secret;
+ const secretHash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(bearer))).toString('hex');
+ f.db.prepare('INSERT INTO api_integration_credentials(id,name,secret_hash,scopes_json,created_at) VALUES(?,?,?,?,?)').run(credentialId,'Template fixture',secretHash,'["pages:read"]','now');
+ const api=query=>micrositeHttp(new Request('https://trantergrey.com/api/internal/v1/microsites?kind=templates'+query,{headers:{authorization:'Bearer '+bearer}}),f.env);
+ const catalog=await api('');assert.equal(catalog.status,200);assert.deepEqual((await catalog.json()).data,list.structuredContent);
+ for(const template of pitchTemplates) {
+  const result=await client.callTool({name:'get_pitch_template',arguments:{templateId:template.id}});assert.equal(result.isError,undefined);
+  assert.equal(result.structuredContent.template.prompt,pitchTemplatePrompt(template));assert.equal(result.content[0].text,pitchTemplatePrompt(template));assert.deepEqual(result.structuredContent.template.designRules,[...pitchTemplateDesignRules]);
+  const response=await api('&templateId='+template.id);assert.equal(response.status,200);assert.deepEqual((await response.json()).data,result.structuredContent);
+ }
+ assert.equal((await client.callTool({name:'get_pitch_template',arguments:{templateId:'unknown'}})).isError,true);
+ assert.equal((await api('&templateId=unknown')).status,404);
+ f.db.prepare('UPDATE api_integration_credentials SET scopes_json=? WHERE id=?').run('[]',credentialId);assert.equal((await api('')).status,403);
+ assert.equal((await micrositeHttp(new Request('https://trantergrey.com/api/internal/v1/microsites?kind=templates'),f.env)).status,401);
+ assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_drafts').get().n,0);
 });
