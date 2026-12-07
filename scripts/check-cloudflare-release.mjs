@@ -1,6 +1,14 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 
 const requiredFiles = [
+  'out/pitch-templates/microsite/index.html',
+  'out/pitch-templates/microsite/thumbnail.svg',
+  'out/pitch-templates/slides/index.html',
+  'out/pitch-templates/slides/thumbnail.svg',
+  'out/pitch-templates/timeline/index.html',
+  'out/pitch-templates/timeline/thumbnail.svg',
+  'out/pitch-templates/wiki/index.html',
+  'out/pitch-templates/wiki/thumbnail.svg',
   'out/login.html',
   'out/downloads.html',
   'functions/api/downloads.ts',

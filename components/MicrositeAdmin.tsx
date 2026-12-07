@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import styles from './MicrositeAdmin.module.css';
+import { PitchTemplateGallery } from './PitchTemplateGallery';
 
 type Page = { id: string; title: string; slug: string; revision: string; status: string; updated_at: string; url: string; version: string; creator: string; created_at: string };
 type Draft = { id: string; title: string; slug: string; revision: string; updated_at: string; page_id: string | null; deleted_at?: string | null };
@@ -75,6 +76,7 @@ export function MicrositeAdmin() {
   }
   return <section className={styles.root}>
     <header className={styles.intro}><p className={styles.eyebrow}>Private control room / Publishing</p><h1>Pitch Pages</h1><p>Review drafts and manage pages published from ChatGPT. Live pages use <strong>trantergrey.com/p/</strong>.</p><p className={styles.note}>Published pages are public and unlisted. Draft previews expire after 15 minutes. Publishing requires a separate approval.</p><a className={styles.back} href="/admin">← All management</a></header>
+    <PitchTemplateGallery />
     <div className={styles.toolbar}><div className={styles.tabs}>{(['pages', 'drafts', 'trash'] as const).map(value => <button key={value} disabled={busy} aria-pressed={kind === value} onClick={() => tab(value)}>{value === 'pages' ? 'Pages' : value === 'drafts' ? 'Drafts' : 'Trash'}</button>)}</div><button disabled={busy || loading} onClick={() => setReload(value => value + 1)}>Refresh list</button></div>
     {error && <p role="alert" className={styles.error}>{error}</p>}{message && <p className={styles.notice} role="status">{message}</p>}
     <div className={styles.layout}><div className={styles.sidebar}>

@@ -453,3 +453,31 @@ At the owner’s explicit request, all active drafts, including existing imports
 local pages and drafts are preserved. Local storage is separate from production;
 this does not import production pages or drafts. The admin list reports load
 failures without presenting a false empty state or a zero-record count.
+
+## Admin presentation templates
+
+Admin → Pitch Pages includes four presentation-format references: Standard
+microsite, Slide deck, Continuous timeline, and Continuous wiki. Small static
+thumbnails link to working previews at `/pitch-templates/{format}/`. All names,
+copy and abstract illustrations in those previews are fictional filler;
+no client proposal source, asset IDs or video playback links are included.
+They are unlisted/noindex static examples, not draft records or published `/p/`
+pages. They require no database migration.
+
+**Use template** opens a reviewable, selectable starter prompt with **Copy
+prompt** and a keyboard-copy fallback. The prompt explicitly limits reuse to
+design/layout/structure, gathers a new name and brief, requires new content and
+branding, and uses the existing private-draft/explicit-publication-approval flow.
+The continuous wiki is the final all-content-visible version with smooth anchor
+navigation and scroll-based highlighting. The timeline retains inline expansion,
+contained vertical scrolling, and offscreen collapse with position compensation.
+
+This gallery is presentation-only guidance in the website admin. It does not add
+a business command, change API/MCP tool contracts, or add a sixth original design
+reference to `get_design_options`. Scoped API and MCP create/edit commands remain
+unchanged; the copied prompt is self-contained and directs the selected format
+through the existing draft workflow. No plugin refresh or reconnection is needed.
+Shared prompt definitions live in `lib/pitch-templates.ts`; generic previews and
+thumbnails live in `public/pitch-templates`. `scripts/build-pitch-template-previews.mjs`
+regenerates placeholder markup/media using the checked-in timeline interaction
+and stylesheet files. It never reads a live or local client proposal.
