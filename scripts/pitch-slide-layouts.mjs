@@ -1,0 +1,27 @@
+// Editorial slide compositions. Only generic filler is supplied by the preview builder.
+export function renderPitchSlides(sections) {
+  const image = (n, extra = '') => `<img class="art ${extra}" src="../media/scene-${n % 6}.svg" alt="Abstract image placeholder">`;
+  const kicker = value => `<span class="slide-kicker">${value}</span>`;
+  const copy = s => `<p class="slide-copy">${s.text}</p>`;
+  const heading = s => `<h1>${s.title}</h1>`;
+  const layouts = [
+    ['cover', s => `${kicker('A proposal for Your Client')}<div class="cover-title"><h1>A clear idea.<br><span>A better</span><br>outcome.</h1></div><div class="cover-bottom">${copy(s)}<span class="cover-brand">YOUR BRAND</span></div>`],
+    ['agenda', s => `<div class="agenda-left">${kicker(s.category)}<h1>Start with<br>a shared<br>understanding.</h1>${image(1)}</div><div class="agenda-right">${copy(s)}<nav class="agenda-links" aria-label="Jump to a topic">${[['The opportunity',2],['The creative idea',5],['The concepts',6],['The approach',10],['The outcomes',12]].map(([name,index])=>`<button data-slide="${index}"><span>${name}</span><small>${String(index+1).padStart(2,'0')}</small></button>`).join('')}</nav></div>`],
+    ['feature', s => `${image(2,'feature-image')}<div class="feature-wash"></div><div class="feature-label">${kicker(s.category)}</div><div class="feature-head">${heading(s)}</div><div class="feature-note">${copy(s)}<span>THE OPPORTUNITY</span></div>`],
+    ['statement', s => `<div class="statement-top"><div>${kicker(s.category)}<h1>Give the work<br>a clear <span>purpose.</span></h1></div><div class="statement-copy">${copy(s)}</div></div><div class="panorama">${image(3)}<span>Make the next step meaningful.</span></div>`],
+    ['editorial', s => `<div class="editorial-photo">${image(4)}<span>DESIGN REFERENCE / YOUR CONTENT</span></div><div class="editorial-body">${kicker(s.category)}<h1>Bring the<br>idea into<br><span>focus.</span></h1><div class="blue-note">${copy(s)}</div></div>`],
+    ['concept-grid', s => `${kicker(s.category)}<h1>One idea.<br><span>Several ways in.</span></h1><div class="concept-tiles">${sections.slice(6,10).map((c,i)=>`<button data-slide="${i+6}">${image(i+1)}<span>${c.name}</span><small>${c.title}</small></button>`).join('')}</div><div class="grid-caption">${copy(s)}</div>`],
+    ['collage', s => `<div class="collage-title">${kicker(s.name)}<h1>Make the<br>idea<br><span>visible.</span></h1></div><div class="collage-large">${image(0)}</div><div class="collage-small">${image(3)}</div><div class="collage-note">${copy(s)}</div>`],
+    ['gallery', s => `<div class="gallery-heading">${kicker(s.name)}<h1>Put people at the center.</h1></div><div class="portrait-row">${[1,3,5,0].map((n,i)=>`<figure>${image(n)}<figcaption>Perspective ${String(i+1).padStart(2,'0')}</figcaption></figure>`).join('')}</div><div class="gallery-caption">${copy(s)}</div>`],
+    ['mosaic', s => `<div class="mosaic-title">${kicker(s.name)}<h1>Create a<br>reason<br><span>to act.</span></h1></div><div class="mosaic-one">${image(1)}</div><div class="mosaic-two">${image(2)}</div><div class="mosaic-note">${copy(s)}</div>`],
+    ['framed', s => `<div class="framed-image">${image(4)}<div class="frame-one" aria-hidden="true"></div><div class="frame-two" aria-hidden="true"></div><span>YOUR VISUAL STORY</span></div><div class="framed-bottom"><div>${kicker(s.name)}<h1>Build a lasting<br>connection.</h1></div>${copy(s)}</div>`],
+    ['process', s => `<div class="process-heading">${kicker(s.category)}<h1>From an idea<br>to a <span>plan.</span></h1></div><div class="process-columns">${[['Discover','Understand the new brief.'],['Create','Develop the approved direction.'],['Deliver','Bring the proposal to life.']].map(([title,description],i)=>`<div>${image(i+2)}<h2>${title}</h2><p>${description}</p></div>`).join('')}</div><div class="process-caption">${copy(s)}</div>`],
+    ['roadmap', s => `<div class="roadmap-title">${kicker(s.category)}<h1>A practical<br>path<br><span>forward.</span></h1>${copy(s)}</div><div class="roadmap-steps">${[['Discover','Your scope and source material'],['Create','Your approved creative direction'],['Refine','Your feedback and next steps']].map(([title,description],i)=>`<div><span class="step-marker">${String(i+1).padStart(2,'0')}</span><div><h2>${title}</h2><p>${description}</p></div></div>`).join('')}</div>`],
+    ['outcomes', s => `${kicker(s.category)}<h1>Measure<br><span>what matters.</span></h1><div class="outcome-topics"><div><h2>Audience</h2><p>Who the work needs to reach.</p></div><div><h2>Engagement</h2><p>How people connect with the idea.</p></div><div><h2>Action</h2><p>The next step that matters.</p></div></div>${copy(s)}`],
+    ['closing', s => `<div class="closing-heading">${kicker(s.category)}<h1>Let’s make<br><span>a start.</span></h1></div><div class="closing-bottom"><div>${copy(s)}<button class="return-button" data-slide="0">Back to the beginning</button></div><div class="closing-art">${image(5)}</div></div>`],
+  ];
+  return sections.map((s, i) => {
+    const [layout, render] = layouts[i];
+    return `<section class="slide deck-slide layout-${layout}" data-layout="${layout}" id="slide-${i+1}" aria-label="${s.name}" ${i?'hidden':''}><div class="slide-inner"><div class="slide-topline"><span>Your Brand</span><span>${s.category}</span><span>${String(i+1).padStart(2,'0')}</span></div><div class="composition">${render(s)}</div></div></section>`;
+  }).join('');
+}

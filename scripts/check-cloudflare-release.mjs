@@ -5,6 +5,7 @@ const requiredFiles = [
   'out/pitch-templates/microsite/thumbnail.svg',
   'out/pitch-templates/slides/index.html',
   'out/pitch-templates/slides/slides.js',
+  'out/pitch-templates/slides/slides.css',
   'out/pitch-templates/slides/thumbnail.svg',
   'out/pitch-templates/timeline/index.html',
   'out/pitch-templates/timeline/thumbnail.svg',

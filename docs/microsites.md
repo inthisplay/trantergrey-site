@@ -488,3 +488,11 @@ Overview jumps follow the same direction. Controls stay stationary; outgoing
 slides are inert/hidden from assistive technology during motion, interrupted
 transitions settle safely, and reduced-motion viewers get instant navigation.
 This changes the template reference/prompt only, not existing saved proposals.
+
+The slide reference now demonstrates 14 editorial compositions (cover, agenda,
+full-bleed feature, statement/panorama, reversed editorial split, concept grid,
+collage, portrait gallery, mosaic, framed image, process triptych, roadmap,
+outcomes statement and closing) in the existing blue/ink/white palette.
+`scripts/pitch-slide-layouts.mjs` defines those generic compositions; the starter
+prompt instructs authors to choose layouts to fit new content rather than repeat
+a text-left/image-right split. The admin thumbnail previews this variety.
