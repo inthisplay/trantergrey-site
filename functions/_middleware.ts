@@ -19,7 +19,7 @@ type Context = { request: Request; env: AdminEnvironment; next: () => Promise<Re
 
 export async function onRequest({ request, env, next }: Context) {
   const url = new URL(request.url);
-  const monitored = ['/api/admin/client-downloads','/api/admin/microsites','/api/admin/inbox','/api/admin/client-hq','/api/admin/client-hq-files','/api/admin/mcp-connections','/api/admin/integration-health','/api/admin/mux-assets/static-rendition'].includes(url.pathname);
+  const monitored = ['/api/admin/team-members','/api/admin/client-downloads','/api/admin/microsites','/api/admin/inbox','/api/admin/client-hq','/api/admin/client-hq-files','/api/admin/mcp-connections','/api/admin/integration-health','/api/admin/mux-assets/static-rendition'].includes(url.pathname);
   let response: Response;
   try {
     response = await requestSafety(request, env) ?? (monitored ? await integrationRequest({ request, env, next }) : await next());

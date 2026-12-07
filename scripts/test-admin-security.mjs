@@ -20,16 +20,19 @@ for (const [name, path] of Object.entries({
   handlers[name] = await import(pathToFileURL(outfile));
 }
 after(() => rm(dir, { recursive: true, force: true }));
+const awaitArchiveSchema = await readFile('migrations/0070_team_directory_archive.sql','utf8');
 const clean = handlers.html.sanitizeProductionHtml;
 function fixture() {
   const db = new DatabaseSync(':memory:');
   db.exec('CREATE TABLE admin_sessions (id TEXT PRIMARY KEY, expires_at TEXT, user_name TEXT, user_email TEXT)');
   db.exec("CREATE TABLE team_access(email TEXT PRIMARY KEY,active INTEGER,updated_at TEXT); INSERT INTO team_access VALUES('team@trantergrey.com',1,'now'),('other@trantergrey.com',1,'now'),('tyler@trantergrey.com',1,'now'); CREATE TABLE admin_team_directory(email TEXT PRIMARY KEY,nickname TEXT,created_at TEXT,updated_at TEXT); INSERT INTO admin_team_directory VALUES('team@trantergrey.com','Team','now','now'); CREATE TABLE mcp_invitations(id TEXT,email TEXT,revoked_at TEXT); INSERT INTO mcp_invitations VALUES('invite','team@trantergrey.com',NULL); CREATE TABLE oauth_records(kind TEXT,id TEXT,data TEXT); INSERT INTO oauth_records VALUES('session','connection','{\"invitationId\":\"invite\"}');");
+  db.exec(awaitArchiveSchema);
   const env = { ADMIN_PASSWORD: 'old-secret', GOOGLE_CLIENT_ID: 'google', GOOGLE_CLIENT_SECRET: 'secret', TG_DATA: {
     prepare(sql) { let values = []; return {
       bind(...args) { values = args; return this; },
       async first() { return db.prepare(sql).get(...values) || null; },
       async run() { return db.prepare(sql).run(...values); },
+      async all() { return {results:db.prepare(sql).all(...values)}; },
     }; },
   } };
   env.TG_DATA.batch=async statements=>{db.exec('BEGIN');try{for(const statement of statements)await statement.run();db.exec('COMMIT');}catch(error){db.exec('ROLLBACK');throw error;}};
@@ -79,6 +82,83 @@ test('owner offboarding blocks login, revokes website and MCP sessions, and cann
   assert.ok(await handlers.auth.adminCookie(env,{name:'Team',email:'team@trantergrey.com'}));
   assert.ok(db.prepare('SELECT revoked_at FROM mcp_invitations').get().revoked_at);
  } finally {db.close();}
+});
+
+test('owner member lifecycle archives atomically, restores disabled, preserves history and rejects stale/reused requests',async()=>{
+ const {db,env}=fixture();try {
+  db.exec("CREATE TABLE historic_work(author TEXT,body TEXT); INSERT INTO historic_work VALUES('Team','Preserve');");
+  const owner=(await handlers.auth.adminCookie(env,{name:'Owner',email:'tyler@trantergrey.com'})).split(';')[0];
+  const teammate=(await handlers.auth.adminCookie(env,{name:'Team',email:'team@trantergrey.com'})).split(';')[0];
+  const call=(body,cookie=owner,origin='https://app.test')=>handlers.team.onRequestPatch({env,request:new Request('https://app.test/api/admin/team-members',{method:'PATCH',headers:{cookie,origin},body:JSON.stringify(body)})});
+  const command={email:'team@trantergrey.com',action:'archive',requestId:crypto.randomUUID(),expectedUpdatedAt:'now'};
+  assert.equal((await call(command,teammate)).status,403);
+  assert.equal((await call(command,owner,'https://evil.test')).status,403);
+  assert.equal((await call({...command,email:'tyler@trantergrey.com'})).status,400);
+  assert.equal((await call({...command,expectedUpdatedAt:'stale'})).status,409);
+  assert.equal(db.prepare('SELECT active FROM team_access WHERE email=?').get(command.email).active,1);
+  assert.equal((await call(command)).status,200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM admin_team_directory').get().n,0);
+  assert.equal(db.prepare('SELECT nickname FROM admin_team_directory_archive').get().nickname,'Team');
+  assert.equal(db.prepare('SELECT active FROM team_access WHERE email=?').get(command.email).active,0);
+  assert.equal(await handlers.auth.adminSession(new Request('https://app.test',{headers:{cookie:teammate}}),env),null);
+  assert.ok(db.prepare('SELECT revoked_at FROM mcp_invitations').get().revoked_at);
+  assert.equal((await call(command)).status,200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM team_directory_commands').get().n,1);
+  assert.equal((await call({...command,action:'delete'})).status,409);
+  let revision=db.prepare('SELECT updated_at FROM admin_team_directory_archive').get().updated_at;
+  assert.equal((await call({email:command.email,action:'restore',requestId:crypto.randomUUID(),expectedUpdatedAt:revision})).status,200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM admin_team_directory_archive').get().n,0);
+  assert.equal(db.prepare('SELECT active FROM team_access WHERE email=?').get(command.email).active,0);
+  assert.ok(db.prepare('SELECT revoked_at FROM mcp_invitations').get().revoked_at);
+  revision=db.prepare('SELECT updated_at FROM admin_team_directory').get().updated_at;
+  assert.equal((await call({email:command.email,action:'delete',requestId:crypto.randomUUID(),expectedUpdatedAt:revision})).status,200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM admin_team_directory').get().n,0);
+  assert.equal(db.prepare('SELECT active FROM team_access WHERE email=?').get(command.email).active,0);
+  assert.equal(db.prepare('SELECT body FROM historic_work').get().body,'Preserve');
+ }finally{db.close();}
+});
+
+test('archived deletion, sign-out without MCP revocation, and failed archive storage remain safe',async()=>{
+ const {db,env}=fixture();try {
+  const owner=(await handlers.auth.adminCookie(env,{name:'Owner',email:'tyler@trantergrey.com'})).split(';')[0];
+  const call=body=>handlers.team.onRequestPatch({env,request:new Request('https://app.test/api/admin/team-members',{method:'PATCH',headers:{cookie:owner,origin:'https://app.test'},body:JSON.stringify(body)})});
+  assert.equal((await call({email:'team@trantergrey.com',action:'sign-out',expectedUpdatedAt:'now',requestId:crypto.randomUUID()})).status,200);
+  assert.equal(db.prepare('SELECT revoked_at FROM mcp_invitations').get().revoked_at,null);
+  assert.equal(db.prepare('SELECT active FROM team_access WHERE email=?').get('team@trantergrey.com').active,1);
+  let revision=db.prepare('SELECT updated_at FROM admin_team_directory').get().updated_at;
+  const command={email:'team@trantergrey.com',action:'archive',expectedUpdatedAt:revision,requestId:crypto.randomUUID()};
+  const auth=env.MCP_AUTH;delete env.MCP_AUTH;
+  assert.equal((await call(command)).status,503); env.MCP_AUTH=auth;
+  db.exec("CREATE TRIGGER fail_archive BEFORE INSERT ON admin_team_directory_archive BEGIN SELECT RAISE(ABORT,'fixture'); END;");
+  await assert.rejects(call(command));
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM admin_team_directory').get().n,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM team_directory_commands WHERE action=?').get('archive').n,0);
+  db.exec('DROP TRIGGER fail_archive');
+  assert.equal((await call(command)).status,200);
+  revision=db.prepare('SELECT updated_at FROM admin_team_directory_archive').get().updated_at;
+  assert.equal((await call({email:command.email,action:'delete',expectedUpdatedAt:revision,requestId:crypto.randomUUID()})).status,200);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM admin_team_directory_archive').get().n,0);
+ }finally{db.close();}
+});
+
+test('team directory reads include archived members and nickname edits reject stale revisions',async()=>{
+ const {db,env}=fixture();try{
+  const cookie=(await handlers.auth.adminCookie(env,{name:'Owner',email:'tyler@trantergrey.com'})).split(';')[0];
+  const post=body=>handlers.team.onRequestPost({env,request:new Request('https://app.test/api/admin/team-members',{method:'POST',headers:{cookie,origin:'https://app.test'},body:JSON.stringify(body)})});
+  assert.equal((await post({email:'team@trantergrey.com',nickname:'New',expectedUpdatedAt:'stale'})).status,409);
+  assert.equal(db.prepare('SELECT nickname FROM admin_team_directory').get().nickname,'Team');
+  assert.equal((await post({email:'team@trantergrey.com',nickname:'New',expectedUpdatedAt:'now'})).status,200);
+  db.prepare('INSERT INTO admin_team_directory_archive VALUES(?,?,?,?)').run('former@trantergrey.com','Former','now','now');
+  assert.equal((await post({email:'former@trantergrey.com',nickname:'Duplicate'})).status,409);
+  const result=await handlers.team.onRequestGet({env,request:new Request('https://app.test/api/admin/team-members',{headers:{cookie}})});
+  const body=await result.json();assert.equal(body.members.length,1);assert.equal(body.archivedMembers.length,1);
+  assert.equal(body.members[0].nickname,'New');
+  for(let i=0;i<101;i++)db.prepare('INSERT INTO admin_team_directory_archive VALUES(?,?,?,?)').run(`former-${i}@trantergrey.com`,`Former ${i}`,'now','now');
+  const get=offset=>handlers.team.onRequestGet({env,request:new Request('https://app.test/api/admin/team-members?archivedOffset='+offset,{headers:{cookie}})});
+  const first=await(await get(0)).json(),last=await(await get(first.nextArchivedOffset)).json();
+  assert.equal(first.archivedTotal,102);assert.equal(first.archivedMembers.length,100);assert.equal(last.archivedMembers.length,2);assert.equal(last.nextArchivedOffset,null);
+  assert.equal((await get(-1)).status,400);
+ }finally{db.close();}
 });
 
 test('request guards bound streamed JSON, reject cross-site cookie writes and share public rate limits', async () => {

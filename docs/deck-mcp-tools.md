@@ -602,3 +602,13 @@ app-only); the isolated publishing experiment remains unchanged.
 Examples: “Show me the TG proposal templates” and “Use the timeline template for
 a new proposal.” Clients unable to render the app can use returned preview links
 and call `get_pitch_template` directly.
+
+## Owner-only teammate lifecycle controls
+
+The website team directory provides a three-dot member menu, including archive,
+restore, deletion from the directory and website-session sign-out. These identity
+and access controls remain owner-session-only; no MCP tool or existing OAuth grant
+can administer teammates. Archive/delete revoke invited MCP grants; restoring
+a teammate never restores old grants or enables login automatically. Pages needs
+TG_DATA migration `0070_team_directory_archive.sql`; the Worker and tool inventory
+are unchanged. See [team directory contract](internal-api.md#owner-only-team-directory-management).

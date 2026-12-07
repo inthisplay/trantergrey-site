@@ -175,6 +175,40 @@ player tokens require the owner MCP identity and are returned only in widget
 metadata. Existing API credentials retain access to video metadata under
 `videos:read`. See [inline Deck cards and video previews](deck-mcp-tools.md#inline-deck-cards-and-video-previews).
 
+## Owner-only team directory management
+
+Admin Access uses compact member rows with a three-dot menu for nickname editing,
+copying email, enabling/disabling access, signing out website sessions, archiving,
+restoring, and deleting directory entries. Archived members are collapsed by default.
+
+`GET /api/admin/team-members` returns the complete existing `members` directory
+and `archivedMembers` ordered by nickname/email. Archived entries are paginated
+with `archivedOffset` (default 0), `archivedLimit` (100), `archivedTotal` (all
+archived entries), and `nextArchivedOffset` (null on the final page). The UI
+follows every archived page before showing its count. Existing nickname `POST` and
+`PATCH {email,active}` remain compatible. Nickname edits from the UI include
+`expectedUpdatedAt` and reject stale saves with 409; older callers may omit it. Lifecycle `PATCH` accepts
+`{email,action:"archive"|"restore"|"delete"|"sign-out",requestId,expectedUpdatedAt}`.
+A fresh UUID and current revision are required; retries with identical inputs
+return success, reused IDs with other inputs or stale revisions return 409.
+The owner cannot archive, delete, disable or individually sign out their own account.
+
+Archive disables login, signs out website sessions, revokes invited MCP access,
+and moves the directory entry out of assignment/recipient lists. Restore returns
+it with access disabled; old grants stay revoked. Delete removes only the directory
+entry, including archived entries; the disabled login tombstone, historical work,
+and audit records remain. Sign-out ends only website sessions and leaves login
+permission and MCP grants unchanged. Archive/restore/delete/sign-out commit their
+TG_DATA changes and command audit atomically. MCP revocation runs first in the
+separate MCP_AUTH database; if the later directory write fails, the entry stays
+visible but its MCP access may already be revoked (fail closed; retry the same ID).
+Migration `0070_team_directory_archive.sql` adds archive storage and durable command
+receipts. Apply this migration before deploying Pages. No MCP Worker change or
+OAuth reconnect is required. All operations require the verified owner website
+session and same-origin writes, plus shared rate limiting and privacy-safe health
+monitoring. This remains intentionally outside scoped API and MCP grants: AI
+connections cannot administer teammate identities or access.
+
 ## Owner-only AI connection management
 
 `GET /api/admin/mcp-connections` lists team directory choices, the latest 200 invitations, `latestInvitations` (one latest invitation per email, independent of the history limit; equal timestamps use insertion order), and latest 100 owner connections. `POST` supports `invite` (directory email and fresh UUID requestId), `revoke-invitation` (id), and `revoke-owner-connection` (id). All requests require the verified owner website session; writes also require same-origin requests. This intentionally has no MCP tool or scoped integration-token equivalent: an AI connection cannot issue invitations or administer access.
