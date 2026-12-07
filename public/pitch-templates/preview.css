@@ -3,3 +3,40 @@
 /* Slide motion stays inside the stage; controls never move. */
 .deck{position:relative;overflow:hidden;isolation:isolate}
 .slide{position:absolute;inset:0;width:100%}
+/* A few galleries and large type-only passages vary the continuous wiki flow. */
+.wiki-gallery{display:grid;gap:14px;margin-top:32px}
+.wiki-image{background:none;padding:0;border:0;text-align:left;min-width:0;display:flex;flex-direction:column}
+.wiki-gallery .wiki-image>img{width:100%;height:190px;object-fit:cover;border-radius:5px}
+.wiki-image>span{display:block;font-size:9px;letter-spacing:.09em;text-transform:uppercase;color:#8397ac;margin-top:11px}
+.wiki-image:hover>span{color:#0057a8}
+.wiki-gallery-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+.wiki-gallery-strip .wiki-image>img{height:210px}
+.wiki-gallery-mosaic{grid-template-columns:1.3fr 1fr;grid-template-rows:repeat(2,minmax(0,1fr));gap:17px}
+.wiki-gallery-mosaic>.wiki-image:first-child{grid-row:span 2}
+.wiki-gallery-mosaic .wiki-image>img{flex:1;min-height:0;height:150px}
+.wiki-gallery-mosaic>.wiki-image:first-child>img{height:340px}
+.wiki-gallery-quad{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 15px}
+.wiki-gallery-quad .wiki-image>img{height:180px}
+.wiki-section.wiki-title-moment{padding-top:95px;padding-bottom:100px}
+.wiki-title-moment>.eyebrow{font-size:10px;margin-bottom:25px}
+.wiki-section.wiki-title-moment>h2{font-size:clamp(54px,6.4vw,98px);line-height:.98;letter-spacing:-.07em;color:#0057a8;max-width:12ch}
+.wiki-title-moment>p{max-width:580px;margin-top:30px;font-size:17px;line-height:1.8}
+.wiki-section.wiki-closing-moment{background:#0057a8;color:#fff;padding:55px 45px;margin-top:45px;border-radius:7px}
+.wiki-closing-moment>.eyebrow{color:#b9dcf9}
+.wiki-section.wiki-closing-moment>h2{color:#fff}
+.wiki-closing-moment>p{color:#d2e8f9}
+#wiki-lightbox>img{width:100%;height:auto;max-height:72dvh;object-fit:contain}
+@media(max-width:800px){
+.wiki-gallery{gap:11px;margin-top:27px}
+.wiki-gallery-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+.wiki-gallery-strip .wiki-image>img{height:150px}
+.wiki-gallery-mosaic{grid-template-columns:1fr 1fr;gap:14px}
+.wiki-gallery-mosaic .wiki-image>img{height:110px}
+.wiki-gallery-mosaic>.wiki-image:first-child>img{height:245px}
+.wiki-gallery-quad .wiki-image>img{height:125px}
+.wiki-image>span{font-size:8px;letter-spacing:.05em;line-height:1.5;margin-top:8px}
+.wiki-section.wiki-title-moment{padding-top:75px;padding-bottom:75px}
+.wiki-section.wiki-title-moment>h2{font-size:57px;max-width:11ch}
+.wiki-title-moment>p{font-size:16px;line-height:1.7;margin-top:26px}
+.wiki-section.wiki-closing-moment{padding:40px 26px;margin-top:30px}
+}
