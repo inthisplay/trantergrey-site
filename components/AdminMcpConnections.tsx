@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import styles from './AdminMcpConnections.module.css';
 
 type Member = { email: string; nickname: string };
 type Invitation = Member & { id: string; createdAt: string; expiresAt: number; redeemedAt: string | null; revokedAt: string | null; lastUsedAt: string | null; connectionCount: number };
 type OwnerConnection = { id: string; createdAt: number; lastUsedAt: number | null };
-type Data = { members: Member[]; invitations: Invitation[]; ownerConnections: OwnerConnection[] };
+type Data = { members: Member[]; invitations: Invitation[]; latestInvitations: Invitation[]; ownerConnections: OwnerConnection[] };
 const endpoint = 'https://trantergrey-deck-mcp-trial.t-jackson.workers.dev/mcp';
 const setupPrompt = `You are my TranterGrey connection setup guide. Help me connect my own ChatGPT account to our team's TranterGrey MCP server, then verify that it works without changing company data. Tyler sent me a separate invitation code. This guide describes our deployed integration as of November 21, 2026.
 
@@ -90,7 +90,6 @@ async function api(body?: Record<string, unknown>) {
 }
 export function AdminMcpConnections() {
   const [data, setData] = useState<Data | null>(null);
-  const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -101,8 +100,8 @@ export function AdminMcpConnections() {
     try { await navigator.clipboard.writeText(value); setNotice(`${label} copied.`); }
     catch { setError('Copy was blocked by your browser. Select the text and copy it manually.'); }
   }
-  async function invite(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(''); setNotice(''); setIssued(null);
+  async function invite(email: string) {
+    setBusy(true); setError(''); setNotice(''); setIssued(null);
     try {
       const result = await api({ action: 'invite', email, requestId: crypto.randomUUID() });
       setIssued(result); setNotice('Code created. Copy it now; it is only displayed once.'); await load();
@@ -116,19 +115,28 @@ export function AdminMcpConnections() {
     catch(e) { setError(e instanceof Error ? e.message : 'Unable to revoke access.'); }
     finally { setBusy(false); }
   }
+  // Keep directory identity stable while invitations and OAuth grants rotate.
+  // Latest-per-person status is independent of the bounded invitation history.
+  const teammates = new Map<string, Member & { invitations: Invitation[] }>();
+  for (const member of data?.members || []) teammates.set(member.email.toLowerCase(), { ...member, invitations: [] });
+  for (const invitation of [...(data?.latestInvitations || []), ...(data?.invitations || [])]) {
+    const key = invitation.email.toLowerCase();
+    if (!teammates.has(key)) teammates.set(key, { email: invitation.email, nickname: invitation.nickname, invitations: [] });
+    const invitations = teammates.get(key)!.invitations;
+    if (!invitations.some(existing => existing.id === invitation.id)) invitations.push(invitation);
+  }
+  function status(invitation: Invitation) {
+    return invitation.revokedAt ? 'Revoked' : invitation.redeemedAt ? invitation.connectionCount > 0 ? 'Connected' : 'Disconnected — update code to reconnect' : invitation.expiresAt <= Date.now()/1000 ? 'Expired' : 'Waiting to connect';
+  }
   return <section className={`admin-team-directory-panel ${styles.panel}`} aria-labelledby="ai-connections-title">
     <header><div><p className="eyebrow">Private access controls</p><h2 id="ai-connections-title">AI connections</h2></div><button type="button" disabled={busy} onClick={() => { setError(''); void load().catch(e => setError(e.message)); }}>Refresh</button></header>
-    <p className="admin-team-directory-intro">Invite teammates to use TranterGrey in ChatGPT. Connections can use 24 core tools and two optional notification tools, including moving cards and editing or deleting client notes and to-dos. Only your owner login can manage invitations here.</p>
+    <p className="admin-team-directory-intro">Invite teammates to use TranterGrey in ChatGPT. Connections can work with Deck, videos and Client HQ, with additional consent for notifications and Pitch Pages. Only your owner login can manage invitations here.</p>
     <p><a className="admin-back" href="/admin/chatgpt-setup">Open the teammate setup guide</a></p>
     {error && <p className="admin-team-directory-error" role="alert">{error}</p>}
     {notice && <p className="admin-team-directory-notice" role="status">{notice}</p>}
     {!data ? <p>{error ? 'Connection controls are unavailable.' : 'Loading AI connections…'}</p> : <>
-      <form className={styles.invite} onSubmit={event => void invite(event)}>
-        <label htmlFor="ai-teammate">Teammate<select id="ai-teammate" required value={email} onChange={e => setEmail(e.target.value)}><option value="">Choose from team directory</option>{data.members.map(member => <option key={member.email} value={member.email}>{member.nickname} — {member.email}</option>)}</select></label>
-        <button type="submit" disabled={busy || !email}>{busy ? 'Working…' : 'Generate one-time code'}</button>
-      </form>
       {!data.members.length && <p>Add a person to Team names above, then refresh this section.</p>}
-      <p className={styles.hint}>Text the code directly to its intended teammate. Anyone with an unused code can connect under that invitation’s name. Codes expire after 7 days; connected access renews automatically until revoked.</p>
+      <p className={styles.hint}>Generate or update a teammate’s one-time code below, then send it directly to them. Codes expire after 7 days. Updating a code keeps existing connected access working; revoke an old connection from that teammate’s history when it is no longer needed.</p>
       {issued && <div className={styles.issued}>
         <strong>Code for {issued.invitation.nickname}</strong>
         <label htmlFor="ai-invitation-code">One-time access code<input id="ai-invitation-code" readOnly autoComplete="off" value={issued.code} onFocus={e => e.currentTarget.select()} /></label>
@@ -136,10 +144,27 @@ export function AdminMcpConnections() {
         <p>Unused code expires {date(issued.invitation.expiresAt)}. It cannot be retrieved after you leave this page.</p>
       </div>}
       <details className={styles.instructions}><summary>Setup prompt to share</summary><p>Send this separately from their code. No emails or messages are sent by this page.</p><textarea readOnly aria-label="Setup prompt" rows={9} value={setupPrompt} /><button type="button" onClick={() => void copy(setupPrompt, 'Setup prompt')}>Copy setup prompt</button></details>
-      <h3>Teammate invitations</h3>
-      {!data.invitations.length ? <p>No invitations yet.</p> : <ul className={styles.list}>{data.invitations.map(invitation => {
-        const status = invitation.revokedAt ? 'Revoked' : invitation.redeemedAt ? invitation.connectionCount > 0 ? 'Connected' : 'Disconnected — issue a new code' : invitation.expiresAt <= Date.now()/1000 ? 'Expired' : 'Waiting to connect';
-        return <li key={invitation.id}><div><strong>{invitation.nickname}</strong><span>{invitation.email}</span><span className={styles.status}>{status}</span><small>Created {date(invitation.createdAt)} · Last used {date(invitation.lastUsedAt)}</small></div>{!invitation.revokedAt && <button disabled={busy} type="button" onClick={() => void revoke(invitation.id)}>Revoke access</button>}</li>;
+      <h3>Teammate connections</h3>
+      {!teammates.size ? <p>No teammates yet.</p> : <ul className={styles.list}>{[...teammates.values()].map(member => {
+        const [latest, ...history] = member.invitations;
+        const previousConnected = history.some(invitation => !invitation.revokedAt && invitation.connectionCount > 0);
+        const inDirectory = data.members.some(choice => choice.email.toLowerCase() === member.email.toLowerCase());
+        return <li key={member.email} className={styles.teammate}><div className={styles.teammateHeader}><div>
+          <strong>{member.nickname}</strong><span>{member.email}</span>
+          <span className={styles.status}>{latest ? status(latest) : 'Not invited'}</span>
+          {latest && <small>Latest code created {date(latest.createdAt)} · Last used {date(latest.lastUsedAt)}</small>}
+          {previousConnected && <small>A previous connection is still active.</small>}
+        </div><div className={styles.actions}>
+          {inDirectory && <button disabled={busy} type="button" onClick={() => void invite(member.email)}>{latest ? 'Update code' : 'Generate code'}</button>}
+          {latest && !latest.revokedAt && <button disabled={busy} type="button" onClick={() => void revoke(latest.id)}>Revoke access</button>}
+        </div></div>
+          {history.length > 0 && <details className={styles.history}><summary>Previous invitations ({history.length})</summary>
+            <p className={styles.hint}>History is drawn from the latest 200 invitations across the team. Updating a code does not revoke earlier access.</p>
+            {history.map(invitation => <div key={invitation.id} className={styles.historyEntry}><div><span className={styles.status}>{status(invitation)}</span><small>Created {date(invitation.createdAt)} · Last used {date(invitation.lastUsedAt)}</small></div>
+              {!invitation.revokedAt && <button disabled={busy} type="button" onClick={() => void revoke(invitation.id)}>Revoke old access</button>}
+            </div>)}
+          </details>}
+        </li>;
       })}</ul>}
       <h3>Your owner connections</h3><p className={styles.hint}>These use your original private owner code. Teammate invitations do not affect them.</p>
       {!data.ownerConnections.length ? <p>No active owner connections.</p> : <ul className={styles.list}>{data.ownerConnections.map(connection => <li key={connection.id}><div><strong>Owner connection · {connection.id.slice(0,8)}</strong><small>Connected {date(connection.createdAt)} · Last used {date(connection.lastUsedAt)}</small></div><button disabled={busy} type="button" onClick={() => void revoke(connection.id, true)}>Revoke connection</button></li>)}</ul>}

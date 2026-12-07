@@ -13,15 +13,21 @@ export async function onRequest({ request, env }: Context) {
   if (!db) return reply({ error: 'AI connection storage is not configured.' }, 503);
   try {
     if (request.method === 'GET') {
-      const [members, invitations, connections] = await Promise.all([
+      const [members, invitations, connections, latestInvitations] = await Promise.all([
         env.TG_DATA.prepare('SELECT email,nickname FROM admin_team_directory ORDER BY nickname COLLATE NOCASE').all(),
         db.prepare(`SELECT i.id,i.email,i.nickname,i.created_at AS createdAt,i.expires_at AS expiresAt,i.redeemed_at AS redeemedAt,i.revoked_at AS revokedAt,i.last_used_at AS lastUsedAt,
           (SELECT COUNT(*) FROM oauth_records s WHERE s.kind='session' AND json_extract(s.data,'$.invitationId')=i.id) AS connectionCount
           FROM mcp_invitations i ORDER BY i.created_at DESC LIMIT 200`).all(),
         db.prepare(`SELECT id,json_extract(data,'$.createdAt') AS createdAt,json_extract(data,'$.lastUsedAt') AS lastUsedAt
           FROM oauth_records WHERE kind='session' AND json_extract(data,'$.invitationId') IS NULL ORDER BY json_extract(data,'$.createdAt') DESC LIMIT 100`).all(),
+        db.prepare(`SELECT i.id,i.email,i.nickname,i.created_at AS createdAt,i.expires_at AS expiresAt,i.redeemed_at AS redeemedAt,i.revoked_at AS revokedAt,i.last_used_at AS lastUsedAt,
+          (SELECT COUNT(*) FROM oauth_records s WHERE s.kind='session' AND json_extract(s.data,'$.invitationId')=i.id) AS connectionCount
+          FROM mcp_invitations i WHERE NOT EXISTS (
+            SELECT 1 FROM mcp_invitations newer WHERE lower(newer.email)=lower(i.email)
+            AND (newer.created_at>i.created_at OR (newer.created_at=i.created_at AND newer.rowid>i.rowid))
+          ) ORDER BY i.nickname COLLATE NOCASE`).all(),
       ]);
-      return reply({ members: members.results, invitations: invitations.results, ownerConnections: connections.results });
+      return reply({ members: members.results, invitations: invitations.results, ownerConnections: connections.results, latestInvitations: latestInvitations.results });
     }
     if (request.method !== 'POST') return reply({ error: 'Use GET or POST.' }, 405);
     if (Number(request.headers.get('content-length')) > 4096) return reply({ error: 'Request too large.' }, 413);

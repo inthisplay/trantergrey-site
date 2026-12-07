@@ -506,6 +506,27 @@ test('only access owner can manage invitations; codes are returned once and hash
   assert.equal((await api({action:'revoke-invitation',id:invitation.id},'teammate')).status,403);
 });
 
+test('latest teammate invitation survives history truncation and equal creation timestamps',async t=>{
+  const f=fixture(t),api=management(f);
+  const first=await (await api({action:'invite',email:'taylor@trantergrey.com',requestId:crypto.randomUUID()})).json();
+  f.auth.prepare("UPDATE mcp_invitations SET created_at='2020-01-01T00:00:00.000Z' WHERE id=?").run(first.invitation.id);
+  const insert=f.auth.prepare('INSERT INTO mcp_invitations(id,email,nickname,code_hash,created_at,expires_at) VALUES(?,?,?,?,?,?)');
+  for(let i=0;i<201;i++) insert.run(crypto.randomUUID(),'other@trantergrey.com','Other','hash-'+i,'2026-12-07T00:00:00.000Z',2000000000);
+  const tieId=crypto.randomUUID();
+  insert.run(tieId,'OTHER@trantergrey.com','Other','tie','2026-12-07T00:00:00.000Z',2000000000);
+  const listed=await (await api()).json();
+  assert.equal(listed.invitations.length,200);
+  assert.ok(!listed.invitations.some(row=>row.id===first.invitation.id));
+  assert.equal(listed.latestInvitations.length,2);
+  assert.equal(listed.latestInvitations.find(row=>row.email==='taylor@trantergrey.com').id,first.invitation.id);
+  assert.equal(listed.latestInvitations.find(row=>row.nickname==='Other').id,tieId);
+  assert.ok(!JSON.stringify(listed.latestInvitations).includes('code_hash'));
+  const replacement=await (await api({action:'invite',email:'taylor@trantergrey.com',requestId:crypto.randomUUID()})).json();
+  const after=await (await api()).json();
+  assert.equal(after.latestInvitations.find(row=>row.email==='taylor@trantergrey.com').id,replacement.invitation.id);
+  assert.equal(f.auth.prepare('SELECT revoked_at FROM mcp_invitations WHERE id=?').get(first.invitation.id).revoked_at,null);
+});
+
 test('teammate code is single-use, grants survive renewal, actions identify teammate, owner revokes independently',async t=>{
   const f=fixture(t),api=management(f),owner=await f.token();
   const invitation=await (await api({action:'invite',email:'taylor@trantergrey.com',requestId:crypto.randomUUID()})).json();

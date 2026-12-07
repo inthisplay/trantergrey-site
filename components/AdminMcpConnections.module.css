@@ -19,3 +19,12 @@
 .list small, .list span { font-size: .85rem; color: rgba(245,242,237,.65); }
 .list .status { color: #78c4c7; font-weight: 600; }
 @media (max-width: 640px) { .invite { align-items: stretch; flex-direction: column; } .list li { align-items: start; flex-direction: column; } .panel header { gap: 1rem; } }
+
+.list li.teammate { display: block; }
+.list .teammateHeader, .historyEntry { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.teammateHeader > div:first-child, .historyEntry > div { display: grid; gap: .35rem; min-width: 0; }
+.teammateHeader .actions { flex-shrink: 0; }
+.history { margin-top: 1rem; }
+.history summary { cursor: pointer; font-size: .85rem; color: rgba(245,242,237,.65); }
+.historyEntry { padding: .85rem 0; border-top: 1px solid rgba(245,242,237,.12); }
+@media (max-width: 640px) { .list .teammateHeader, .historyEntry { align-items: start; flex-direction: column; } }
