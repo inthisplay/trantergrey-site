@@ -1,4 +1,5 @@
 import { page, validPath, type Storage } from './commands';
+import { micrositeFrameAncestors } from './frame-ancestors';
 
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 const common = { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' };
@@ -17,7 +18,7 @@ export async function publicResponse(request: Request, env: Storage, wrapperOrig
   if (wrapper) {
     const src = `${contentOrigin}/s/${p.slug}/${path}${escape(url.search)}`;
     const html = `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(p.title)}</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}iframe{display:block}</style></head><body><iframe title="${escape(p.title)}" sandbox="allow-scripts" referrerpolicy="no-referrer" src="${src}"></iframe></body></html>`;
-    return new Response(request.method === 'HEAD' ? null : html, { headers: { ...common, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; frame-src ${contentOrigin}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'` } });
+    return new Response(request.method === 'HEAD' ? null : html, { headers: { ...common, 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; frame-src ${contentOrigin}; frame-ancestors ${micrositeFrameAncestors(wrapperOrigin)}; base-uri 'none'; form-action 'none'` } });
   }
   // Never expose bucket/version keys, even for historical versions. Every asset checks publication.
   const v = await env.MICROSITE_DATA.prepare('SELECT manifest FROM microsite_versions WHERE id=? AND page_id=?').bind(p.version, p.id).first<{ manifest: string }>();
@@ -26,6 +27,6 @@ export async function publicResponse(request: Request, env: Storage, wrapperOrig
   const object = await env.MICROSITE_FILES.get(`${p.id}/${p.version}/${path}`); if (!object) return missing();
   return new Response(request.method === 'HEAD' ? null : object.body, { headers: { ...common, 'Content-Type': file.type,
     'Access-Control-Allow-Origin': '*', // Public proof assets only; enables modules from opaque sandbox origin.
-    'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.mux.com; font-src 'self'; media-src 'self'; frame-src https://player.mux.com https://www.youtube-nocookie.com; connect-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${wrapperOrigin}`,
+    'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.mux.com; font-src 'self'; media-src 'self'; frame-src https://player.mux.com https://www.youtube-nocookie.com; connect-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${micrositeFrameAncestors(wrapperOrigin)}`,
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' } });
 }

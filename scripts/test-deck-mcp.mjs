@@ -11,7 +11,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const temp = await mkdtemp(join(tmpdir(), 'tg-deck-mcp-'));
-await build({ entryPoints: ['functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
+await build({ entryPoints: ['functions/_lib/microsites/render.ts','functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
+const {publicResponse}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/render.mjs')));
 const {micrositeHttp}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/http.mjs')));
 const contentWorker=(await import(pathToFileURL(join(temp,'workers/microsite-content/index.mjs')))).default;
 const micrositeSchema=await readFile('workers/microsite-content/schema.sql','utf8');
@@ -1026,12 +1027,28 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
  const previewEnv={MICROSITE_DATA:f.env.MICROSITE_DATA,MICROSITE_FILES:f.env.MICROSITE_FILES,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
  const securePreview=await contentWorker.fetch(new Request(saved._meta.preview.url),previewEnv);assert.equal(securePreview.status,200);assert.match(securePreview.headers.get('Permissions-Policy'),/microphone=\(\)/);
+ const previewPolicy=securePreview.headers.get('Content-Security-Policy');
+ assert.match(previewPolicy,/frame-ancestors https:\/\/trantergrey\.com https:\/\/www\.trantergrey\.com https:\/\/chatgpt\.com/);
+ assert.ok(previewPolicy.includes('sandbox allow-scripts;'));assert.ok(!previewPolicy.includes('allow-same-origin'));
  const pub={draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true};
  f.micro.exec("CREATE TRIGGER fail_publish BEFORE INSERT ON microsite_audit WHEN NEW.action='publish' BEGIN SELECT RAISE(ABORT,'fixture');END");
  assert.equal((await a.call('publish_page_draft',pub)).isError,true);assert.equal(f.micro.prepare('SELECT page_id FROM microsite_drafts').get().page_id,null);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
  f.micro.exec('DROP TRIGGER fail_publish');const first=await a.call('publish_page_draft',pub);assert.ok(!first.isError,JSON.stringify(first));const page=JSON.parse(first.content[0].text);assert.equal(page.url,'https://trantergrey.com/p/release-fixture/');
  const retry=await a.call('publish_page_draft',pub);assert.equal(JSON.parse(retry.content[0].text).id,page.id);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,1);
- assert.equal((await contentWorker.fetch(new Request('https://content.test/s/release-fixture/index.html'),previewEnv)).status,200);
+ const publishedContent=await contentWorker.fetch(new Request('https://content.test/s/release-fixture/index.html'),previewEnv);
+ assert.equal(publishedContent.status,200);
+ assert.match(publishedContent.headers.get('Content-Security-Policy'),/frame-ancestors https:\/\/trantergrey\.com https:\/\/www\.trantergrey\.com$/);
+ assert.ok(publishedContent.headers.get('Content-Security-Policy').includes('sandbox allow-scripts;'));
+ for(const origin of ['https://trantergrey.com','https://www.trantergrey.com']) {
+   const wrapper=await publicResponse(new Request(origin+'/p/release-fixture/'),previewEnv,origin,previewEnv.CONTENT_ORIGIN);
+   assert.equal(wrapper.status,200);
+   assert.match(wrapper.headers.get('Content-Security-Policy'),/frame-ancestors https:\/\/trantergrey\.com https:\/\/www\.trantergrey\.com;/);
+   assert.ok(!wrapper.headers.get('Content-Security-Policy').includes('*.trantergrey.com'));
+   assert.match(await wrapper.text(),/sandbox="allow-scripts"/);
+ }
+ const otherWrapper=await publicResponse(new Request('https://other.test/p/release-fixture/'),previewEnv,'https://other.test',previewEnv.CONTENT_ORIGIN);
+ assert.match(otherWrapper.headers.get('Content-Security-Policy'),/frame-ancestors https:\/\/other\.test;/);
+ assert.equal((await contentWorker.fetch(new Request('https://evil.test/s/release-fixture/index.html'),previewEnv)).status,403);
  const latest=(await a.call('get_page_draft',{draftId:draft.id})).structuredContent.draft;assert.equal(latest.page_id,page.id);
  const updated=await a.call('save_page_draft',{...input,requestId:crypto.randomUUID(),draftId:draft.id,expectedRevision:draft.revision,files:[{path:'index.html',content:'<h1>Edited draft</h1>'}]});assert.ok(!updated.isError);const next=updated.structuredContent.draft;
  assert.equal((await a.call('publish_page_draft',{...pub,requestId:crypto.randomUUID(),expectedRevision:next.revision})).isError,true);

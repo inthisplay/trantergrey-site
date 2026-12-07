@@ -1,4 +1,5 @@
 import {readSourceJson} from './source-storage';
+import { micrositeFrameAncestors } from './frame-ancestors';
 import type { Storage } from './commands';
 import { hash, type DraftFile } from './drafts';
 import { compileDraft } from './preview-document';
@@ -14,7 +15,7 @@ export async function draftPreviewResponse(request: Request, env: Storage) {
   try {
     const html = compileDraft(await readSourceJson<DraftFile[]>(env,row.files_json), url.searchParams.get('path') ?? 'index.html', row.channel, url.href);
     return new Response(request.method === 'HEAD' ? null : html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
-      'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://image.mux.com; font-src data:; media-src data:; frame-src https://player.mux.com https://www.youtube-nocookie.com; connect-src 'none'; object-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors ${env.MICROSITE_ORIGIN} https://chatgpt.com https://*.chatgpt.com https://*.oaiusercontent.com https://*.openai.com`,
+      'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https://image.mux.com; font-src data:; media-src data:; frame-src https://player.mux.com https://www.youtube-nocookie.com; connect-src 'none'; object-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors ${micrositeFrameAncestors(env.MICROSITE_ORIGIN)} https://chatgpt.com https://*.chatgpt.com https://*.oaiusercontent.com https://*.openai.com`,
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' } });
   } catch { return new Response('Draft preview cannot render this file. Use bundled local assets and refresh the draft.', { status: 422, headers }); }
 }

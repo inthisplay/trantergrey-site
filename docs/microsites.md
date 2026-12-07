@@ -46,7 +46,7 @@ requestId/input returns the original result without a duplicate page.
 ## Admin management
 
 Verified website admins can list all team drafts and published/unpublished
-pages, rename a page, change its checked URL, copy its URL, open private previews, publish saved drafts, create an edit draft from
+pages, view inline previews of published pages, rename a page, change its checked URL, copy its URL, open private previews, publish saved drafts, create an edit draft from
 an existing page, unpublish and publish a retained version. An unpublish stops
 both the `/p/` wrapper and its assets. Version restoration publishes immediately
 after confirmation. Creation and source editing remain in ChatGPT; the admin
@@ -124,6 +124,14 @@ Published URLs are `https://trantergrey.com/p/<slug>/`. Pages Functions serves
 only a trusted wrapper; generated content runs on
 `https://trantergrey-microsite-content.t-jackson.workers.dev` in an iframe with
 `sandbox="allow-scripts"`, no same-origin permission, and a restrictive CSP.
+Published wrappers, generated content and private draft previews allow framing
+from the exact two production website origins, `https://trantergrey.com` and
+`https://www.trantergrey.com`. Both hostnames serve the admin; allowing only the
+apex domain blocks previews and public pages reached through `www`. The admin
+embeds the trusted `/p/` wrapper for published previews; the wrapper applies the
+sandbox to generated content. Unrelated hosts remain excluded, and the existing
+ChatGPT frame origins for private drafts are preserved.
+
 The content Worker has only dedicated microsite D1/R2 bindings and a narrow
 service binding that checks preview validity against the primary MCP. It has
 no Deck/client database, OAuth database or Mux credentials. Preview validation
