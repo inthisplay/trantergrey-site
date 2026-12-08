@@ -1,13 +1,57 @@
 # Video sizing and ratio-group rules
 
 Every branded/unbranded watch page, collection preview and modal uses the shared
-`SoloVideoPlayer`. Public branded and unbranded watch presentations share a 1600px maximum width
+`SoloVideoPlayer`. Public branded and unbranded watch presentations share a
+1600px maximum width
 and `min(50rem,80dvh)` canvas height, including pages with client logos. This
 intentionally replaces the former unbranded-only 1180px/60svh limits to match the
 public layout. Compact and modal caps remain specific to their available canvas.
-Solo views fit the source
-aspect ratio to BOTH measured canvas dimensions. Never let page copy, buttons,
+Solo views fit the source aspect ratio to BOTH measured canvas dimensions. Never let page copy, buttons,
 logos, or theme changes narrow that measurement or stretch/crop the video.
+
+## Page layout contract
+
+The branded public watch page is the layout reference for unbranded watch pages.
+These rules apply to solo videos, all ratio groups, and collection pages/previews:
+
+- **Actions:** Copy URL and Download (Download all for collections) belong at the
+  top-right of the page, in the shared `WatchHeaderLayout` through
+  `WatchHeaderActions`. They are independent of the visible player width and
+  must not move when switching ratios. The earlier request to constrain buttons
+  to the video edges was superseded by this header placement.
+- **Unbranded theme:** Always white, including when the browser/system prefers
+  dark mode. Use dark page text, buttons and menus, and a centered client logo
+  when available. Hide TranterGrey branding, homepage navigation and the branded
+  footer. Do not apply the white theme to branded pages. Player overlays retain
+  the contrast needed over video.
+- **Ratio selector:** Center the label and controls above the media using the
+  public page's shared spacing and click targets. Do not restore the smaller,
+  left-aligned unbranded selector.
+- **Titles:** Unbranded titles, descriptions and collection links align with the
+  measured visible video/composition edges. This alignment changes surrounding
+  copy only; never use that narrower width to measure the player canvas.
+- **Canvas parity:** Branding and client logos must not introduce different
+  player width/height caps. Match the public canvas on the same viewport, while
+  retaining the independent compact/modal limits.
+- **Shadows:** Use soft video shadows on unbranded pages. All video shadows must
+  paint without rectangular clipping in solo views, every ratio group and modal
+  previews, on both themes. The shared media region, preview wrapper and modal
+  body allow visible overflow; the inner video surface contains video content.
+  Do not solve shadow clipping by stretching media or changing fitted geometry.
+
+## Validation before release
+
+Check desktop, phone and short landscape viewports, with/without a client logo,
+on initial load, resize and All/individual-ratio switching. Compare branded and
+unbranded media dimensions at the same viewport for solo and all four groups.
+Check header buttons and download menus stay accessible, titles remain aligned,
+shadows have no hard clipping boundary, and there is no horizontal page overflow.
+Include collection downloads and modal previews when shared wrappers change.
+
+Run `node scripts/test-ratio-group-layout.mjs` and
+`npm run check:cloudflare-release`. The geometry tests protect ratios and fit;
+browser checks are still required for headers, copy alignment and shadow paint.
+Presentation-only changes do not require API/MCP endpoints or a Worker deployment.
 
 ## Original local test pages
 

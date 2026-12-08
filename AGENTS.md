@@ -93,3 +93,14 @@ multi-ratio layouts. Keep all four combinations' proportions and transitions.
 In particular, 16:9 + 9:16 uses the stable 1100px viewport-width breakpoint and
 reserves portrait height before fitting the stack; it must never become a tiny
 leftover tile. Run `node scripts/test-ratio-group-layout.mjs` for group changes.
+
+The public watch page is the layout reference for unbranded watch pages. Before
+any video layout, theme, header, title or shadow change, read
+`docs/video-sizing.md` (including its page layout contract). Copy URL and Download
+belong in the shared top-right page header, independent of player width;
+unbranded titles and collection links remain aligned to the visible video edges.
+Keep ratio selectors centered with public-page sizing. All video shadows must
+paint without clipping in solo, ratio-group and modal views. Preserve clipping on
+inner video surfaces rather than parent canvases. These layout requirements are
+invariants alongside the sizing rules above; deliberate changes require explicit
+user direction, documentation and responsive browser checks.
