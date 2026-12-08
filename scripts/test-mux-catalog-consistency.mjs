@@ -171,3 +171,44 @@ test('a refresh retries when a save invalidates its input revision', async t => 
   assert.equal(f.calls(), 3, 'one initial scan and two attempts for the racing refresh');
   assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).assets[0].title, 'Saved while refreshing');
 });
+
+test('replacement originals disappear from cached listings, pagination, facets and fuzzy searches but remain readable by ID', async t => {
+ const f=fixture(t);
+ t.mock.method(globalThis,'fetch',async()=>Response.json({data:['asset','new','unrelated'].map((id,index)=>({id,status:'ready',created_at:1700000000+index,meta:{name:'Matching title'},playback_ids:[{id:'play'+id,policy:'public'}]}))}));
+ f.db.exec(`INSERT INTO mux_asset_metadata VALUES('asset','Retired client','Retired original','[]','published',3,1,'now'),('new','Current client','Matching title','[]','published',NULL,1,'now'),('unrelated','Current client','Matching title','[]','unreviewed',NULL,1,'now')`);
+ const before=await library.readMuxLibraryBrowsePage(f.env,{});assert.equal(before.total,3);
+ const generation=f.db.prepare("SELECT refresh_id FROM mux_library_browse_state WHERE id='library'").get().refresh_id;
+ // The ledger has no index trigger: simulate a published pre-fix index.
+ f.db.prepare('INSERT INTO mux_asset_replacements VALUES(?,?,?,?,?)').run('asset','new','{}','fixture','now');
+ const page=await library.readMuxLibraryBrowsePage(f.env,{limit:1});
+ assert.equal(f.db.prepare("SELECT refresh_id FROM mux_library_browse_state WHERE id='library'").get().refresh_id,generation);
+ assert.equal(page.total,2);assert.equal(page.nextCursor,1);
+ assert.equal(page.facets.statusCounts.all,2);assert.equal(page.facets.statusCounts.published,1);assert.equal(page.facets.statusCounts.unreviewed,1);
+ assert.deepEqual(page.facets.clients,['All','Current client']);
+ assert.deepEqual(page.facets.thumbnailCounts,{needsThumbnail:2,customThumbnail:0});
+ const next=await library.readMuxLibraryBrowsePage(f.env,{limit:1,cursor:page.nextCursor});
+ assert.equal(next.assets.length,1);assert.equal(next.nextCursor,null);assert.notEqual(next.assets[0].id,page.assets[0].id);
+ assert.equal((await library.readMuxLibraryBrowsePage(f.env,{query:'Retired original'})).total,0);
+ assert.ok((await mux.getMuxLibraryAssets(f.env)).some(asset=>asset.id==='asset'),'raw recovery media stays in the snapshot');
+ const active=await library.readEnrichedMuxLibrary(f.env);
+ assert.equal(active.assets.find(asset=>asset.id==='new').replacesAssetId,'asset');
+ assert.deepEqual(active.assets.map(asset=>asset.id).sort(),['new','unrelated'],'equal titles must not deduplicate unrelated assets');
+ const exact=await library.readMuxBrowseAssetsById(f.env,['asset']);assert.equal(exact[0].replacedByAssetId,'new');
+ const all=await library.readEnrichedMuxLibrary(f.env,{includeReplaced:true});assert.equal(all.assets.find(asset=>asset.id==='asset').replacedByAssetId,'new');
+ await library.invalidateMuxBrowseIndex(f.env);
+ assert.equal((await library.readMuxLibraryBrowsePage(f.env,{})).total,2);
+ assert.equal((await library.readMuxBrowseAssetsById(f.env,['asset']))[0].replacedByAssetId,'new','a rebuild must keep exact recovery access');
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_asset_deletions').get().n,0,'replacement filtering never deletes or tombstones media');
+});
+
+test('replacement chains retain only the final version in ordinary reads',async t=>{
+ const f=fixture(t);
+ t.mock.method(globalThis,'fetch',async()=>Response.json({data:['asset','new','latest'].map(id=>({id,status:'ready',created_at:1,playback_ids:[{id:'play'+id,policy:'public'}]}))}));
+ f.db.prepare('INSERT INTO mux_asset_replacements VALUES(?,?,?,?,?)').run('asset','new','{}','fixture','now');
+ f.db.prepare('INSERT INTO mux_asset_replacements VALUES(?,?,?,?,?)').run('new','latest','{}','fixture','now');
+ assert.deepEqual((await library.readEnrichedMuxLibrary(f.env)).assets.map(asset=>asset.id),['latest']);
+ assert.equal((await library.readMuxLibraryBrowsePage(f.env,{})).facets.statusCounts.all,1);
+ const originals=await library.readMuxBrowseAssetsById(f.env,['asset','new']);
+ assert.equal(originals.find(asset=>asset.id==='asset').replacedByAssetId,'new');
+ assert.equal(originals.find(asset=>asset.id==='new').replacedByAssetId,'latest');
+});

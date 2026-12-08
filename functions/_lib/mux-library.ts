@@ -9,6 +9,8 @@ import type { VideoProject, VideoProjectCollection } from '../../lib/video-proje
 import publishedLibrarySeed from '../../lib/published-vimeo-library.json';
 
 const browseIndexLifetimeMs = Number.POSITIVE_INFINITY;
+// Apply to reads as well as rebuilds: existing indexes can still contain originals.
+const currentBrowseAsset = 'NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=b.asset_id) AND NOT EXISTS (SELECT 1 FROM mux_asset_replacements r WHERE r.asset_id=b.asset_id)';
 type BrowseStateRow = { refresh_id: string | null; refreshed_at: string | null; asset_count: number; revision: number };
 type BrowseAssetRow = { asset_id: string; value: string };
 type BrowseFacetRow = { client: string; count: number };
@@ -68,7 +70,7 @@ async function writeBrowseIndex(env: AdminEnvironment, assets: MatchedMuxLibrary
   }
   await env.TG_DATA.prepare(`INSERT INTO mux_library_browse_state (id, refresh_id, refreshed_at, asset_count, revision) SELECT ?, ?, ?, ?, ? WHERE (SELECT revision FROM mux_catalog_control WHERE id='library') = ?
     ON CONFLICT(id) DO UPDATE SET refresh_id=excluded.refresh_id, refreshed_at=excluded.refreshed_at, asset_count=excluded.asset_count, revision=excluded.revision`)
-    .bind('library', refreshId, refreshedAt, assets.length, revision, revision).run();
+    .bind('library', refreshId, refreshedAt, assets.filter(asset => !asset.replacedByAssetId).length, revision, revision).run();
   await cleanupCatalogSnapshots(env, Math.max(2000, assets.length));
 }
 
@@ -79,7 +81,7 @@ async function ensureBrowseIndex(env: AdminEnvironment) {
   // A publication is conditional on every input still having the same revision.
   for (let attempt = 0; attempt < 3; attempt++) {
     const revision = await muxCatalogRevision(env);
-    const library = await readEnrichedMuxLibrary(env, { allowStale: true });
+    const library = await readEnrichedMuxLibrary(env, { allowStale: true, includeReplaced: true });
     await writeBrowseIndex(env, library.assets, library.projects, library.collections, revision);
     const current = await browseIndexFresh(env);
     if (current) return current;
@@ -96,7 +98,7 @@ export async function invalidateMuxBrowseIndex(env: AdminEnvironment) {
 export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: MuxBrowseFilters) {
   const state = await ensureBrowseIndex(env);
   if (!state?.refresh_id) throw new Error('The Mux browse index could not be prepared.');
-  const where = ['b.refresh_id = ?', 'NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=b.asset_id)']; const values: unknown[] = [state.refresh_id];
+  const where = ['b.refresh_id = ?', currentBrowseAsset]; const values: unknown[] = [state.refresh_id];
   const fts = ftsQuery(filters.query || '');
   if (fts) { where.push('s.refresh_id = ? AND s.search_text MATCH ?'); values.push(state.refresh_id, fts); }
   if (filters.client && filters.client !== 'All') { where.push('b.client = ?'); values.push(filters.client); }
@@ -128,13 +130,13 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
     assets = matches.slice(cursor, cursor + limit);
   }
   const [clients, directory, statuses, thumbnails, years] = await Promise.all([
-    env.TG_DATA.prepare('SELECT client, COUNT(*) AS count FROM mux_library_browse_assets WHERE refresh_id = ? GROUP BY client ORDER BY client COLLATE NOCASE').bind(state.refresh_id).all<BrowseFacetRow>(),
+    env.TG_DATA.prepare(`SELECT client, COUNT(*) AS count FROM mux_library_browse_assets b WHERE refresh_id = ? AND ${currentBrowseAsset} GROUP BY client ORDER BY client COLLATE NOCASE`).bind(state.refresh_id).all<BrowseFacetRow>(),
     env.TG_DATA.prepare('SELECT name FROM client_directory ORDER BY name COLLATE NOCASE').all<{ name: string }>(),
-    env.TG_DATA.prepare('SELECT library_status, COUNT(*) AS count FROM mux_library_browse_assets WHERE refresh_id = ? GROUP BY library_status').bind(state.refresh_id).all<BrowseStatusRow>(),
-    env.TG_DATA.prepare('SELECT SUM(CASE WHEN has_custom_thumbnail = 0 THEN 1 ELSE 0 END) AS needsThumbnail, SUM(CASE WHEN has_custom_thumbnail = 1 THEN 1 ELSE 0 END) AS customThumbnail FROM mux_library_browse_assets WHERE refresh_id = ?').bind(state.refresh_id).first<{ needsThumbnail: number; customThumbnail: number }>(),
-    env.TG_DATA.prepare("SELECT DISTINCT CAST(substr(created_at, 1, 4) AS INTEGER) AS year FROM mux_library_browse_assets WHERE refresh_id = ? AND created_at IS NOT NULL ORDER BY year DESC").bind(state.refresh_id).all<{ year: number }>(),
+    env.TG_DATA.prepare(`SELECT library_status, COUNT(*) AS count FROM mux_library_browse_assets b WHERE refresh_id = ? AND ${currentBrowseAsset} GROUP BY library_status`).bind(state.refresh_id).all<BrowseStatusRow>(),
+    env.TG_DATA.prepare(`SELECT SUM(CASE WHEN has_custom_thumbnail = 0 THEN 1 ELSE 0 END) AS needsThumbnail, SUM(CASE WHEN has_custom_thumbnail = 1 THEN 1 ELSE 0 END) AS customThumbnail FROM mux_library_browse_assets b WHERE refresh_id = ? AND ${currentBrowseAsset}`).bind(state.refresh_id).first<{ needsThumbnail: number; customThumbnail: number }>(),
+    env.TG_DATA.prepare(`SELECT DISTINCT CAST(substr(created_at, 1, 4) AS INTEGER) AS year FROM mux_library_browse_assets b WHERE refresh_id = ? AND ${currentBrowseAsset} AND created_at IS NOT NULL ORDER BY year DESC`).bind(state.refresh_id).all<{ year: number }>(),
   ]);
-  const statusCounts = { all: state.asset_count, published: 0, unreviewed: 0, hidden: 0 };
+  const statusCounts = { all: statuses.results.reduce((sum, row) => sum + row.count, 0), published: 0, unreviewed: 0, hidden: 0 };
   statuses.results.forEach((row) => { statusCounts[row.library_status] = row.count; });
   const clientNames = [...new Set(clients.results.map((row) => row.client))].sort((first, second) => first.localeCompare(second));
   return { assets, pageAssetIds: assets.map((asset) => asset.id), total: totalCount, nextCursor: cursor + assets.length < totalCount ? cursor + assets.length : null, facets: { clients: ['All', ...clientNames], directoryClients: directory.results.map(row=>row.name), years: years.results.map((row) => row.year), statusCounts, thumbnailCounts: { needsThumbnail: thumbnails?.needsThumbnail || 0, customThumbnail: thumbnails?.customThumbnail || 0 } } };
@@ -143,8 +145,8 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
 export async function readMuxBrowseAssetsById(env: AdminEnvironment, ids: Iterable<string>) {
   const state = await ensureBrowseIndex(env); const unique = [...new Set(ids)];
   if (!state?.refresh_id || !unique.length) return [];
-  const rows = await env.TG_DATA.prepare(`SELECT value FROM mux_library_browse_assets WHERE refresh_id = ? AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=mux_library_browse_assets.asset_id) AND asset_id IN (${unique.map(() => '?').join(', ')})`).bind(state.refresh_id, ...unique).all<{ value: string }>();
-  return rows.results.flatMap((row) => { const asset = parseBrowseAsset(row.value); return asset ? [asset] : []; });
+  const rows = await env.TG_DATA.prepare(`SELECT value, (SELECT replacement_asset_id FROM mux_asset_replacements r WHERE r.asset_id=mux_library_browse_assets.asset_id) AS replacedByAssetId, (SELECT asset_id FROM mux_asset_replacements r WHERE r.replacement_asset_id=mux_library_browse_assets.asset_id) AS replacesAssetId FROM mux_library_browse_assets WHERE refresh_id = ? AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=mux_library_browse_assets.asset_id) AND asset_id IN (${unique.map(() => '?').join(', ')})`).bind(state.refresh_id, ...unique).all<{ value: string; replacedByAssetId: string | null; replacesAssetId: string | null }>();
+  return rows.results.flatMap((row) => { const asset = parseBrowseAsset(row.value); return asset ? [{ ...asset, replacedByAssetId: row.replacedByAssetId, replacesAssetId: row.replacesAssetId }] : []; });
 }
 
 type VimeoRecord = VimeoMatchCandidate & {
@@ -154,12 +156,15 @@ type VimeoRecord = VimeoMatchCandidate & {
   libraryStatus?: 'unreviewed' | 'published' | 'hidden';
 };
 
-export async function readEnrichedMuxLibrary(env: AdminEnvironment, options: { forceMuxRefresh?: boolean; allowStale?: boolean } = {}) {
-  const [muxAssets, metadata, store] = await Promise.all([
+export async function readEnrichedMuxLibrary(env: AdminEnvironment, options: { forceMuxRefresh?: boolean; allowStale?: boolean; includeReplaced?: boolean } = {}) {
+  const [muxAssets, metadata, store, replacements] = await Promise.all([
     getMuxLibraryAssets(env, { forceRefresh: options.forceMuxRefresh, allowStale: options.allowStale }),
     readMuxMetadata(env),
     readVideoProjectStore(env),
+    env.TG_DATA.prepare('SELECT asset_id, replacement_asset_id FROM mux_asset_replacements').all<{ asset_id: string; replacement_asset_id: string }>(),
   ]);
+  const replacedBy = new Map(replacements.results.map(row => [row.asset_id, row.replacement_asset_id]));
+  const replaces = new Map(replacements.results.map(row => [row.replacement_asset_id, row.asset_id]));
   const archiveRows = await env.TG_DATA.prepare('SELECT j.asset_id,j.vimeo_id,j.upload_id,v.title,v.created_at,v.client,v.folder FROM archive_imports j JOIN archive_videos v ON v.vimeo_id=j.vimeo_id').all<{asset_id:string|null;vimeo_id:string;upload_id:string|null;title:string;created_at:string;client:string;folder:string}>();
   const archiveByAsset = new Map(archiveRows.results.map(row => [row.asset_id,row]));
   const archiveByVimeo = new Map(archiveRows.results.filter(row => row.upload_id).map(row => [row.vimeo_id,row]));
@@ -173,13 +178,15 @@ export async function readEnrichedMuxLibrary(env: AdminEnvironment, options: { f
   });
   const byId = new Map(videos.map((video) => [video.id, video]));
   const projectClients = new Map(store.projects.flatMap((project) => project.variants.map((variant) => [variant.assetId, project.client] as const)));
-  const assets = matchMuxAssetsToVimeo(muxAssets, videos).map((matched) => {
+  const assets = matchMuxAssetsToVimeo(muxAssets.filter(asset => options.includeReplaced || !replacedBy.has(asset.id)), videos).map((matched) => {
     const archived = archiveByAsset.get(matched.id) || (matched.vimeoId ? archiveByVimeo.get(matched.vimeoId) : undefined);
     const sourceId = matched.vimeoMatch?.id || matched.vimeoId;
     const source = sourceId ? byId.get(sourceId) : undefined;
     const saved = metadata[matched.id];
     return {
       ...matched,
+      ...(replacedBy.has(matched.id) ? { replacedByAssetId: replacedBy.get(matched.id)! } : {}),
+      ...(replaces.has(matched.id) ? { replacesAssetId: replaces.get(matched.id)! } : {}),
       title: saved?.title || source?.customTitle?.trim() || source?.title?.trim() || matched.title,
       client: saved?.client || projectClients.get(matched.id) || matched.client || source?.client?.trim() || null,
       localTags: saved?.tags ?? (Array.isArray(source?.localTags) ? source.localTags : []),

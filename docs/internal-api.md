@@ -870,3 +870,12 @@ logo eligibility across public projects. `GET /api/watch/collection/:slug/logo`
 streams an eligible client logo without exposing storage keys. No integration
 scope or mutation behavior changes. This presentation change adds no scoped API
 or MCP operation; current `get_video_share_link` accepts asset IDs/project slugs.
+
+### Replacement-aware video reads
+
+Video list/search/workspace results exclude retained replacement originals using
+the durable replacement ledger; equal titles do not imply duplicates. Pagination
+and browse facets/totals count current assets. `GET /videos/:assetId` still reads
+an exact retained original and adds optional `replacedByAssetId`/`replacesAssetId`
+links. Existing playback policies, historical embeds and `videos:read` scopes
+remain unchanged. See [replacement reads](mux-library-maintenance.md#replacement-entries-and-retained-originals).

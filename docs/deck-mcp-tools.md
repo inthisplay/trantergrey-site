@@ -623,3 +623,13 @@ asset IDs and project slugs, with unchanged scopes, schema and playback checks;
 MCP collection-link generation remains a documented gap. No tool metadata
 refresh or reconnection is required. See the
 [page and sizing contract](mux-library-maintenance.md#unbranded-watch-page-parity).
+
+### Replacement-aware video reads
+
+`search_videos` and `get_video_workspace` omit retained replacement originals;
+`get_video` still accepts their exact IDs and adds optional `replacedByAssetId`
+and `replacesAssetId` links. Relationships come only from successful replacements,
+not matching titles. Existing share URLs, playback visibility, tools and scopes
+are unchanged. Deploy Pages and this Worker for aligned reads; no new migration,
+plugin metadata refresh or reconnection is needed. See
+[replacement reads](mux-library-maintenance.md#replacement-entries-and-retained-originals).

@@ -147,3 +147,23 @@ views, collection previews and logo/no-logo cases. Measured stages retained thei
 source ratios, fit within their media canvases and produced no horizontal page
 overflow. Fixtures used placeholder playback IDs: this validates layout and
 navigation, not live media delivery.
+
+## Replacement entries and retained originals
+
+Normal library browsing/search, facets, counts, comment pickers, public work
+listings and scoped API/MCP video searches exclude asset IDs present as originals
+in the durable `mux_asset_replacements` ledger. This uses exact recorded
+relationships, never title matching. Filtering also applies to already-published
+indexes, so replacements completed before this fix disappear from ordinary lists
+without a data repair or deletion. Pagination and totals count current assets.
+Successive replacements leave only the final version in normal results.
+
+Raw Mux snapshots and media retain all originals. Exact-ID admin and scoped
+API/MCP detail reads still resolve them and add `replacedByAssetId` and
+`replacesAssetId` when recorded. Manage links the current video to its retained
+previous version and marks originals with a link to their replacement. Existing
+public URLs/embeds, download policies and playback visibility are unchanged.
+
+This is shared read behavior; release both Pages and the MCP Worker. No new
+migration is required (the ledger is from migration 0058), no tool count/schema
+or scope changes, and no reconnection or metadata refresh is required.

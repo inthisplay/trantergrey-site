@@ -48,10 +48,12 @@ function binding(db) {
     finally {release();}
   } };
 }
+const replacementLedgerSchema = (await readFile('migrations/0058_media_safety.sql', 'utf8')).split('-- Register pre-existing generations')[0];
 function fixture(t) {
   const micro=new DatabaseSync(':memory:');micro.exec(micrositeSchema);
   const db = new DatabaseSync(':memory:'); const auth = new DatabaseSync(':memory:');
   for (const schema of schemas) db.exec(schema);
+  db.exec(replacementLedgerSchema);
   auth.exec(authSchema);
   db.exec(`CREATE TABLE client_directory(name TEXT PRIMARY KEY,created_at TEXT,id TEXT UNIQUE,archived INTEGER DEFAULT 0,drive_folder_id TEXT);
     CREATE TABLE client_workspace_items(id TEXT PRIMARY KEY,workspace_id TEXT,kind TEXT,title TEXT,body TEXT,body_format TEXT,body_json TEXT,completed INTEGER,due_on TEXT,assignee TEXT,updated_at TEXT,completed_at TEXT);
@@ -334,6 +336,14 @@ test('video tools search newest uploads, return public links and refuse private 
   assert.equal(detail.isError,undefined);
   assert.equal(detail.structuredContent.data.embedLinks.mp4Url,'https://stream.mux.com/playnewvideo/1080p.mp4');
   assert.equal(detail.structuredContent.data.embedLinks.iframeUrl,'https://player.mux.com/playnewvideo');
+  f.db.prepare('INSERT INTO mux_asset_replacements VALUES(?,?,?,?,?)').run('oldvideo','newvideo','{}','fixture','now');
+  const current=await call('search_videos',{client:'VGA',limit:10});
+  assert.deepEqual(current.structuredContent.data.map(video=>video.id),['newvideo']);
+  const retained=await call('get_video',{assetId:'oldvideo'});
+  assert.equal(retained.isError,undefined);
+  assert.equal(retained.structuredContent.data.replacedByAssetId,'newvideo');
+  const replacementDetail=await call('get_video',{assetId:'newvideo'});
+  assert.equal(replacementDetail.structuredContent.data.replacesAssetId,'oldvideo');
   f.env.MUX_TOKEN_ID='fixture';f.env.MUX_TOKEN_SECRET='fixture';
   const originalFetch=globalThis.fetch;
   const requests=[];

@@ -10,7 +10,7 @@ export async function onRequestGet({ request, env, params }: Context): Promise<R
   if (!/^[A-Za-z0-9]+$/.test(params.id)) return apiError('invalid_video_id', 'Choose a valid Mux asset ID.', 400);
   try {
     const [library, links, ingest] = await Promise.all([
-      readEnrichedMuxLibrary(env),
+      readEnrichedMuxLibrary(env, { includeReplaced: true }),
       env.TG_DATA.prepare('SELECT card_id AS cardId, linked_at AS linkedAt FROM production_card_video_links WHERE asset_id = ? ORDER BY linked_at DESC').bind(params.id).all<{ cardId: string; linkedAt: string }>(),
       env.TG_DATA.prepare('SELECT requested_at AS requestedAt, uploader_name AS uploaderName, uploader_email AS uploaderEmail FROM mux_asset_ingests WHERE asset_id = ?').bind(params.id).first<{ requestedAt: string; uploaderName: string | null; uploaderEmail: string | null }>(),
     ]);

@@ -27,6 +27,8 @@ export type MatchedMuxLibraryAsset = MuxLibraryAsset & {
   thumbnailTime?: number;
   hasCustomThumbnail?: boolean;
   downloadsEnabled?: boolean;
+  replacedByAssetId?: string | null;
+  replacesAssetId?: string | null;
 };
 
 type KnownClient = { client: string; normalized: string };
