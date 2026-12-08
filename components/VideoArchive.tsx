@@ -10,12 +10,39 @@ const date=(value:string)=>new Intl.DateTimeFormat('en-US',{year:'numeric',month
 const availability=(row:ArchiveRow)=>row.status==='available'?'In Drive':row.status==='ambiguous'?'Needs review':row.status==='restricted'?'Download restricted':'Not found yet';
 const folder=(row:ArchiveRow)=>`Vimeo Archive${row.folder?' / '+row.folder:''}`;
 
+function ArchivePreview({id}:{id:string}) {
+  const [started,setStarted]=useState(false),[buffering,setBuffering]=useState(false),[failed,setFailed]=useState(false);
+  const [buffered,setBuffered]=useState<number|null>(null);
+  function updateBuffer(video:HTMLVideoElement) {
+    if(!Number.isFinite(video.duration)||video.duration<=0){setBuffered(null);return;}
+    let seconds=0;
+    for(let index=0;index<video.buffered.length;index++)seconds+=Math.max(0,Math.min(video.duration,video.buffered.end(index))-Math.max(0,video.buffered.start(index)));
+    setBuffered(Math.min(100,Math.max(0,seconds/video.duration*100)));
+  }
+  return <>
+    <video className={styles.video} src={`/api/admin/archive?preview=${encodeURIComponent(id)}`} controls playsInline preload="none"
+      onPlay={event=>{setStarted(true);setBuffering(event.currentTarget.readyState<3);updateBuffer(event.currentTarget);}}
+      onWaiting={()=>setBuffering(true)}
+      onStalled={event=>{if(!event.currentTarget.paused&&event.currentTarget.readyState<3)setBuffering(true);}}
+      onPlaying={()=>setBuffering(false)} onCanPlay={()=>setBuffering(false)}
+      onPause={()=>setBuffering(false)} onEnded={()=>setBuffering(false)}
+      onProgress={event=>updateBuffer(event.currentTarget)} onDurationChange={event=>updateBuffer(event.currentTarget)}
+      onLoadedMetadata={event=>updateBuffer(event.currentTarget)}
+      onError={()=>{setFailed(true);setBuffering(false);}}/>
+    {started&&!failed&&<div className={styles.previewLoading}>
+      <div className={styles.previewLoadingLabel}><span role="status">{buffering?'Loading preview…':'Preview buffered'}</span><span>{buffered===null?'':`${Math.floor(buffered)}%`}</span></div>
+      <progress aria-label="Preview buffered" max={100} value={buffered??undefined}/>
+    </div>}
+    {failed&&<p className={styles.notice}>This file could not play here. Try opening it in Drive, or refresh to verify access.</p>}
+  </>;
+}
+
 export function VideoArchive({onClose,onImported}:{onClose:()=>void;onImported:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [query,setQuery]=useState(''),[search,setSearch]=useState(''),[client,setClient]=useState(''),[year,setYear]=useState('');
   const [unavailable,setUnavailable]=useState(false),[offset,setOffset]=useState(0);
   const [catalog,setCatalog]=useState<Catalog|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true);
-  const [selected,setSelected]=useState<ArchiveRow|null>(null),[title,setTitle]=useState(''),[assignedClient,setAssignedClient]=useState(''),[fileId,setFileId]=useState(''),[previewError,setPreviewError]=useState(false);
+  const [selected,setSelected]=useState<ArchiveRow|null>(null),[title,setTitle]=useState(''),[assignedClient,setAssignedClient]=useState(''),[fileId,setFileId]=useState('');
   const [editing,setEditing]=useState(false),[checked,setChecked]=useState<string[]>([]),[bulkLabel,setBulkLabel]=useState(''),[manage,setManage]=useState(false),[sourceLabels,setSourceLabels]=useState<string[]>([]),[labelSearch,setLabelSearch]=useState(''),[targetLabel,setTargetLabel]=useState(''),[notice,setNotice]=useState('');
   useEffect(()=>{setChecked([]);},[query,client,year,unavailable]);
   const catalogKey=useRef('');
@@ -70,7 +97,7 @@ export function VideoArchive({onClose,onImported}:{onClose:()=>void;onImported:(
     catch(e){setError(e instanceof Error?e.message:'Archive action failed.');}
     finally{setBusy(false);}
   }
-  function choose(row:ArchiveRow){setSelected(row);setTitle(row.title);setAssignedClient(catalog?.directoryClients.includes(row.client)?row.client:'');setFileId('');setPreviewError(false);}
+  function choose(row:ArchiveRow){setSelected(row);setTitle(row.title);setAssignedClient(catalog?.directoryClients.includes(row.client)?row.client:'');setFileId('');}
   const row=selected,job=row?.job;
   const assetId=row?.muxAssetId || (job?.state==='ready'?job.asset_id:null);
   const workerOnline=Boolean(catalog?.state?.worker_seen_at && Date.now()-Date.parse(catalog.state.worker_seen_at)<180000);
@@ -123,7 +150,7 @@ export function VideoArchive({onClose,onImported}:{onClose:()=>void;onImported:(
           {catalog&&<nav className={styles.pages} aria-label="Archive pages"><button type="button" disabled={!offset||loading} onClick={()=>setOffset(Math.max(0,offset-50))}>Previous</button><span>{catalog.total?`${offset+1}–${Math.min(offset+50,catalog.total)} of ${catalog.total}`:'0 results'}</span><button type="button" disabled={catalog.nextOffset===null||loading} onClick={()=>setOffset(catalog.nextOffset||0)}>Next</button></nav>}
         </section>
         {row&&<section className={styles.detail} aria-label={`Preview ${row.title}`}><div className={styles.detailHeader}><h3>{row.title}</h3><button type="button" aria-label="Close video details" onClick={()=>setSelected(null)}>×</button></div><p className={styles.meta}>{folder(row)}<br/>Uploaded {date(row.uploadDate)} · {Math.floor(row.duration/60)}:{String(Math.round(row.duration%60)).padStart(2,'0')}</p>
-          {row.status==='available'&&<><video key={row.id} className={styles.video} src={`/api/admin/archive?preview=${encodeURIComponent(row.id)}`} controls playsInline preload="none" onError={()=>setPreviewError(true)}/>{previewError&&<p className={styles.notice}>This file could not play here. Try opening it in Drive, or refresh to verify access.</p>}</>}
+          {row.status==='available'&&<ArchivePreview key={`${row.id}:${row.file?.id}`} id={row.id}/>}
           {row.file&&<a className={styles.driveLink} href={`https://drive.google.com/file/d/${row.file.id}/view`} target="_blank" rel="noreferrer">Open in Drive ↗</a>}
           {assetId?<a className={styles.primary} href={`/admin/mux/${assetId}`}>View in Mux ↗</a>:job?<div className={styles.job} role="status"><strong>{job.state==='ready'?'Ready':job.state==='failed'?'Import needs attention':job.state==='processing'?'Processing in Mux':job.state==='queued'?'Queued':'Importing to Mux'}</strong>{job.byte_size>0&&<progress max={job.byte_size} value={job.bytes_done}/>}<small>{Math.round(job.bytes_done/job.byte_size*100)}% transferred · You can close this panel.</small>{job.error&&<p>{job.error}</p>}{job.state==='failed'&&<button type="button" disabled={busy||!workerOnline} onClick={()=>void action({action:'retry',id:row.id})}>Retry import</button>}</div>:row.status==='available'?<form className={styles.importForm} onSubmit={event=>{event.preventDefault();void action({action:'import',id:row.id,title,client:assignedClient});}}><label>Title<input required maxLength={240} value={title} onChange={event=>setTitle(event.target.value)}/></label><label>Mux client<select value={assignedClient} onChange={event=>setAssignedClient(event.target.value)}><option value="">Unassigned</option>{catalog?.directoryClients.map(value=><option key={value}>{value}</option>)}</select></label><p>Copies this video to Mux. The Drive original stays in place. Anyone with the Mux link can watch; the video is not added to public listings.</p><button className={styles.primary} type="submit" disabled={busy||!workerOnline}>{busy?'Preparing…':'Import to Mux'}</button></form>:<div className={styles.review}><h4>{availability(row)}</h4><p>Choose the correct Drive file to verify this record.</p>{row.candidates.map(file=><div key={file.id}><a href={`https://drive.google.com/file/d/${file.id}/view`} target="_blank" rel="noreferrer">{file.name} ↗</a><small>{file.path}</small><button type="button" disabled={busy} onClick={()=>void action({action:'link',id:row.id,fileId:file.id})}>Use this file</button></div>)}<form onSubmit={event=>{event.preventDefault();void action({action:'link',id:row.id,fileId:fileId.trim()});}}><label>Or paste a Drive file ID<input required value={fileId} onChange={event=>setFileId(event.target.value)}/></label><button type="submit" disabled={busy}>Verify file</button></form></div>}
         </section>}
