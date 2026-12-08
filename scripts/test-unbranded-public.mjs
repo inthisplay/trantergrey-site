@@ -28,3 +28,55 @@ test('private-only projects are hidden and collection variants exclude private a
  assert.equal(await publicWatchData(env,'private'),null);
  const data=await publicCollectionData(env,'collection');assert.equal(data.projects.length,1);assert.deepEqual(data.projects[0].variants,[{assetId:'publicAsset'}]);assert.ok(!JSON.stringify(data).includes('privateAsset'));assert.ok(!JSON.stringify(data).includes('Secret'));
 });
+
+test('collections retain every public solo/ratio group and choose the single shared client logo', async () => {
+ const env=fixture();
+ env.assets.vertical={id:'vertical',playbackId:'verticalPlayback',playbackPolicy:'public',aspectRatio:'9:16'};
+ env.store.collections.push({id:'set',slug:'client-set',name:'Client set'});
+ env.store.projects.push(
+  {id:'ratio',slug:'ratio',title:'Ratio group',client:'Client',variants:[{assetId:'vertical',label:'9:16'},{assetId:'publicAsset',label:'16:9'},{assetId:'privateAsset',label:'Private'}],collectionIds:['set']},
+  {id:'solo',slug:'solo',title:'Solo',client:'client',variants:[{assetId:'publicAsset',label:'Main'}],collectionIds:['set']}
+ );
+ const data=await publicCollectionData(env,'client-set');
+ assert.equal(data.projects.length,2);
+ assert.deepEqual(data.projects.map(p=>p.variants.length),[2,1]);
+ assert.equal(data.client,'Client');
+ assert.equal(data.clientLogoUrl,'/api/watch/collection/client-set/logo');
+ assert.deepEqual(data.downloadAssetIds,['vertical']);
+ assert.ok(!JSON.stringify(data).includes('privateAsset'));
+ env.store.projects[1].client='Other';
+ const mixed=await publicCollectionData(env,'client-set');assert.equal(mixed.clientLogoUrl,null);assert.equal(mixed.client,null);
+ env.store.projects[1].client=null;
+ assert.equal((await publicCollectionData(env,'client-set')).clientLogoUrl,null);
+});
+
+test('empty and private-only collections never expose a client logo',async()=>{
+ const env=fixture();env.store.collections.push({id:'set',slug:'set'});
+ env.store.projects.push({slug:'private',title:'Private',client:'Client',variants:[{assetId:'privateAsset'}],collectionIds:['set']});
+ const data=await publicCollectionData(env,'set');assert.deepEqual(data.projects,[]);assert.equal(data.clientLogoUrl,null);
+});
+
+const logoFile=join(dir,'collection-logo.mjs');
+await build({entryPoints:['functions/api/watch/collection/[slug]/logo.ts'],bundle:true,format:'esm',platform:'node',outfile:logoFile,plugins:[{name:'logo-fixtures',setup(build){
+ build.onResolve({filter:/\/_lib\/(mux-public|client-public-logo)$/},args=>({path:args.path,namespace:'logo-fixture'}));
+ build.onLoad({filter:/.*/,namespace:'logo-fixture'},args=>({contents:args.path.endsWith('mux-public')?'export const publicCollectionData=async env=>env.collectionData;':'export const clientPublicLogo=async env=>env.logoKey;',loader:'js'}));
+}}]});
+const {onRequestGet:readCollectionLogo}=await import(pathToFileURL(logoFile));
+test('collection logo streams only an eligible shared client logo and never reveals its key',async()=>{
+ const reads=[];const env={collectionData:{client:'Client',clientLogoUrl:'/api/watch/collection/set/logo'},logoKey:'private-logo-key',PRODUCTION_ARCHIVE:{get:async key=>{reads.push(key);return {body:'image bytes',httpMetadata:{contentType:'image/png'}};}}};
+ const response=await readCollectionLogo({env,params:{slug:'set'}});
+ assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'image/png');assert.equal(response.headers.get('cache-control'),'no-store');assert.equal(await response.text(),'image bytes');assert.deepEqual(reads,['private-logo-key']);
+ for(const data of [null,{client:null,clientLogoUrl:null},{client:'Client',clientLogoUrl:null}]){
+  env.collectionData=data;assert.equal((await readCollectionLogo({env,params:{slug:'set'}})).status,404);
+ }
+ assert.equal(reads.length,1);
+});
+
+const routeFile=join(dir,'collection-route.mjs');
+await build({entryPoints:['functions/watch/u/collection/[slug].ts'],bundle:true,format:'esm',platform:'node',outfile:routeFile});
+const collectionRoute=await import(pathToFileURL(routeFile));
+test('unbranded collection route loads the collection shell, never a single video',async t=>{
+ let target;t.mock.method(globalThis,'fetch',async url=>{target=new URL(url);return new Response('shell');});
+ const response=await collectionRoute.onRequestGet({request:new Request('https://test/watch/u/collection/client-set'),params:{slug:'client-set'}});
+ assert.equal(await response.text(),'shell');assert.equal(target.pathname,'/watch-u');assert.equal(target.searchParams.get('collection'),'client-set');assert.equal(target.searchParams.has('slug'),false);
+});

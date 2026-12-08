@@ -612,3 +612,14 @@ can administer teammates. Archive/delete revoke invited MCP grants; restoring
 a teammate never restores old grants or enables login automatically. Pages needs
 TG_DATA migration `0070_team_directory_archive.sql`; the Worker and tool inventory
 are unchanged. See [team directory contract](internal-api.md#owner-only-team-directory-management).
+
+### Public-page presentation parity
+
+Unbranded `/watch/u/:slug` pages now use the shared public player and ratio-group
+layout; collection counterparts use `/watch/u/collection/:slug`. Client logos
+appear only when the public content has a single resolved client. This changes
+public-page presentation only. Existing `get_video_share_link` remains limited to
+asset IDs and project slugs, with unchanged scopes, schema and playback checks;
+MCP collection-link generation remains a documented gap. No tool metadata
+refresh or reconnection is required. See the
+[page and sizing contract](mux-library-maintenance.md#unbranded-watch-page-parity).

@@ -755,3 +755,12 @@
     opacity: 0;
   }
 }
+
+/* Unbranded watch pages share the public player, canvas caps and fit calculation.
+   Branding changes must never override media-region or stage sizing. */
+.unbranded-watch-shell{padding-top:48px}
+.unbranded-watch-shell .unbranded-client-header{margin:0 auto 32px}
+@media(max-width:620px){.unbranded-watch-shell{padding-top:24px}}
+.unbranded-watch-shell .solo-video-presentation{width:min(100%,1180px)}
+.unbranded-watch-shell .solo-video-public-media-region{--media-max-height:min(76svh,740px)}
+.unbranded-watch-shell:has(>.unbranded-client-header) .solo-video-public-media-region{--media-max-height:min(60svh,620px)}

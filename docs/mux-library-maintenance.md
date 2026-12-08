@@ -113,3 +113,37 @@ business-record mutations. No preview configuration changed.
 ## 4K MP4 downloads
 
 Replacement uploads use the same 2160p ingest setting as new direct uploads. The watch page offers 2160p and 1440p for eligible assets, and **Highest available** and the admin MP4 button request the top supported fixed resolution when an asset uses fixed renditions. For assets with a standard or legacy MP4, these actions reuse that rendition family. Downloads are prepared on demand. The scoped API and MCP video tools continue to provide watch links without requesting MP4 generation.
+
+## Unbranded watch page parity
+
+`/watch/u/:slug` uses the same WatchShell, ratio selectors, synchronized all-ratio
+view, titles/descriptions and download controls as `/watch/:slug`, without the
+TG header, footer, home navigation, wordmark or favicon. Collection counterparts
+use `/watch/u/collection/:slug`; collection cards, ratio previews and collection
+links stay on unbranded routes. Existing single-asset URLs still mean that exact
+asset; ratio-group links use the project slug. Both forms retain public playback
+checks and download preferences and never enable playback or change visibility.
+
+Collection reads add `client` and `clientLogoUrl`. A logo is shown only when every
+public project resolves to the same assigned client; mixed, unassigned, empty or
+private-only collections have no logo. The public logo endpoint is
+`GET /api/watch/collection/:slug/logo`, which rechecks eligibility and streams
+only the client's existing logo, never its storage key. Logo failures do not
+prevent playback. No schema migration, scope change or new MCP tool is needed:
+this is public-page presentation, and existing API/MCP video share links remain
+compatible. MCP collection-link generation remains outside the current
+asset/project-only `get_video_share_link` contract.
+
+Video sizing is a repository invariant in AGENTS.md. The shared ResizeObserver
+fits both content-box dimensions using the source aspect ratio. Unbranded pages
+retain their 1180px maximum presentation width and 76svh/740px media-height cap
+(60svh/620px with a client logo). Branding CSS changes neither stages nor the
+fit calculation; ratio-group-only CSS stays scoped to `.ratio-group-layout`.
+
+Local verification: seven public-data/logo/routing fixture tests and 65 MCP tests
+passed, alongside TypeScript and `check:cloudflare-release`. Browser layout
+fixtures exercised 1440×900, 390×844 and 844×390, solo/all-ratio/individual-ratio
+views, collection previews and logo/no-logo cases. Measured stages retained their
+source ratios, fit within their media canvases and produced no horizontal page
+overflow. Fixtures used placeholder playback IDs: this validates layout and
+navigation, not live media delivery.

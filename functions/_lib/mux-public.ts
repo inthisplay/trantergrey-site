@@ -48,7 +48,7 @@ export async function publicCollectionData(env: AdminEnvironment, slug: string) 
   const publicAssets = new Map(assets.flatMap((asset) =>
     asset?.playbackId && asset.playbackPolicy === 'public' ? [[asset.id, asset] as const] : [],
   ));
-  const cards = projects.flatMap((project) => {
+  const cards = (await Promise.all(projects.map(async (project) => {
     const variants = project.variants.filter(({ assetId }) => publicAssets.has(assetId));
     if (!variants.length) return [];
     const covers = variants.flatMap(({ assetId }) => {
@@ -56,10 +56,15 @@ export async function publicCollectionData(env: AdminEnvironment, slug: string) 
       return asset?.thumbnailUrl ? [asset] : [];
     });
     const cover = covers.find((asset) => ratioLabel(asset.aspectRatio) === '16:9') ?? covers[0];
-    return [{ ...project, variants, thumbnailUrl: cover?.thumbnailUrl ?? null, thumbnailAspectRatio: cover?.aspectRatio ?? null }];
-  });
+    const client = await publicProjectClient(env, { ...project, variants }).catch(() => project.client);
+    return [{ ...project, client, variants, thumbnailUrl: cover?.thumbnailUrl ?? null, thumbnailAspectRatio: cover?.aspectRatio ?? null }];
+  }))).flat();
+  const clients = cards.map(project => project.client?.trim() || null);
+  const uniqueClients = new Set(clients.map(client => client?.toLowerCase()));
+  const client = clients.length && clients.every(Boolean) && uniqueClients.size === 1 ? clients[0] : null;
+  const logoKey = client ? await clientPublicLogo(env, { client, unbrandedPublicPage: true }).catch(() => null) : null;
   const downloadAssetIds = assetIds.filter((id) => publicAssets.has(id) && metadata[id]?.downloadsEnabled !== false);
-  return { collection, projects: cards, downloadAssetIds };
+  return { collection, projects: cards, downloadAssetIds, client, clientLogoUrl: logoKey ? `/api/watch/collection/${encodeURIComponent(collection.slug)}/logo` : null };
 }
 
 export async function publicShowcaseData(env: AdminEnvironment, ids: string[]) {

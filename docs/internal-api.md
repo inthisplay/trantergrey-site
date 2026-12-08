@@ -860,3 +860,13 @@ commands share `lib/pitch-templates.ts`; MCP exposes `list_pitch_templates`
 middleware retains shared limits and Connection health monitoring. Refresh
 plugin metadata and start a new chat for new MCP tools; existing Pitch Pages
 authorization remains valid.
+
+### Unbranded public watch pages
+
+Unbranded asset/project and collection pages mirror their public counterparts;
+see [watch page parity and sizing](mux-library-maintenance.md#unbranded-watch-page-parity).
+Public collection reads add `client` and `clientLogoUrl`, with same-client-only
+logo eligibility across public projects. `GET /api/watch/collection/:slug/logo`
+streams an eligible client logo without exposing storage keys. No integration
+scope or mutation behavior changes. This presentation change adds no scoped API
+or MCP operation; current `get_video_share_link` accepts asset IDs/project slugs.

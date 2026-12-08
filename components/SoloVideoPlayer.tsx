@@ -353,7 +353,7 @@ function variantFromRatioParam(variants: SoloVideoVariant[], value: string | nul
 }
 
 export function SoloVideoPlayer({ title, variants, standaloneHref, unbranded = false, compact = false, headerActions = false }: { title: string; variants: SoloVideoVariant[]; standaloneHref?: string; unbranded?: boolean; compact?: boolean; headerActions?: boolean }) {
-  const [selectedId, setSelectedId] = useState(unbranded ? variants[0]?.assetId ?? '' : variants.length > 1 ? 'all' : variants[0]?.assetId ?? '');
+  const [selectedId, setSelectedId] = useState(variants.length > 1 ? 'all' : variants[0]?.assetId ?? '');
   const [downloadState, setDownloadState] = useState<'idle' | 'preparing'>('idle');
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const [copyState, setCopyState] = useState<'idle' | 'copied'>('idle');
@@ -537,7 +537,7 @@ export function SoloVideoPlayer({ title, variants, standaloneHref, unbranded = f
 
   return <div className={`solo-video-player${showingAll ? ' ratio-group-layout' : ' single-video-layout has-actions'}${unbranded ? ' unbranded-player' : ''}${compact ? ' compact-player' : ''}${headerActions ? ' has-header-actions' : ''}`} style={{'--video-aspect-ratio':numericAspectRatio(selected.aspectRatio)} as CSSProperties & {'--video-aspect-ratio':number}}>
     {notice && <div className={`solo-video-notification ${noticeKind}`} role="status" aria-live="polite"><span>{notice}</span>{downloadState === 'preparing' && noticeKind === 'info' && <span className="solo-download-preparing" role="progressbar" aria-label="Preparing download"><span /></span>}</div>}
-    {!unbranded && variants.length > 1 && <div className="solo-video-ratios" aria-label="Choose a video ratio">
+    {variants.length > 1 && <div className="solo-video-ratios" aria-label="Choose a video ratio">
       <span>View ratio</span>
       <button type="button" className={showingAll ? 'active' : ''} onClick={() => selectRatio('all')}>All</button>
       {variants.map((variant) => <button type="button" className={variant.assetId === selected.assetId && !showingAll ? 'active' : ''} onClick={() => selectRatio(variant.assetId)} key={variant.assetId}>{selectorLabel(variant)}</button>)}

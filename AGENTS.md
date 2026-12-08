@@ -70,3 +70,15 @@ these steps rather than treating server deployment as proof the user's existing
 chat has received the updated tools.
 
 Integration requests must retain shared rate limiting and privacy-safe error monitoring. Never log request bodies, authorization URLs, tokens, raw exceptions or business record contents. Keep HTTP and MCP tool-level failures visible in Connection health; preserve the owner-only monitoring endpoint.
+
+## Video responsiveness and sizing are invariants
+
+All video views (branded/unbranded, solo, ratio groups, collections and modals)
+must reuse the shared player and its containment contract. Preserve the existing
+maximum sizes and fit to BOTH available canvas width and height using the actual
+aspect ratio. Videos must never stretch, crop, overflow, or grow beyond those
+caps when branding, logos, navigation or surrounding layouts change. Keep ratio
+group rules scoped to `.ratio-group-layout`; selecting a single ratio must use
+the shared solo fit. Verify wide desktop, narrow phone and short landscape
+viewports, with/without a client logo and after resize/ratio switching. Document
+and test any deliberate sizing change before release.

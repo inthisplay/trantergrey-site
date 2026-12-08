@@ -10,7 +10,7 @@ import { VideoModal, type ModalVideo } from './VideoModal';
 import { ratioLabel, type VideoProjectCollection, type VideoProjectVariant } from '@/lib/video-projects-shared';
 
 type VideoData = { pending?: boolean; clientLogoUrl?: string | null; title: string; client: string | null; description: string | null; unbrandedPublicPage: boolean; variants: SoloVideoVariant[]; collections: VideoProjectCollection[] };
-type CollectionData = { collection: VideoProjectCollection; downloadAssetIds: string[]; projects: Array<{ id: string; title: string; slug: string; client: string | null; variants: VideoProjectVariant[]; thumbnailUrl: string | null; thumbnailAspectRatio?: string | null }> };
+type CollectionData = { client?: string | null; clientLogoUrl?: string | null; collection: VideoProjectCollection; downloadAssetIds: string[]; projects: Array<{ id: string; title: string; slug: string; client: string | null; variants: VideoProjectVariant[]; thumbnailUrl: string | null; thumbnailAspectRatio?: string | null }> };
 
 export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlayer = false, headerActions = false }: { unbranded?: boolean; linkBase?: string; compactPlayer?: boolean; headerActions?: boolean }) {
   const [logoFailed, setLogoFailed] = useState(false);
@@ -71,7 +71,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
       const variant = variants?.[0];
       if (!response.ok || !video || !variant) throw new Error('Video unavailable');
       if (!controller.signal.aborted) {
-        setPreview({ id: variant.assetId, title: video.title, client: video.client || project.client || 'TranterGrey', thumbnail: variant.thumbnailUrl || project.thumbnailUrl || '', muxPlaybackId: variant.playbackId, variants: variants!, previewAssetId, href: `${linkBase}/${project.slug}` });
+        setPreview({ id: variant.assetId, title: video.title, client: video.client || project.client || (unbranded ? '' : 'TranterGrey'), thumbnail: variant.thumbnailUrl || project.thumbnailUrl || '', muxPlaybackId: variant.playbackId, variants: variants!, previewAssetId, href: `${linkBase}/${project.slug}` });
       }
     } catch {
       if (!controller.signal.aborted) setPreviewError(`Could not open “${project.title}.” Try again or open its video page.`);
@@ -93,12 +93,13 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     let timer: ReturnType<typeof setTimeout>;
     let retryable = true;
     const load = () => fetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async (response) => {
-      const payload = await response.json() as { video?: VideoData; collection?: VideoProjectCollection; downloadAssetIds?: string[]; projects?: CollectionData['projects']; error?: string };
+      const payload = await response.json() as { video?: VideoData; collection?: VideoProjectCollection; downloadAssetIds?: string[]; projects?: CollectionData['projects']; client?: string | null; clientLogoUrl?: string | null; error?: string };
       if (!response.ok) { retryable = response.status >= 500 || response.status === 429; throw new Error(payload.error || 'This page is unavailable.'); }
       retryable = true;
-      if (isCollection && payload.collection) { setCollection({ collection: payload.collection, projects: payload.projects ?? [], downloadAssetIds: payload.downloadAssetIds ?? [] }); document.title = `${payload.collection.name} — TranterGrey`; }
+      setError('');
+      if (isCollection && payload.collection) { setCollection({ client: payload.client, clientLogoUrl: payload.clientLogoUrl, collection: payload.collection, projects: payload.projects ?? [], downloadAssetIds: payload.downloadAssetIds ?? [] }); document.title = unbranded ? payload.collection.name : `${payload.collection.name} — TranterGrey`; }
       else if (payload.video) { if (controller.signal.aborted) return; setVideo(payload.video);
-        if (payload.video.pending || payload.video.variants.some(variant => variant.status && !['ready', 'errored'].includes(variant.status))) timer = setTimeout(load, 5000); document.title = `${payload.video.title} — TranterGrey`; }
+        if (payload.video.pending || payload.video.variants.some(variant => variant.status && !['ready', 'errored'].includes(variant.status))) timer = setTimeout(load, 5000); document.title = unbranded ? payload.video.title : `${payload.video.title} — TranterGrey`; }
       else throw new Error('This page is unavailable.');
     }).catch((reason) => { if (!controller.signal.aborted) { setError(reason instanceof Error ? reason.message : 'This page is unavailable.'); if (retryable) timer = setTimeout(load, 15000); } });
     void load();
@@ -126,11 +127,19 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     return () => { controller.abort(); clearTimeout(timer); };
   }, [preview?.href, preview?.previewAssetId]);
 
-  if (video && !video.variants.length) return <section className="solo-video-shell"><h1>{video.title}</h1><p role="status">{video.pending ? 'Video received. Preparing playback… This page will update automatically.' : 'Playback is not available for this video.'}</p></section>;
+  const clientLogoUrl = video?.clientLogoUrl || collection?.clientLogoUrl;
+  const client = video?.client || collection?.client;
+  const clientHeader = unbranded && clientLogoUrl && !logoFailed
+    ? <header className="unbranded-client-header"><img src={clientLogoUrl} alt={`${client || 'Client'} logo`} onError={() => setLogoFailed(true)} /></header>
+    : null;
+  const shellClass = `solo-video-shell${unbranded ? ' unbranded-watch-shell' : ''}`;
 
-  if (collection) return <section className="solo-video-shell collection-page">
+  if (video && !video.variants.length) return <section className={shellClass}>{clientHeader}<h1>{video.title}</h1><p role="status">{video.pending ? 'Video received. Preparing playback… This page will update automatically.' : 'Playback is not available for this video.'}</p></section>;
+
+  if (collection) return <section className={`${shellClass} collection-page`}>
+    {clientHeader}
     <header className="solo-collection-header">
-      <div className="solo-video-heading"><p className="eyebrow">TranterGrey collection</p><h1>{collection.collection.name}</h1>{collection.collection.description && <p>{collection.collection.description}</p>}</div>
+      <div className="solo-video-heading"><p className="eyebrow">{unbranded ? 'Collection' : 'TranterGrey collection'}</p><h1>{collection.collection.name}</h1>{collection.collection.description && <p>{collection.collection.description}</p>}</div>
       <WatchHeaderActions enabled={headerActions}><div className="solo-collection-download"><div className="solo-video-action-buttons">
         <button type="button" onClick={() => void copyCollectionUrl()}><WatchShareIcon />{copyNotice === 'Copied!' ? 'Copied!' : 'Copy URL'}</button>
         {collection.downloadAssetIds.length > 0 && <button type="button" aria-expanded={downloadsOpen} onClick={() => setDownloadsOpen(open => !open)}><WatchDownloadIcon />{downloadsOpen ? 'Close downloads' : 'Download all'}</button>}</div>
@@ -153,7 +162,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
             </> : <i>Preview unavailable</i>}
             {project.variants.length > 1 && <span className="solo-collection-ratio-chip">{project.variants.length} ratios</span>}
           </span>
-          <small>{project.client || 'TranterGrey'}</small>
+          {(project.client || !unbranded) && <small>{project.client || 'TranterGrey'}</small>}
           <h2>{project.title}</h2>
         </a>
         <div className="solo-collection-actions">
@@ -181,15 +190,9 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     </VideoModal>
   </section>;
 
-  if (unbranded) return <section className="unbranded-video-page"><div className="unbranded-video-frame">
-    {video?.unbrandedPublicPage && video.clientLogoUrl && !logoFailed && <header className="unbranded-client-header"><img src={video.clientLogoUrl} alt={`${video.client || 'Client'} logo`} onError={()=>setLogoFailed(true)}/></header>}
-    {video?.unbrandedPublicPage
-      ? <SoloVideoPlayer title={video.title} variants={video.variants} unbranded />
-      : <p className="solo-video-unavailable">This video does not have an unbranded page enabled.</p>}
-  </div></section>;
-
-  return <section className="solo-video-shell">
-    {video ? <div className="solo-video-presentation"><div className="solo-video-public-media-region"><SoloVideoPlayer title={video.title} variants={video.variants} compact={compactPlayer} headerActions={headerActions} /></div><div className="solo-video-heading"><p className="eyebrow">TranterGrey film{video.client ? ` / ${video.client}` : ''}</p><h1>{video.title}</h1>{video.description && <p>{video.description}</p>}</div>{video.collections.length > 0 && <nav className="solo-video-collections" aria-label="Video collections"><span>Part of</span>{video.collections.map((item) => <a href={`${linkBase}/collection/${item.slug}`} key={item.id}>{item.name} <UiIcon name="forward" /></a>)}</nav>}</div> : <div className="solo-video-heading"><p className="eyebrow">TranterGrey film</p><h1>{error || 'Opening video…'}</h1></div>}
+  return <section className={shellClass}>
+    {clientHeader}
+    {video ? <div className="solo-video-presentation"><div className="solo-video-public-media-region"><SoloVideoPlayer title={video.title} variants={video.variants} compact={compactPlayer} headerActions={headerActions} /></div><div className="solo-video-heading"><p className="eyebrow">{unbranded ? video.client || 'Video' : `TranterGrey film${video.client ? ` / ${video.client}` : ''}`}</p><h1>{video.title}</h1>{video.description && <p>{video.description}</p>}</div>{video.collections.length > 0 && <nav className="solo-video-collections" aria-label="Video collections"><span>Part of</span>{video.collections.map((item) => <a href={`${linkBase}/collection/${item.slug}`} key={item.id}>{item.name} <UiIcon name="forward" /></a>)}</nav>}</div> : <div className="solo-video-heading"><p className="eyebrow">{unbranded ? 'Video' : 'TranterGrey film'}</p><h1>{error || 'Opening video…'}</h1></div>}
   </section>;
 }
 
