@@ -135,10 +135,10 @@ compatible. MCP collection-link generation remains outside the current
 asset/project-only `get_video_share_link` contract.
 
 Video sizing is a repository invariant in AGENTS.md. The shared ResizeObserver
-fits both content-box dimensions using the source aspect ratio. Unbranded pages
-retain their 1180px maximum presentation width and 76svh/740px media-height cap
-(60svh/620px with a client logo). Branding CSS changes neither stages nor the
-fit calculation; ratio-group-only CSS stays scoped to `.ratio-group-layout`.
+fits both content-box dimensions using the source aspect ratio. Branded and unbranded pages
+share their width/height caps, including with client logos; see the authoritative
+[video layout and sizing contract](video-sizing.md). Branding CSS changes neither
+stages nor the fit calculation; ratio-group-only CSS stays scoped to `.ratio-group-layout`.
 
 Local verification: seven public-data/logo/routing fixture tests and 65 MCP tests
 passed, alongside TypeScript and `check:cloudflare-release`. Browser layout
@@ -167,3 +167,38 @@ public URLs/embeds, download policies and playback visibility are unchanged.
 This is shared read behavior; release both Pages and the MCP Worker. No new
 migration is required (the ledger is from migration 0058), no tool count/schema
 or scope changes, and no reconnection or metadata refresh is required.
+
+
+## Public watch opening latency
+
+Ready video metadata for watch pages, collection previews, client-logo eligibility
+and social/link previews uses `getMuxWatchAsset`: an indexed exact-asset lookup
+in the active synchronized Mux catalog. This avoids a management-API call before
+the public HTML response and another during the browser's “Opening video…”
+phase, including on a visitor's first opening. It is not a per-visitor or browser
+cache. No playback, visibility or rendition mutation is performed by a read.
+
+Only ready records in a non-invalidated active snapshot qualify. Missing,
+processing or malformed records and invalidated snapshots use the existing live
+Mux read. Tombstones block deleted assets on both paths; private/signed playback
+is filtered by the existing public resolvers. Saved title, client, thumbnail,
+download preferences and project/variant replacement mappings are still read
+from current D1 rows on every request, not cached as public responses.
+
+Playback-policy mutations invalidate the snapshot before the provider request
+and again in `finally`. The existing snapshot-state revision trigger fences
+catalog refreshes that raced the mutation, including failed or ambiguous provider
+responses. Signed Mux asset/upload webhooks already invalidate and refresh the
+catalog; changes made directly in Mux rely on that webhook synchronization or an
+explicit catalog refresh. Do not replace this with an indefinitely cached public
+HTTP response or a stale fallback after invalidation.
+
+The shared public resolver also serves existing API/MCP share-link validation.
+Paths, response fields, OAuth scopes and tool schemas stay unchanged. Release
+Pages and the MCP Worker; no database migration or plugin refresh is required.
+Admin live-status checks and download preparation continue to query Mux directly.
+Layout and player sizing are untouched. Run `node scripts/test-watch-loading.mjs`,
+the public/unbranded, catalog and MCP fixtures, TypeScript, the Worker dry run and
+`check:cloudflare-release`. Compare page and detail-request latency on several
+previously unvisited links before/after release; do not infer playback startup or
+Core Web Vitals from HTTP timings alone.

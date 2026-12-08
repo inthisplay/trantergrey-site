@@ -1,5 +1,5 @@
 import type { AdminEnvironment } from './admin';
-import { getMuxLibraryAsset, muxThumbnailUrl } from './mux';
+import { getMuxWatchAsset, muxThumbnailUrl } from './mux';
 import { readMuxMetadata, readVideoProjectStore } from './mux-state';
 
 const logo = '/assets/tg-logo-white-red.png';
@@ -17,7 +17,7 @@ export async function watchPreview(env: AdminEnvironment, url: URL) {
     : store.projects.find((item) => item.slug === videoSlug || (videoSlug && item.legacySlugs?.includes(videoSlug)));
   const assetId = project?.variants[0]?.assetId ?? (!collection && videoSlug && /^[A-Za-z0-9]+$/.test(videoSlug) ? videoSlug : null);
   const [asset, metadata] = assetId
-    ? await Promise.all([getMuxLibraryAsset(env, assetId).catch(() => null), readMuxMetadata(env).catch(() => null)])
+    ? await Promise.all([getMuxWatchAsset(env, assetId).catch(() => null), readMuxMetadata(env).catch(() => null)])
     : [null, null];
   const saved = assetId ? metadata?.[assetId] : undefined;
   if (!collection && asset?.playbackPolicy !== 'public') return null;

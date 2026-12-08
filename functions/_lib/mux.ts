@@ -237,6 +237,25 @@ export async function getMuxLibraryAsset(env: AdminEnvironment, assetId: string)
   return asset;
 }
 
+/** Watch pages reuse the synchronized catalog, including on a visitor's first load.
+ * Never use an invalidated snapshot, deleted asset, or processing observation.
+ * Admin/live status reads continue to use getMuxLibraryAsset directly. */
+export async function getMuxWatchAsset(env: AdminEnvironment, assetId: string) {
+  validId(assetId);
+  const row = await env.TG_DATA.prepare(`SELECT a.value FROM mux_library_assets a
+    JOIN mux_library_snapshot_state s ON s.id='library' AND a.refresh_id=s.refresh_id
+    WHERE a.asset_id=? AND s.refreshed_at IS NOT NULL AND s.refreshed_at>'1970-01-01T00:00:00.000Z'
+    AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=a.asset_id)`)
+    .bind(assetId).first<MuxSnapshotAssetRow>().catch(() => null);
+  if (row) {
+    try {
+      const asset = JSON.parse(row.value) as MuxLibraryAsset;
+      if (asset.id === assetId && asset.status === 'ready') return asset;
+    } catch { /* A malformed snapshot must fall back to a live, authorized read. */ }
+  }
+  return getMuxLibraryAsset(env, assetId);
+}
+
 /** Persist a live upload observation so the grid need not wait for a full scan. */
 export async function rememberMuxLibraryAsset(env: AdminEnvironment, asset: MuxLibraryAsset) {
   await env.TG_DATA.batch([
@@ -261,12 +280,18 @@ export async function deleteMuxAssets(env: AdminEnvironment, ids: string[]) {
 
 export async function createMuxPublicPlaybackId(env: AdminEnvironment, assetId: string) {
   validId(assetId);
-  return muxFetch(env, `assets/${assetId}/playback-ids`, { method: 'POST', body: JSON.stringify({ policy: 'public' }) });
+  // The snapshot-state trigger also fences in-flight catalog publications.
+  await invalidateMuxLibraryCache(env);
+  try { return await muxFetch(env, `assets/${assetId}/playback-ids`, { method: 'POST', body: JSON.stringify({ policy: 'public' }) }); }
+  finally { await invalidateMuxLibraryCache(env); }
 }
 
 export async function deleteMuxPlaybackId(env: AdminEnvironment, assetId: string, playbackId: string) {
   validId(assetId); validId(playbackId);
-  return muxFetch(env, `assets/${assetId}/playback-ids/${playbackId}`, { method: 'DELETE' });
+  // The snapshot-state trigger also fences in-flight catalog publications.
+  await invalidateMuxLibraryCache(env);
+  try { return await muxFetch(env, `assets/${assetId}/playback-ids/${playbackId}`, { method: 'DELETE' }); }
+  finally { await invalidateMuxLibraryCache(env); }
 }
 
 export async function createMuxStaticRendition(env: AdminEnvironment, assetId: string, resolution: DownloadQuality | '480p' | '360p' | '270p' = 'highest', requestId?: string) {
