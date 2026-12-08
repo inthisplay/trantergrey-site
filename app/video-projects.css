@@ -826,3 +826,7 @@ body:has(.unbranded-watch-page)>.video-modal .modal-bar button{color:#25272a;bor
  .unbranded-watch-shell .frame-aligned-actions>.solo-video-actions{top:calc(-56px - var(--aligned-actions-extra,0px))}
 }
 .unbranded-watch-shell .solo-video-presentation>.solo-video-heading{grid-template-columns:minmax(0,1fr);gap:16px}
+
+/* Sharing/downloads follow the public page header placement, independent of media. */
+.unbranded-watch-header{justify-content:flex-end;background:#fff}
+.unbranded-watch-header .solo-video-actions{max-width:100%}

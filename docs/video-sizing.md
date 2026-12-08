@@ -49,8 +49,9 @@ fit inside the composition, and avoid overlap; the entire composition must fit
 inside the measured media region. Only `.ratio-group-layout` receives group CSS.
 Selecting one ratio returns to the solo containment rules.
 
-Unbranded page titles, collection links and page actions align to the measured
-visible video/composition width, without changing the canvas used to size media.
+Unbranded page titles and collection links align to the measured visible
+video/composition width, without changing the canvas used to size media. Page
+actions use the top-right header placement shared with the public page.
 Narrow toolbars can show accessible icon controls and wrap outside the media
 allocation, never consume extra video height.
 
