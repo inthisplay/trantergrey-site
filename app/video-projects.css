@@ -828,5 +828,13 @@ body:has(.unbranded-watch-page)>.video-modal .modal-bar button{color:#25272a;bor
 .unbranded-watch-shell .solo-video-presentation>.solo-video-heading{grid-template-columns:minmax(0,1fr);gap:16px}
 
 /* Sharing/downloads follow the public page header placement, independent of media. */
-.unbranded-watch-header{justify-content:flex-end;background:#fff}
+.unbranded-watch-page{position:relative}
+.unbranded-watch-header{position:absolute;inset:0 0 auto;justify-content:flex-end;background:transparent;pointer-events:none}
+.unbranded-watch-header .watch-header-controls{pointer-events:auto}
 .unbranded-watch-header .solo-video-actions{max-width:100%}
+@media(max-width:620px){
+ /* Keep top-right controls beside the centered logo without reserving a row. */
+ .unbranded-watch-header .solo-video-actions{margin-top:0}
+ .unbranded-watch-header .solo-video-action-buttons>button,
+ .unbranded-watch-header .solo-download-picker>button{width:40px;min-width:40px;flex:0 0 40px;font-size:0;gap:0;padding:10px}
+}

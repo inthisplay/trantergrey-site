@@ -17,7 +17,10 @@ These rules apply to solo videos, all ratio groups, and collection pages/preview
 - **Actions:** Copy URL and Download (Download all for collections) belong at the
   top-right of the page, in the shared `WatchHeaderLayout` through
   `WatchHeaderActions`. They are independent of the visible player width and
-  must not move when switching ratios. The earlier request to constrain buttons
+  must not move when switching ratios. On unbranded pages the action header is
+  positioned outside normal flow: it must add no header row, reserved height or
+  top padding that shifts the centered logo, selector, videos or title. Keep the
+  header background transparent and its unused area click-through. The earlier request to constrain buttons
   to the video edges was superseded by this header placement.
 - **Unbranded theme:** Always white, including when the browser/system prefers
   dark mode. Use dark page text, buttons and menus, and a centered client logo
@@ -46,7 +49,9 @@ on initial load, resize and All/individual-ratio switching. Compare branded and
 unbranded media dimensions at the same viewport for solo and all four groups.
 Check header buttons and download menus stay accessible, titles remain aligned,
 shadows have no hard clipping boundary, and there is no horizontal page overflow.
-Include collection downloads and modal previews when shared wrappers change.
+Compare logo, selector, player and title page coordinates before/after toolbar
+changes; moving page actions must not shift those elements. Include collection
+downloads and modal previews when shared wrappers change.
 
 Run `node scripts/test-ratio-group-layout.mjs` and
 `npm run check:cloudflare-release`. The geometry tests protect ratios and fit;

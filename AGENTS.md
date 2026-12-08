@@ -104,3 +104,7 @@ paint without clipping in solo, ratio-group and modal views. Preserve clipping o
 inner video surfaces rather than parent canvases. These layout requirements are
 invariants alongside the sizing rules above; deliberate changes require explicit
 user direction, documentation and responsive browser checks.
+
+Unbranded top-right actions must be outside normal document flow. Moving actions
+must not introduce a header row or shift the logo, selector, videos or title;
+verify content page coordinates as well as player dimensions before release.
