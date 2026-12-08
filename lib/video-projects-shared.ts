@@ -63,3 +63,8 @@ export function hasDistinctRatios(assets: Array<{ aspectRatio: string | null }>)
   });
   return ratios.length >= 2 && ratios.every(Number.isFinite) && new Set(ratios).size === ratios.length;
 }
+
+/** Prefer the 16:9 cover without changing the saved variant order. */
+export function preferredVideoCover<T extends { aspectRatio: string | null }>(assets: readonly T[]): T | undefined {
+  return assets.find(asset => ratioLabel(asset.aspectRatio) === '16:9') ?? assets[0];
+}

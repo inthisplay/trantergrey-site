@@ -10,7 +10,7 @@ import { MuxThemeToggle } from './MuxThemeToggle';
 import { MuxProcessingProgress } from './MuxProcessingProgress';
 import { MuxVideoPlayer } from './SoloVideoPlayer';
 import type { MatchedMuxLibraryAsset } from '@/lib/mux-matching';
-import type { VideoProject, VideoProjectCollection } from '@/lib/video-projects-shared';
+import { preferredVideoCover, type VideoProject, type VideoProjectCollection } from '@/lib/video-projects-shared';
 
 type Asset = MatchedMuxLibraryAsset & { thumbnailTime: number; hasCustomThumbnail: boolean; downloadsEnabled: boolean };
 function duration(value: number) { const minutes = Math.floor(value / 60); return `${minutes}:${String(value % 60).padStart(2, '0')}`; }
@@ -59,7 +59,10 @@ export function MuxAssetPage() {
   const isRatioWorkspace = ratioAssets.length > 1;
   const collectionProjects = collection ? projects.flatMap((collectionProject) => {
     if (!collectionProject.collectionIds.includes(collection.id)) return [];
-    const representative = collectionProject.variants.map((variant) => assets.find((item) => item.id === variant.assetId)).find((item): item is Asset => Boolean(item));
+    const representative = preferredVideoCover(collectionProject.variants.flatMap((variant) => {
+      const matchingAsset = assets.find((item) => item.id === variant.assetId);
+      return matchingAsset ? [matchingAsset] : [];
+    }));
     return representative ? [{ project: collectionProject, representative }] : [];
   }) : [];
   const collectionEntries = collection ? projects.filter((item) => item.collectionIds.includes(collection.id)).map((item) => ({

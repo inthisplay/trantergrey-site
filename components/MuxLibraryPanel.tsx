@@ -22,7 +22,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Check, ChevronDown, Copy, ExternalLink, EyeOff, Label, Refresh, Server, SettingsCog, Trash, Upload, UserPlus } from 'pixelarticons/react';
 import { MuxDateFilter, type MuxDateRange } from './MuxDateFilter';
 import type { MatchedMuxLibraryAsset } from '@/lib/mux-matching';
-import { hasDistinctRatios, ratioLabel, videoProjectSlug, type VideoProject, type VideoProjectCollection } from '@/lib/video-projects-shared';
+import { hasDistinctRatios, preferredVideoCover, ratioLabel, videoProjectSlug, type VideoProject, type VideoProjectCollection } from '@/lib/video-projects-shared';
 import { CollectionRatioManager } from './CollectionRatioManager';
 import { ClientPicker } from './ClientPicker';
 import { MuxThemeToggle } from './MuxThemeToggle';
@@ -855,7 +855,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
         const collectionAssets = assetsByCollectionId.get(collectionId);
         if (!collection || !collectionAssets?.length) return [{ kind: 'asset', asset }];
         emittedCollections.add(collectionId);
-        return [{ kind: 'collection', collection, assets: collectionAssets, representative: asset }];
+        return [{ kind: 'collection', collection, assets: collectionAssets, representative: preferredVideoCover(collectionAssets)! }];
       }
       const project = projectByAssetId.get(asset.id);
       if (!project || project.variants.length < 2) return [{ kind: 'asset', asset }];
@@ -863,8 +863,8 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       const projectAssets = project.variants.map((variant) => ({ variant, asset: assetsById.get(variant.assetId) })).filter((item): item is { variant: VideoProject['variants'][number]; asset: MatchedMuxLibraryAsset } => Boolean(item.asset));
       if (projectAssets.length < 2) return [{ kind: 'asset', asset }];
       emittedProjects.add(project.id);
-      const horizontal = projectAssets.find((item) => /^horiz(?:ontal)?$/i.test(item.variant.label));
-      const orderedAssets = horizontal ? [horizontal.asset, ...projectAssets.filter((item) => item.asset.id !== horizontal.asset.id).map((item) => item.asset)] : projectAssets.map((item) => item.asset);
+      const cover = preferredVideoCover(projectAssets.map(item => item.asset))!;
+      const orderedAssets = [cover, ...projectAssets.filter(item => item.asset.id !== cover.id).map(item => item.asset)];
       return [{ kind: 'project', project, assets: orderedAssets, representative: orderedAssets[0] }];
     });
   }, [assetsById, collections, matches, projectByAssetId, projects, selectionMode]);
@@ -1902,7 +1902,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     {tagsAsset && <div className="mux-bulk-modal" role="dialog" aria-modal="true" onMouseDown={() => !savingAssetId && setTagsAssetId('')}><div onMouseDown={(event) => event.stopPropagation()}><button className="mux-bulk-modal-close" type="button" onClick={() => setTagsAssetId('')} aria-label="Close"><UiIcon name="close" /></button><form className="mux-bulk-simple-form" onSubmit={(event) => void saveTags(event, tagsAsset)}><p>Private tags</p><h3>{tagsAsset.title}</h3><label><span>Comma-separated tags</span><input autoFocus value={tagsDraft} onChange={(event) => setTagsDraft(event.target.value)} /></label>{tagSuggestions(tagsDraft).length > 0 && <div className="mux-tag-suggestions">{tagSuggestions(tagsDraft).map((tag) => <button type="button" key={tag} onClick={() => setTagsDraft((current) => acceptTag(current, tag))}>{tag}</button>)}</div>}<button type="submit" disabled={savingAssetId === tagsAsset.id}>{savingAssetId === tagsAsset.id ? 'Saving…' : 'Save tags'}</button></form></div></div>}
     {tagsProject && <div className="mux-bulk-modal" role="dialog" aria-modal="true" onMouseDown={() => !savingProjectId && setTagsProjectId('')}><div onMouseDown={(event) => event.stopPropagation()}><button className="mux-bulk-modal-close" type="button" onClick={() => setTagsProjectId('')} aria-label="Close"><UiIcon name="close" /></button><form className="mux-bulk-simple-form" onSubmit={(event) => void saveProjectTags(event)}><p>Private tags · shared by all ratios</p><h3>{tagsProject.title}</h3><label><span>Comma-separated tags</span><input autoFocus value={tagsDraft} onChange={(event) => setTagsDraft(event.target.value)} /></label>{tagSuggestions(tagsDraft).length > 0 && <div className="mux-tag-suggestions">{tagSuggestions(tagsDraft).map((tag) => <button type="button" key={tag} onClick={() => setTagsDraft((current) => acceptTag(current, tag))}>{tag}</button>)}</div>}<button type="submit" disabled={savingProjectId === tagsProject.id}>{savingProjectId === tagsProject.id ? 'Saving…' : 'Save tags'}</button></form></div></div>}
     {managingCollection && <div className="mux-bulk-modal mux-collection-manager-modal" role="dialog" aria-modal="true" onMouseDown={() => !savingCollection && setManagingCollectionId('')}><div onMouseDown={(event) => event.stopPropagation()}><button className="mux-bulk-modal-close" type="button" onClick={() => setManagingCollectionId('')} aria-label="Close"><UiIcon name="close" /></button><CollectionRatioManager key={managingCollection.id} collectionId={managingCollection.id} entries={managingCollectionProjects} videoCount={managingCollectionAssets.length} onDelete={() => { setManagingCollectionId(''); setDeleteCollectionId(managingCollection.id); }} onSaved={refreshLibrary} /><form className="mux-collection-tags-form" onSubmit={(event) => void saveCollectionTags(event)}><label><span>Collection name</span><input value={collectionNameDraft} onChange={(event) => setCollectionNameDraft(event.target.value)} /></label><label><span>Collection tags</span><input value={collectionTagsDraft} onFocus={() => setCollectionTagsFocused(true)} onBlur={() => window.setTimeout(() => setCollectionTagsFocused(false), 150)} onChange={(event) => setCollectionTagsDraft(event.target.value)} /></label><button type="submit" disabled={savingCollection}>{savingCollection ? 'Saving…' : 'Save collection'}</button>{collectionTagsFocused && tagSuggestions(collectionTagsDraft).length > 0 && <div className="mux-tag-suggestions">{tagSuggestions(collectionTagsDraft).map((tag) => <button type="button" key={tag} onMouseDown={(event) => event.preventDefault()} onClick={() => setCollectionTagsDraft((current) => acceptTag(current, tag))}>{tag}</button>)}</div>}</form><div className="mux-collection-manager-list">{managingCollectionProjects.map(({ project, assets: projectAssets }) => {
-      const representative = projectAssets[0]?.asset;
+      const representative = preferredVideoCover(projectAssets.map(item => item.asset));
       const allPublished = projectAssets.every(({ asset }) => asset.libraryStatus === 'published');
       const allHidden = projectAssets.every(({ asset }) => asset.libraryStatus === 'hidden');
       const sharedTags = projectAssets[0]?.asset.localTags ?? [];
