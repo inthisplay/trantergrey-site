@@ -764,3 +764,41 @@
 .unbranded-watch-shell .solo-video-presentation{width:min(100%,1180px)}
 .unbranded-watch-shell .solo-video-public-media-region{--media-max-height:min(76svh,740px)}
 .unbranded-watch-shell:has(>.unbranded-client-header) .solo-video-public-media-region{--media-max-height:min(60svh,620px)}
+
+/* Unbranded pages are always light. These rules change color/shadow only;
+   the shared video canvas dimensions and fit calculations remain untouched. */
+html:has(.unbranded-watch-page),
+body:has(.unbranded-watch-page),
+.unbranded-watch-page{background:#fff;color-scheme:light}
+.unbranded-watch-page,
+body:has(.unbranded-watch-page)>.video-modal{
+  --paper:#25272a;
+  --line:rgba(23,25,29,.22);
+  --watch-panel-background:#fff;
+  --watch-panel-border:rgba(23,25,29,.22);
+  --watch-panel-muted:#60646a;
+  color:#25272a;
+}
+.unbranded-watch-page .solo-video-heading .eyebrow,
+.unbranded-watch-page .solo-collection-grid small{color:#45494f}
+.unbranded-watch-page .solo-video-heading>p:last-child:not(.eyebrow),
+.unbranded-watch-page .solo-video-collections span,
+.unbranded-watch-page .solo-video-unavailable,
+.unbranded-watch-page .solo-video-notice{color:#60646a}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) .solo-video-stage{
+  border-color:rgba(23,25,29,.12);
+  box-shadow:0 3px 10px rgba(23,25,29,.10),0 12px 26px rgba(23,25,29,.12);
+}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) .solo-video-ratios span{color:#60646a}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) :is(.solo-video-ratios button,.solo-video-actions button){border-color:rgba(23,25,29,.24);background:#fff;color:#25272a}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) :is(.solo-video-ratios button.active,.solo-video-ratios button:hover,.solo-video-actions button:hover){border-color:#25272a;background:#25272a;color:#fff}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) .solo-download-menu{background:#fff;border-color:rgba(23,25,29,.24);box-shadow:0 12px 32px rgba(23,25,29,.15)}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) .solo-download-menu-group+.solo-download-menu-group{border-color:rgba(23,25,29,.16)}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) .solo-download-menu-group>span{color:#45494f}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) .solo-video-notification{background:#fff;border-color:rgba(23,25,29,.24);color:#25272a;box-shadow:0 12px 32px rgba(23,25,29,.15)}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) .solo-video-notification.success{border-color:#287347;color:#205d39}
+:is(.unbranded-watch-page,body:has(.unbranded-watch-page)>.video-modal) .solo-video-notification.error{border-color:#aa3342;color:#922536}
+.unbranded-watch-page .solo-collection-card>a:first-child>span{box-shadow:0 3px 10px rgba(23,25,29,.10),0 12px 26px rgba(23,25,29,.12)}
+body:has(.unbranded-watch-page)>.video-modal{background:rgba(255,255,255,.94);color-scheme:light}
+body:has(.unbranded-watch-page)>.video-modal .modal-shell{background:#fff;border-color:rgba(23,25,29,.22)}
+body:has(.unbranded-watch-page)>.video-modal .modal-bar button{color:#25272a;border-color:rgba(23,25,29,.24)}

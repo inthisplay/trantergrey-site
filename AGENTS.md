@@ -82,3 +82,7 @@ group rules scoped to `.ratio-group-layout`; selecting a single ratio must use
 the shared solo fit. Verify wide desktop, narrow phone and short landscape
 viewports, with/without a client logo and after resize/ratio switching. Document
 and test any deliberate sizing change before release.
+
+Unbranded watch pages always use a white background, dark page text/controls,
+a centered client logo when available, and soft video shadows. Theme changes
+must not change video sizing or affect branded pages.

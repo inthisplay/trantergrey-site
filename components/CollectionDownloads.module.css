@@ -7,8 +7,8 @@
   width: min(420px, 86vw);
   max-height: min(560px, 70svh);
   overflow-y: auto;
-  border: 1px solid rgba(245, 242, 237, .28);
-  background: #171717;
+  border: 1px solid var(--watch-panel-border, rgba(245, 242, 237, .28));
+  background: var(--watch-panel-background, #171717);
   padding: 18px;
   color: var(--paper);
   text-align: left;
@@ -22,7 +22,7 @@
 }
 .panel p {
   margin: 8px 0;
-  color: rgba(245, 242, 237, .65);
+  color: var(--watch-panel-muted, rgba(245, 242, 237, .65));
   font: 400 12px/1.5 var(--sans);
 }
 .panel ul {
@@ -36,7 +36,7 @@
   align-items: center;
   gap: 14px;
   padding: 12px 0;
-  border-top: 1px solid rgba(245, 242, 237, .16);
+  border-top: 1px solid var(--watch-panel-border, rgba(245, 242, 237, .16));
 }
 .panel li span {
   min-width: 0;
@@ -46,13 +46,13 @@
 .panel small {
   display: block;
   margin-top: 4px;
-  color: rgba(245, 242, 237, .55);
+  color: var(--watch-panel-muted, rgba(245, 242, 237, .55));
   font: 400 11px/1.4 var(--sans);
 }
 .panel.panel a,
 .panel.panel button {
   display: inline-block;
-  border: 1px solid rgba(245, 242, 237, .28);
+  border: 1px solid var(--watch-panel-border, rgba(245, 242, 237, .28));
   background: transparent;
   padding: 8px 9px;
   color: var(--paper);
