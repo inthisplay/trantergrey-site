@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>1:1 and 9:16 Blocks</title>
+    <style>
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        background: #f4f6fb;
+        font-family: system-ui, sans-serif;
+      }
+
+      main {
+        /* The equal-width 9:16 block determines the group's maximum height. */
+        width: min(100vw, 112.5svh);
+        max-height: 100svh;
+        display: flex;
+        align-items: center;
+      }
+
+      .block {
+        display: grid;
+        place-items: center;
+        border-radius: 14px;
+        color: white;
+        font-size: clamp(0.8rem, 2vw, 1.15rem);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        box-shadow: 0 12px 30px rgb(26 43 74 / 18%);
+      }
+
+      .square { flex: 0 0 50%; aspect-ratio: 1; background: #16a085; }
+      .tall { flex: 0 0 50%; aspect-ratio: 9 / 16; background: #e76f51; }
+
+      /* Below 18:25, stacking produces more total visible block area. */
+      @media (max-aspect-ratio: 18 / 25) {
+        main {
+          width: min(100vw, 36svh);
+          flex-direction: column;
+        }
+
+        .square,
+        .tall {
+          flex: none;
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="block square">1 : 1</section>
+      <section class="block tall">9 : 16</section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>16:9 and 1:1 Blocks</title>
+    <style>
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        background: #f4f6fb;
+        font-family: system-ui, sans-serif;
+      }
+
+      main {
+        width: min(100vw, 277.7778svh);
+        display: flex;
+        align-items: center;
+      }
+
+      .block {
+        display: grid;
+        place-items: center;
+        aspect-ratio: 1;
+        border-radius: 14px;
+        color: white;
+        font-size: clamp(0.8rem, 2vw, 1.15rem);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        box-shadow: 0 12px 30px rgb(26 43 74 / 18%);
+      }
+
+      .wide { flex: 16; aspect-ratio: 16 / 9; background: #4169e1; }
+      .square { flex: 9; background: #16a085; }
+
+      /* Below 4:3, the stacked composition has more total visible block area. */
+      @media (max-aspect-ratio: 4 / 3) {
+        main {
+          width: min(100vw, 64svh);
+          flex-direction: column;
+        }
+
+        .wide,
+        .square {
+          flex: none;
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="block wide">16 : 9</section>
+      <section class="block square">1 : 1</section>
+    </main>
+  </body>
+</html>

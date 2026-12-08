@@ -86,3 +86,10 @@ and test any deliberate sizing change before release.
 Unbranded watch pages always use a white background, dark page text/controls,
 a centered client logo when available, and soft video shadows. Theme changes
 must not change video sizing or affect branded pages.
+
+Ratio-group composition rules are equally mandatory: read
+`docs/video-sizing.md` and its preserved local HTML prototypes before changing
+multi-ratio layouts. Keep all four combinations' proportions and transitions.
+In particular, 16:9 + 9:16 uses the stable 1100px viewport-width breakpoint and
+reserves portrait height before fitting the stack; it must never become a tiny
+leftover tile. Run `node scripts/test-ratio-group-layout.mjs` for group changes.

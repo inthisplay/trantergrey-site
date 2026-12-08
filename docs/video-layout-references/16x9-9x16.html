@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>16:9 and 9:16 Blocks</title>
+    <style>
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        background: #f4f6fb;
+        font-family: system-ui, sans-serif;
+      }
+
+      main {
+        width: min(100vw, 168.75svh);
+        max-height: 100svh;
+        display: flex;
+        align-items: center;
+      }
+
+      .block {
+        display: grid;
+        place-items: center;
+        border-radius: 14px;
+        color: white;
+        font-size: clamp(0.8rem, 2vw, 1.15rem);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        box-shadow: 0 12px 30px rgb(26 43 74 / 18%);
+      }
+
+      .wide { flex: 0 0 66.6667%; aspect-ratio: 16 / 9; background: #4169e1; }
+      .tall { flex: 0 0 33.3333%; aspect-ratio: 9 / 16; background: #e76f51; }
+
+      /* A stable width breakpoint prevents height-only resizes from changing layouts. */
+      @media (max-width: 1100px) {
+        main {
+          width: min(100vw, 71.1111svh);
+          flex-direction: column;
+        }
+
+        .wide {
+          flex: none;
+          width: 100%;
+          height: auto;
+        }
+
+        .tall {
+          flex: none;
+          align-self: center;
+          min-height: min(60svh, 177.7778vw);
+          height: min(177.7778vw, calc(100svh - min(56.25vw, 40svh)));
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="block wide">16 : 9</section>
+      <section class="block tall">9 : 16</section>
+    </main>
+  </body>
+</html>

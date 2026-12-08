@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aspect Ratio Blocks</title>
+    <style>
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        background: #f4f6fb;
+        font-family: system-ui, sans-serif;
+      }
+
+      .blocks {
+        /* The quarter-width 9:16 block sets the composition's maximum height. */
+        width: min(100vw, 225svh);
+        max-height: 100svh;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-start;
+      }
+
+      .left-row {
+        display: flex;
+        flex: 0 0 75%;
+        align-items: flex-start;
+      }
+
+      .block {
+        max-width: 100%;
+        display: grid;
+        place-items: center;
+        border-radius: 14px;
+        color: white;
+        font-size: clamp(0.8rem, 2vw, 1.15rem);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        box-shadow: 0 12px 30px rgb(26 43 74 / 18%);
+      }
+
+      .wide { flex: 0 0 64%; aspect-ratio: 16 / 9; background: #4169e1; }
+      .square { flex: 0 0 36%; aspect-ratio: 1; background: #16a085; }
+      .tall { flex: 0 0 25%; aspect-ratio: 9 / 16; background: #e76f51; }
+
+      /* Below this shape, the stacked arrangement has more total visible block area. */
+      @media (max-aspect-ratio: 1.405 / 1) {
+        .blocks {
+          /* The stacked composition remains within the viewport height. */
+          width: min(100vw, 70.5616svh);
+          display: grid;
+          grid-template-columns: 27fr 25fr;
+          align-items: start;
+        }
+
+        .left-row { display: contents; }
+
+        .wide {
+          grid-column: 1 / -1;
+          width: 100%;
+        }
+
+        .square { grid-column: 1; width: 100%; }
+        .tall { grid-column: 2; width: 100%; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="blocks">
+      <div class="left-row">
+        <section class="block wide">16 : 9</section>
+        <section class="block square">1 : 1</section>
+      </div>
+      <section class="block tall">9 : 16</section>
+    </main>
+  </body>
+</html>

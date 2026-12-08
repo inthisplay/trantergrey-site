@@ -1,0 +1,56 @@
+# Video sizing and ratio-group rules
+
+Every branded/unbranded watch page, collection preview and modal uses the shared
+`SoloVideoPlayer`. Solo views preserve their existing size caps and fit the source
+aspect ratio to BOTH measured canvas dimensions. Never let page copy, buttons,
+logos, or theme changes narrow that measurement or stretch/crop the video.
+
+## Original local test pages
+
+The originals are in `/Users/tsjackson/Documents/ChatGPT/General Chat/`.
+Unmodified reference copies are kept here for future work:
+
+| Group | Ratios | Original file | Reference copy |
+| --- | --- | --- | --- |
+| A | 16:9 + 1:1 + 9:16 | `index.html` | [Three ratios](video-layout-references/three-ratios.html) |
+| B | 16:9 + 1:1 | `two-blocks.html` | [Landscape/square](video-layout-references/16x9-1x1.html) |
+| C | 16:9 + 9:16 | `16x9-9x16.html` | [Landscape/portrait](video-layout-references/16x9-9x16.html) |
+| D | 1:1 + 9:16 | `1x1-9x16.html` | [Square/portrait](video-layout-references/1x1-9x16.html) |
+
+## Shared composition contract
+
+`lib/ratio-group-layout.ts` owns the geometry. The HTML prototypes have no page
+header, logo, selector or toolbar; their viewport fit is adapted to the measured
+media canvas so production pages retain their height caps. Groups A/B/D use that
+canvas aspect ratio for their shape-dependent transitions. Group C keeps the
+prototype's stable **1100px viewport-width breakpoint**: resizing height alone
+must never switch it between a row and a stack.
+
+- **A:** Wide layout gives 48% width to landscape, 27% to square and 25% to
+  portrait (excluding gaps), centering landscape/square beside portrait. At canvas
+  ratio ≤1.405, landscape spans the top; square/portrait occupy the lower row at
+  27:25 widths.
+- **B:** Landscape/square sit side by side at equal height and 16:9 widths. At
+  canvas ratio ≤4:3 they stack at equal width, landscape first.
+- **C:** Above 1100px viewport width, landscape/portrait sit side by side at 2:1
+  widths, vertically centered. At or below 1100px, landscape sits above centered
+  portrait. Reserve 60% of usable canvas height for portrait and up to 40% for
+  landscape, then scale the whole composition to fit width. Never give portrait
+  only the leftover height after maximizing landscape.
+- **D:** Square/portrait sit side by side at equal width, vertically centered.
+  At canvas ratio ≤18:25 they stack at equal width, square first.
+
+All source aspect ratios remain intact. Every tile must have positive dimensions,
+fit inside the composition, and avoid overlap; the entire composition must fit
+inside the measured media region. Only `.ratio-group-layout` receives group CSS.
+Selecting one ratio returns to the solo containment rules.
+
+Unbranded page titles, collection links and page actions align to the measured
+visible video/composition width, without changing the canvas used to size media.
+Narrow toolbars can show accessible icon controls and wrap outside the media
+allocation, never consume extra video height.
+
+Verify all four combinations, both sides of each breakpoint, both variant orders,
+wide desktops, phones and short landscape windows, with/without logos, on resize
+and after switching between All and individual ratios. Run
+`node scripts/test-ratio-group-layout.mjs` plus the website release check.

@@ -13,6 +13,7 @@ type VideoData = { pending?: boolean; clientLogoUrl?: string | null; title: stri
 type CollectionData = { client?: string | null; clientLogoUrl?: string | null; collection: VideoProjectCollection; downloadAssetIds: string[]; projects: Array<{ id: string; title: string; slug: string; client: string | null; variants: VideoProjectVariant[]; thumbnailUrl: string | null; thumbnailAspectRatio?: string | null }> };
 
 export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlayer = false, headerActions = false }: { unbranded?: boolean; linkBase?: string; compactPlayer?: boolean; headerActions?: boolean }) {
+  const [videoFrameWidth, setVideoFrameWidth] = useState(0);
   const [logoFailed, setLogoFailed] = useState(false);
   const [video, setVideo] = useState<VideoData | null>(null);
   const [collection, setCollection] = useState<CollectionData | null>(null);
@@ -132,6 +133,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
   const clientHeader = unbranded && clientLogoUrl && !logoFailed
     ? <header className="unbranded-client-header"><img src={clientLogoUrl} alt={`${client || 'Client'} logo`} onError={() => setLogoFailed(true)} /></header>
     : null;
+  const frameStyle = unbranded && videoFrameWidth > 0 ? { width: videoFrameWidth, maxWidth: '100%', marginInline: 'auto' } : undefined;
   const shellClass = `solo-video-shell${unbranded ? ' unbranded-watch-shell' : ''}`;
 
   if (video && !video.variants.length) return <section className={shellClass}>{clientHeader}<h1>{video.title}</h1><p role="status">{video.pending ? 'Video received. Preparing playback… This page will update automatically.' : 'Playback is not available for this video.'}</p></section>;
@@ -192,7 +194,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
 
   return <section className={shellClass}>
     {clientHeader}
-    {video ? <div className="solo-video-presentation"><div className="solo-video-public-media-region"><SoloVideoPlayer title={video.title} variants={video.variants} compact={compactPlayer} headerActions={headerActions} /></div><div className="solo-video-heading"><p className="eyebrow">{unbranded ? video.client || 'Video' : `TranterGrey film${video.client ? ` / ${video.client}` : ''}`}</p><h1>{video.title}</h1>{video.description && <p>{video.description}</p>}</div>{video.collections.length > 0 && <nav className="solo-video-collections" aria-label="Video collections"><span>Part of</span>{video.collections.map((item) => <a href={`${linkBase}/collection/${item.slug}`} key={item.id}>{item.name} <UiIcon name="forward" /></a>)}</nav>}</div> : <div className="solo-video-heading"><p className="eyebrow">{unbranded ? 'Video' : 'TranterGrey film'}</p><h1>{error || 'Opening video…'}</h1></div>}
+    {video ? <div className="solo-video-presentation"><div className="solo-video-public-media-region"><SoloVideoPlayer title={video.title} variants={video.variants} compact={compactPlayer} headerActions={headerActions} alignActionsToVideo={unbranded} onFrameWidthChange={unbranded ? setVideoFrameWidth : undefined} /></div><div className="solo-video-heading" style={frameStyle}><p className="eyebrow">{unbranded ? video.client || 'Video' : `TranterGrey film${video.client ? ` / ${video.client}` : ''}`}</p><h1>{video.title}</h1>{video.description && <p>{video.description}</p>}</div>{video.collections.length > 0 && <nav className="solo-video-collections" style={frameStyle} aria-label="Video collections"><span>Part of</span>{video.collections.map((item) => <a href={`${linkBase}/collection/${item.slug}`} key={item.id}>{item.name} <UiIcon name="forward" /></a>)}</nav>}</div> : <div className="solo-video-heading"><p className="eyebrow">{unbranded ? 'Video' : 'TranterGrey film'}</p><h1>{error || 'Opening video…'}</h1></div>}
   </section>;
 }
 

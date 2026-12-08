@@ -802,3 +802,27 @@ body:has(.unbranded-watch-page)>.video-modal{
 body:has(.unbranded-watch-page)>.video-modal{background:rgba(255,255,255,.94);color-scheme:light}
 body:has(.unbranded-watch-page)>.video-modal .modal-shell{background:#fff;border-color:rgba(23,25,29,.22)}
 body:has(.unbranded-watch-page)>.video-modal .modal-bar button{color:#25272a;border-color:rgba(23,25,29,.24)}
+
+/* Match page copy and actions to the measured video frame, not the wider canvas. */
+.unbranded-watch-shell .solo-video-heading{overflow-wrap:anywhere}
+.unbranded-watch-shell .solo-video-actions{max-width:100%;justify-content:flex-end}
+.unbranded-watch-shell .solo-video-action-buttons{min-width:0;max-width:100%;justify-content:flex-end}
+.unbranded-watch-shell .frame-aligned-actions>.solo-video-actions{container-type:inline-size}
+.unbranded-watch-shell .frame-aligned-actions .solo-video-action-buttons>button,
+.unbranded-watch-shell .frame-aligned-actions .solo-download-picker{min-width:0;max-width:100%}
+@container (max-width:239px){
+ .frame-aligned-actions .solo-video-action-buttons button{flex:0 0 auto;min-width:40px;padding:10px}
+ .frame-aligned-actions .solo-video-action-buttons>button>span,
+ .frame-aligned-actions .solo-download-picker>button>span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+}
+@media(max-width:620px){
+ /* Preserve the original one-row toolbar's 56px allocation to the canvas.
+    Any extra wrapped controls extend the page below it, never shrink the video. */
+ .unbranded-watch-shell .frame-aligned-actions{padding-bottom:56px;margin-bottom:var(--aligned-actions-extra,0px)}
+ .unbranded-watch-shell .frame-aligned-actions>.solo-video-actions{position:absolute;top:calc(100% - 42px);margin:0}
+}
+@media(min-width:621px){
+ .unbranded-watch-shell .frame-aligned-actions{margin-top:var(--aligned-actions-extra,0px)}
+ .unbranded-watch-shell .frame-aligned-actions>.solo-video-actions{top:calc(0px - var(--aligned-actions-extra,0px))}
+}
+.unbranded-watch-shell .solo-video-presentation>.solo-video-heading{grid-template-columns:minmax(0,1fr);gap:16px}
