@@ -1,7 +1,11 @@
 # Video sizing and ratio-group rules
 
 Every branded/unbranded watch page, collection preview and modal uses the shared
-`SoloVideoPlayer`. Solo views preserve their existing size caps and fit the source
+`SoloVideoPlayer`. Public branded and unbranded watch presentations share a 1600px maximum width
+and `min(50rem,80dvh)` canvas height, including pages with client logos. This
+intentionally replaces the former unbranded-only 1180px/60svh limits to match the
+public layout. Compact and modal caps remain specific to their available canvas.
+Solo views fit the source
 aspect ratio to BOTH measured canvas dimensions. Never let page copy, buttons,
 logos, or theme changes narrow that measurement or stretch/crop the video.
 
@@ -54,3 +58,7 @@ Verify all four combinations, both sides of each breakpoint, both variant orders
 wide desktops, phones and short landscape windows, with/without logos, on resize
 and after switching between All and individual ratios. Run
 `node scripts/test-ratio-group-layout.mjs` plus the website release check.
+
+The shared media region must allow shadows to paint outside its bounds in solo
+and group views. Keep clipping on the inner video surface, not the parent canvas;
+shadow fixes must not change measured media dimensions or ratio-group geometry.

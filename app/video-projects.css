@@ -74,7 +74,8 @@
   max-width:100%;
   max-height:100%;
   padding:16px;
-  overflow:hidden;
+  /* Geometry contains the media; its shadow must paint beyond the canvas. */
+  overflow:visible;
   align-items:center;
   justify-content:center;
 }
@@ -416,7 +417,7 @@
   display:flex;
   flex:1 1 auto;
   min-height:0;
-  overflow:auto;
+  overflow:visible;
 }
 
 .video-ratio-preview {
@@ -425,7 +426,7 @@
   flex:1 1 auto;
   min-height:0;
   max-height:100%;
-  overflow:auto;
+  overflow:visible;
   padding:16px;
 }
 
@@ -626,13 +627,13 @@
  .solo-video-page:has(>.watch-header)>.solo-video-shell{padding-top:24px}
 }
 
-/* Center the public ratio selector, with larger click targets. */
-.has-header-actions > .solo-video-ratios{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px;margin-bottom:24px}
-.has-header-actions > .solo-video-ratios span{flex-basis:100%;margin:0;text-align:center;font-size:10px}
-.has-header-actions > .solo-video-ratios button{min-height:44px;padding:12px 20px;font-size:12px}
+/* Share the public selector layout across branded and unbranded watch pages. */
+:is(.has-header-actions,.frame-aligned-actions) > .solo-video-ratios{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px;margin-bottom:24px}
+:is(.has-header-actions,.frame-aligned-actions) > .solo-video-ratios span{flex-basis:100%;margin:0;text-align:center;font-size:10px}
+:is(.has-header-actions,.frame-aligned-actions) > .solo-video-ratios button{min-height:44px;padding:12px 20px;font-size:12px}
 @media(max-width:620px){
- .has-header-actions > .solo-video-ratios{gap:8px}
- .has-header-actions > .solo-video-ratios button{padding-inline:14px;font-size:11px}
+ :is(.has-header-actions,.frame-aligned-actions) > .solo-video-ratios{gap:8px}
+ :is(.has-header-actions,.frame-aligned-actions) > .solo-video-ratios button{padding-inline:14px;font-size:11px}
 }
 
 .watch-header-actions .solo-video-action-buttons > button,
@@ -761,9 +762,9 @@
 .unbranded-watch-shell{padding-top:48px}
 .unbranded-watch-shell .unbranded-client-header{margin:0 auto 32px}
 @media(max-width:620px){.unbranded-watch-shell{padding-top:24px}}
-.unbranded-watch-shell .solo-video-presentation{width:min(100%,1180px)}
-.unbranded-watch-shell .solo-video-public-media-region{--media-max-height:min(76svh,740px)}
-.unbranded-watch-shell:has(>.unbranded-client-header) .solo-video-public-media-region{--media-max-height:min(60svh,620px)}
+/* Use the public presentation width and canvas cap, including with a client logo.
+   Reserve toolbar space outside that canvas so branding cannot change geometry. */
+.unbranded-watch-shell .frame-aligned-actions{padding-top:0}
 
 /* Unbranded pages are always light. These rules change color/shadow only;
    the shared video canvas dimensions and fit calculations remain untouched. */
@@ -816,13 +817,12 @@ body:has(.unbranded-watch-page)>.video-modal .modal-bar button{color:#25272a;bor
  .frame-aligned-actions .solo-download-picker>button>span{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 }
 @media(max-width:620px){
- /* Preserve the original one-row toolbar's 56px allocation to the canvas.
-    Any extra wrapped controls extend the page below it, never shrink the video. */
- .unbranded-watch-shell .frame-aligned-actions{padding-bottom:56px;margin-bottom:var(--aligned-actions-extra,0px)}
- .unbranded-watch-shell .frame-aligned-actions>.solo-video-actions{position:absolute;top:calc(100% - 42px);margin:0}
+ /* Toolbar rows extend below the shared public canvas, never shrink it. */
+ .unbranded-watch-shell .frame-aligned-actions{margin-bottom:calc(56px + var(--aligned-actions-extra,0px))}
+ .unbranded-watch-shell .frame-aligned-actions>.solo-video-actions{position:absolute;top:calc(100% + 14px);margin:0}
 }
 @media(min-width:621px){
- .unbranded-watch-shell .frame-aligned-actions{margin-top:var(--aligned-actions-extra,0px)}
- .unbranded-watch-shell .frame-aligned-actions>.solo-video-actions{top:calc(0px - var(--aligned-actions-extra,0px))}
+ .unbranded-watch-shell .frame-aligned-actions{margin-top:calc(56px + var(--aligned-actions-extra,0px))}
+ .unbranded-watch-shell .frame-aligned-actions>.solo-video-actions{top:calc(-56px - var(--aligned-actions-extra,0px))}
 }
 .unbranded-watch-shell .solo-video-presentation>.solo-video-heading{grid-template-columns:minmax(0,1fr);gap:16px}
