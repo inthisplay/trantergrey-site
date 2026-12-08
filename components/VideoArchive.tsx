@@ -12,26 +12,32 @@ const folder=(row:ArchiveRow)=>`Vimeo Archive${row.folder?' / '+row.folder:''}`;
 
 function ArchivePreview({id}:{id:string}) {
   const [started,setStarted]=useState(false),[buffering,setBuffering]=useState(false),[failed,setFailed]=useState(false);
-  const [buffered,setBuffered]=useState<number|null>(null);
+  const [buffered,setBuffered]=useState<{seconds:number;target:number}|null>(null);
   function updateBuffer(video:HTMLVideoElement) {
     if(!Number.isFinite(video.duration)||video.duration<=0){setBuffered(null);return;}
+    const position=video.currentTime,target=Math.max(.1,Math.min(5,video.duration-position));
     let seconds=0;
-    for(let index=0;index<video.buffered.length;index++)seconds+=Math.max(0,Math.min(video.duration,video.buffered.end(index))-Math.max(0,video.buffered.start(index)));
-    setBuffered(Math.min(100,Math.max(0,seconds/video.duration*100)));
+    // Only the continuous range at the playhead can keep playback going.
+    // Safari discards played ranges; summing the whole file looks like lost progress.
+    for(let index=0;index<video.buffered.length;index++)if(video.buffered.start(index)<=position&&video.buffered.end(index)>position){seconds=Math.min(target,video.buffered.end(index)-position);break;}
+    setBuffered({seconds,target});
   }
   return <>
-    <video className={styles.video} src={`/api/admin/archive?preview=${encodeURIComponent(id)}`} controls playsInline preload="none"
-      onPlay={event=>{setStarted(true);setBuffering(event.currentTarget.readyState<3);updateBuffer(event.currentTarget);}}
-      onWaiting={()=>setBuffering(true)}
+    <video className={styles.video} src={`/api/admin/archive?preview=${encodeURIComponent(id)}`} controls playsInline preload="auto"
+      onPlay={event=>{setStarted(true);setBuffering(true);updateBuffer(event.currentTarget);}}
+      onWaiting={event=>{setBuffering(true);updateBuffer(event.currentTarget);}}
       onStalled={event=>{if(!event.currentTarget.paused&&event.currentTarget.readyState<3)setBuffering(true);}}
-      onPlaying={()=>setBuffering(false)} onCanPlay={()=>setBuffering(false)}
-      onPause={()=>setBuffering(false)} onEnded={()=>setBuffering(false)}
+      onPlaying={event=>{setBuffering(false);updateBuffer(event.currentTarget);}}
+      onCanPlay={event=>updateBuffer(event.currentTarget)}
+      onSeeking={event=>{if(!event.currentTarget.paused)setBuffering(true);updateBuffer(event.currentTarget);}}
+      onPause={()=>setBuffering(false)} onEnded={()=>{setBuffering(false);setStarted(false);}}
       onProgress={event=>updateBuffer(event.currentTarget)} onDurationChange={event=>updateBuffer(event.currentTarget)}
+      onTimeUpdate={event=>updateBuffer(event.currentTarget)}
       onLoadedMetadata={event=>updateBuffer(event.currentTarget)}
       onError={()=>{setFailed(true);setBuffering(false);}}/>
     {started&&!failed&&<div className={styles.previewLoading}>
-      <div className={styles.previewLoadingLabel}><span role="status">{buffering?'Loading preview…':'Preview buffered'}</span><span>{buffered===null?'':`${Math.floor(buffered)}%`}</span></div>
-      <progress aria-label="Preview buffered" max={100} value={buffered??undefined}/>
+      <div className={styles.previewLoadingLabel}><span role="status">{buffering?'Loading preview…':'Buffered ahead'}</span><span>{buffered===null?'':`${buffered.seconds.toFixed(1)} / ${Number(buffered.target.toFixed(1))} sec`}</span></div>
+      <progress aria-label="Seconds buffered ahead" max={buffered?.target??5} value={buffered?.seconds}/>
     </div>}
     {failed&&<p className={styles.notice}>This file could not play here. Try opening it in Drive, or refresh to verify access.</p>}
   </>;
