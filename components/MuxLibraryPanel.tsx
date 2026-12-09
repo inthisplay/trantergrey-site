@@ -32,7 +32,7 @@ import { MuxVideoPlayer, SoloVideoPlayer, type SoloVideoVariant } from './SoloVi
 import { VideoModal } from './VideoModal';
 
 type LibraryStatus = MatchedMuxLibraryAsset['libraryStatus'];
-type StatusFilter = LibraryStatus | 'all';
+type StatusFilter = LibraryStatus | 'all' | 'visible';
 type GroupMode = 'date' | 'client';
 type BulkAction = 'ratio' | 'project' | 'collection' | 'add-to-collection' | 'client' | 'detach' | 'delete' | 'remove-collection' | null;
 type LibraryDisplayItem =
@@ -214,7 +214,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const [client, setClient] = useState('All');
   const [combinedSearchValue, setCombinedSearchValue] = useState('');
   const [dateRange, setDateRange] = useState<MuxDateRange | null>(null);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('visible');
   const [groupMode, setGroupMode] = useState<GroupMode>('date');
   const [selectionMove, setSelectionMove] = useState<{ ids: string[]; destination: string; sourceCollectionId?: string } | null>(null);
   const [moveName, setMoveName] = useState('');
@@ -848,10 +848,10 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const dateYears = facets?.years ?? [];
   const matches = useMemo(() => {
     const byId = new Map((assets ?? []).map((asset) => [asset.id, asset]));
-    return matchedAssetIds.map((id) => byId.get(id)).filter((asset): asset is MatchedMuxLibraryAsset => Boolean(asset));
-  }, [assets, matchedAssetIds]);
-  const statusCounts = facets?.statusCounts ?? { all: 0, published: 0, unreviewed: 0, hidden: 0 };
-  const hasFilters = Boolean(dateRange || query.trim()) || client !== 'All' || statusFilter !== 'all';
+    return matchedAssetIds.map((id) => byId.get(id)).filter((asset): asset is MatchedMuxLibraryAsset => Boolean(asset) && (statusFilter !== 'visible' || asset!.libraryStatus !== 'hidden'));
+  }, [assets, matchedAssetIds, statusFilter]);
+  const statusCounts = facets?.statusCounts ?? { all: 0, visible: 0, published: 0, unreviewed: 0, hidden: 0 };
+  const hasFilters = Boolean(dateRange || query.trim()) || client !== 'All' || statusFilter !== 'visible';
   const driveSearchTerm = query.trim() || (client === 'All' || client === 'Unassigned' ? '' : client);
   const driveSearchUrl = `https://drive.google.com/drive/search?q=${encodeURIComponent(['type:video', driveSearchTerm].filter(Boolean).join(' '))}`;
   const assetsById = useMemo(() => new Map((assets ?? []).map((asset) => [asset.id, asset])), [assets]);
@@ -869,7 +869,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
         if (!project.collectionIds.includes(collection.id)) continue;
         for (const variant of project.variants) {
           const asset = assetsById.get(variant.assetId);
-          if (!asset || collectionIdByAssetId.has(asset.id)) continue;
+          if (!asset || (statusFilter === 'visible' && asset.libraryStatus === 'hidden') || collectionIdByAssetId.has(asset.id)) continue;
           collectionAssets.push(asset);
           collectionIdByAssetId.set(asset.id, collection.id);
         }
@@ -892,14 +892,14 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       const project = projectByAssetId.get(asset.id);
       if (!project || project.variants.length < 2) return [{ kind: 'asset', asset }];
       if (emittedProjects.has(project.id)) return [];
-      const projectAssets = project.variants.map((variant) => ({ variant, asset: assetsById.get(variant.assetId) })).filter((item): item is { variant: VideoProject['variants'][number]; asset: MatchedMuxLibraryAsset } => Boolean(item.asset));
-      if (projectAssets.length < 2) return [{ kind: 'asset', asset }];
+      const projectAssets = project.variants.map((variant) => ({ variant, asset: assetsById.get(variant.assetId) })).filter((item): item is { variant: VideoProject['variants'][number]; asset: MatchedMuxLibraryAsset } => Boolean(item.asset) && (statusFilter !== 'visible' || item.asset!.libraryStatus !== 'hidden'));
+      if (!projectAssets.length) return [{ kind: 'asset', asset }];
       emittedProjects.add(project.id);
       const cover = preferredVideoCover(projectAssets.map(item => item.asset))!;
       const orderedAssets = [cover, ...projectAssets.filter(item => item.asset.id !== cover.id).map(item => item.asset)];
       return [{ kind: 'project', project, assets: orderedAssets, representative: orderedAssets[0] }];
     });
-  }, [assetsById, collections, matches, projectByAssetId, projects, selectionMode]);
+  }, [assetsById, collections, matches, projectByAssetId, projects, selectionMode, statusFilter]);
   const groups = useMemo(() => {
     const grouped = new Map<string, { key: string; eyebrow: string; title: string; items: LibraryDisplayItem[] }>();
     const orderedItems = groupMode === 'date'
@@ -1787,11 +1787,11 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       <MuxDateFilter range={dateRange} years={dateYears} onChange={setDateRange} />
     </div>
     <div className="mux-library-subtoolbar">
-      <div className="mux-filter-set mux-status-filter"><span>Status</span>{(['all', 'published', 'unreviewed', 'hidden'] as StatusFilter[]).map((item) => <button className={statusFilter === item ? 'active' : ''} onClick={() => setStatusFilter(item)} key={item}><span>{item === 'unreviewed' ? 'unpublished' : item}</span><b>{statusCounts[item].toLocaleString()}</b></button>)}</div>
+      <div className="mux-filter-set mux-status-filter"><span>Status</span>{(['visible', 'all', 'published', 'unreviewed', 'hidden'] as StatusFilter[]).map((item) => <button className={statusFilter === item ? 'active' : ''} aria-pressed={statusFilter === item} onClick={() => setStatusFilter(item)} key={item}><span>{item === 'unreviewed' ? 'unpublished' : item}</span><b>{statusCounts[item].toLocaleString()}</b></button>)}</div>
       <div className="mux-filter-set"><span>Index by</span>{(['date', 'client'] as GroupMode[]).map((item) => <button className={groupMode === item ? 'active' : ''} onClick={() => setGroupMode(item)} key={item}>{item === 'date' ? 'Timeline' : 'Client'}</button>)}</div>
       {archiveOpen && <VideoArchive onClose={() => setArchiveOpen(false)} onImported={() => void refreshLibrary()} />}
       <div className="mux-filter-set"><span>Vimeo</span><button type="button" onClick={() => { setArchiveOpen(true); }}>View archive</button></div>
-      {hasFilters && <button className="mux-clear-filters" onClick={() => { setQuery(''); setClient('All'); setCombinedSearchValue(''); setStatusFilter('all'); setDateRange(null); }}>Clear filters</button>}
+      {hasFilters && <button className="mux-clear-filters" onClick={() => { setQuery(''); setClient('All'); setCombinedSearchValue(''); setStatusFilter('visible'); setDateRange(null); }}>Clear filters</button>}
       <div className="mux-library-actions"><MuxThemeToggle /><button className={`mux-selection-toggle${selectionMode ? ' active' : ''}`} onClick={() => selectionMode ? exitSelectionMode() : setSelectionMode(true)}>{selectionMode ? 'Cancel selection' : 'Select videos'}</button></div>
     </div>
     <p className="mux-library-result-count"><strong>{resultTotal.toLocaleString()}</strong> of {statusCounts.all.toLocaleString()} assets</p>
@@ -1841,12 +1841,12 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
             <div className={`mux-library-thumb mux-library-thumb-with-actions${openMobileActions === actionKey ? ' mobile-actions-open' : ''}`}>
               {selectionMode ? <button className="mux-library-thumb-primary mux-selectable-thumb mux-project-select-thumb" type="button" onClick={() => setSelectingProjectId(item.project.id)} aria-label={`Select ratios from ${item.project.title}`}>
                 <LibraryThumbnail asset={item.representative} />
-                <span className="mux-library-ratio-count">{item.assets.length} ratios</span>
+                <span className="mux-library-ratio-count">{item.assets.length} {item.assets.length === 1 ? 'ratio' : 'ratios'}</span>
                 <b>{duration(item.representative.duration)}</b>
                 <span className="mux-group-selected-count">{item.assets.filter((asset) => selectedIds.includes(asset.id)).length} of {item.assets.length} selected</span><i>{item.assets.some((asset) => selectedIds.includes(asset.id)) ? <UiIcon name="check" /> : <UiIcon name="plus" />}</i>
               </button> : <><a className="mux-library-thumb-primary" href={`/admin/mux/${item.representative.id}`} aria-label={`Manage ${item.project.title}`}>
                 <LibraryThumbnail asset={item.representative} />
-                <span className="mux-library-ratio-count">{item.assets.length} ratios</span>
+                <span className="mux-library-ratio-count">{item.assets.length} {item.assets.length === 1 ? 'ratio' : 'ratios'}</span>
                 <b>{duration(item.representative.duration)}</b>
               </a>
               <MobileActionsToggle title={item.project.title} expanded={openMobileActions === actionKey} onClick={() => setOpenMobileActions((current) => current === actionKey ? '' : actionKey)} />

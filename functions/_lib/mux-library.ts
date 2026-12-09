@@ -102,7 +102,8 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
   const fts = ftsQuery(filters.query || '');
   if (fts) { where.push('s.refresh_id = ? AND s.search_text MATCH ?'); values.push(state.refresh_id, fts); }
   if (filters.client && filters.client !== 'All') { where.push('b.client = ?'); values.push(filters.client); }
-  if (filters.status && filters.status !== 'all') { where.push('b.library_status = ?'); values.push(filters.status); }
+  if (filters.status === 'visible') where.push("b.library_status != 'hidden'");
+  else if (filters.status && filters.status !== 'all') { where.push('b.library_status = ?'); values.push(filters.status); }
   if (filters.thumbnail === 'needs-thumbnail') where.push('b.has_custom_thumbnail = 0');
   if (filters.thumbnail === 'custom-thumbnail') where.push('b.has_custom_thumbnail = 1');
   if (filters.dateStart) { where.push("substr(COALESCE(b.created_at, ''), 1, 10) >= ?"); values.push(filters.dateStart); }
@@ -120,7 +121,7 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
     const library = await readEnrichedMuxLibrary(env);
     const matches = createMuxSearch(library.assets)(filters.query || '').filter((asset) =>
       (!filters.client || filters.client === 'All' || (asset.client?.trim() || 'Unassigned') === filters.client)
-      && (!filters.status || filters.status === 'all' || asset.libraryStatus === filters.status)
+      && (!filters.status || filters.status === 'all' || (filters.status === 'visible' ? asset.libraryStatus !== 'hidden' : asset.libraryStatus === filters.status))
       && (filters.thumbnail !== 'needs-thumbnail' || !asset.hasCustomThumbnail)
       && (filters.thumbnail !== 'custom-thumbnail' || Boolean(asset.hasCustomThumbnail))
       && (!filters.dateStart || (asset.historicCreatedAt || asset.createdAt || '').slice(0, 10) >= filters.dateStart)
@@ -138,8 +139,9 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
     env.TG_DATA.prepare(`SELECT SUM(CASE WHEN has_custom_thumbnail = 0 THEN 1 ELSE 0 END) AS needsThumbnail, SUM(CASE WHEN has_custom_thumbnail = 1 THEN 1 ELSE 0 END) AS customThumbnail FROM mux_library_browse_assets b WHERE refresh_id = ? AND ${currentBrowseAsset}`).bind(state.refresh_id).first<{ needsThumbnail: number; customThumbnail: number }>(),
     env.TG_DATA.prepare(`SELECT DISTINCT CAST(substr(created_at, 1, 4) AS INTEGER) AS year FROM mux_library_browse_assets b WHERE refresh_id = ? AND ${currentBrowseAsset} AND created_at IS NOT NULL ORDER BY year DESC`).bind(state.refresh_id).all<{ year: number }>(),
   ]);
-  const statusCounts = { all: statuses.results.reduce((sum, row) => sum + row.count, 0), published: 0, unreviewed: 0, hidden: 0 };
+  const statusCounts = { all: statuses.results.reduce((sum, row) => sum + row.count, 0), visible: 0, published: 0, unreviewed: 0, hidden: 0 };
   statuses.results.forEach((row) => { statusCounts[row.library_status] = row.count; });
+  statusCounts.visible = statusCounts.published + statusCounts.unreviewed;
   const clientNames = [...new Set(clients.results.map((row) => row.client))].sort((first, second) => first.localeCompare(second));
   return { ...page, facets: { clients: ['All', ...clientNames], directoryClients: directory.results.map(row=>row.name), years: years.results.map((row) => row.year), statusCounts, thumbnailCounts: { needsThumbnail: thumbnails?.needsThumbnail || 0, customThumbnail: thumbnails?.customThumbnail || 0 } } };
 }

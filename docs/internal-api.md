@@ -416,6 +416,18 @@ messages or signed upload URLs. No API/MCP contract, logging, or scope changes.
 
 ## Library reload and deletion freshness
 
+The Mux library UI defaults to **Visible** (published + unpublished, excluding
+hidden). Clear filters restores Visible. **All** remains an explicit option that
+includes hidden assets. The existing session library read accepts additive
+`status=visible`; pagination, totals, and fuzzy-search fallback exclude hidden
+assets, and `facets.statusCounts.visible` counts published + unreviewed active
+assets across the full library. Hidden siblings loaded for collection/ratio-group
+context are excluded from Visible tiles and cover thumbnails. Library hiding is
+curation only; it does not change public playback or share-link access.
+Omitting `status` from the endpoint retains its previous all-status behavior.
+Scoped API/MCP video status contracts and scopes are unchanged; this is a compound
+browse convenience over the existing statuses.
+
 Each mounted Mux library first calls the existing authenticated
 `POST /api/admin/mux-refresh`, then reads the library. Concurrent initial reads
 share one rebuild; filtering and pagination do not force more rebuilds. A failed

@@ -176,6 +176,24 @@ test('a refresh retries when a save invalidates its input revision', async t => 
   assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).assets[0].title, 'Saved while refreshing');
 });
 
+test('Visible combines published and unpublished assets while excluding hidden assets from pagination and fuzzy search', async t => {
+ const f=fixture(t);
+ t.mock.method(globalThis,'fetch',async()=>Response.json({data:['pub','draft','secret'].map((id,index)=>({id,status:'ready',created_at:1700000000+index,meta:{name:'Campaign example'},playback_ids:[{id:'play'+id,policy:'public'}]}))}));
+ f.db.exec(`INSERT INTO mux_asset_metadata VALUES('pub','Client','Campaign example','[]','published',NULL,1,'now'),('draft','Client','Campaign example','[]','unreviewed',NULL,1,'now'),('secret','Client','Campaign example','[]','hidden',NULL,1,'now')`);
+ const first=await library.readMuxLibraryBrowsePage(f.env,{status:'visible',limit:1});
+ assert.equal(first.total,2);assert.equal(first.nextCursor,1);
+ assert.deepEqual(first.facets.statusCounts,{all:3,visible:2,published:1,unreviewed:1,hidden:1});
+ const next=await library.readMuxLibraryBrowsePage(f.env,{status:'visible',limit:1,cursor:first.nextCursor});
+ assert.equal(next.nextCursor,null);
+ assert.deepEqual([...first.assets,...next.assets].map(asset=>asset.id).sort(),['draft','pub']);
+ assert.equal((await library.readMuxLibraryBrowsePage(f.env,{status:'all'})).total,3);
+ assert.deepEqual((await library.readMuxLibraryBrowsePage(f.env,{status:'hidden'})).assets.map(asset=>asset.id),['secret']);
+ assert.equal((await library.readMuxLibraryBrowsePage(f.env,{status:'visible',query:'Campain'})).total,2);
+ await state.patchMuxMetadata(f.env,'draft',{status:'hidden'});
+ const after=await library.readMuxLibraryBrowsePage(f.env,{status:'visible'});
+ assert.deepEqual(after.assets.map(asset=>asset.id),['pub']);assert.equal(after.facets.statusCounts.visible,1);
+});
+
 test('replacement originals disappear from cached listings, pagination, facets and fuzzy searches but remain readable by ID', async t => {
  const f=fixture(t);
  t.mock.method(globalThis,'fetch',async()=>Response.json({data:['asset','new','unrelated'].map((id,index)=>({id,status:'ready',created_at:1700000000+index,meta:{name:'Matching title'},playback_ids:[{id:'play'+id,policy:'public'}]}))}));

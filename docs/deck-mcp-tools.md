@@ -1,5 +1,11 @@
 # TranterGrey personal MCP — 42 conversation tools and 4 widget tools
 
+The website Mux library defaults to a Visible filter combining published and
+unpublished videos and excluding hidden ones. This is library curation, not a
+playback permission change. Existing MCP status filters and defaults are unchanged;
+no Worker deployment, metadata refresh or reconnection is needed. See
+[library filter behavior](internal-api.md#library-reload-and-deletion-freshness).
+
 The Mux library now shows clickable green/amber Deck placement badges using
 current comments, including exact assets stored in grouped comments. This is
 website presentation over existing comment capabilities; no tool/schema/scope
