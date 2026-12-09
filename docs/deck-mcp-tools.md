@@ -265,6 +265,13 @@ visibility. Missing/deleted cards are rejected. No database migration is require
 Both Pages and the separate MCP Worker must be deployed. The website continues
 using its existing rich-comment editor; this change reuses its rendering format.
 
+The website's upload and library video actions share a searchable Deck picker
+that follows every card-result cursor, including beyond 100 cards. In-place Mux
+library refreshes preserve the loaded page range. These browser conveniences use
+existing reads and the admin rich-comment endpoint; no new MCP tool, scope or
+schema is needed. The admin rich-comment composition gap remains documented in
+[the Mux picker contract](internal-api.md#mux-deck-pickers).
+
 ### Video links submitted through plain comments
 
 The existing comment POST / `add_deck_comment` path also embeds exact first-party

@@ -5,7 +5,7 @@ import { useRetryId } from './useRetryId';
 import { UiIcon } from './UiIcon';
 import { loadMuxDeckCards, type MuxDeckCard } from '@/lib/mux-deck-cards';
 
-export type UploadDeckVideo = { id: string; title: string; client: string; thumbnailUrl?: string | null; playerUrl?: string | null; duration?: number | null };
+export type UploadDeckVideo = { id: string; title: string; client: string; href?: string; thumbnailUrl?: string | null; playerUrl?: string | null; duration?: number | null };
 
 export function MuxUploadDeckPicker({ client, videos, onClose, onAdded }: { client: string; videos: UploadDeckVideo[]; onClose: () => void; onAdded: (title: string) => void }) {
   const [cards, setCards] = useState<MuxDeckCard[]>([]);
@@ -38,7 +38,7 @@ export function MuxUploadDeckPicker({ client, videos, onClose, onAdded }: { clie
   }, [client, query]);
   async function add() {
     if (!selectedId || busy.current || uncertain) return;
-    const body = videos.map(video => ({ type: 'mux-asset', assetId: video.id, itemKind: 'video', title: video.title, client: video.client, thumbnailUrl: video.thumbnailUrl, duration: video.duration, href: `/watch/${encodeURIComponent(video.id)}`, media: [{ id: video.id, title: video.title, client: video.client, thumbnailUrl: video.thumbnailUrl, playerUrl: video.playerUrl }], children: [{ text: '' }] }));
+    const body = videos.map(video => ({ type: 'mux-asset', assetId: video.id, itemKind: 'video', title: video.title, client: video.client, thumbnailUrl: video.thumbnailUrl, duration: video.duration, href: video.href || `/watch/${encodeURIComponent(video.id)}`, media: [{ id: video.id, title: video.title, client: video.client, thumbnailUrl: video.thumbnailUrl, playerUrl: video.playerUrl }], children: [{ text: '' }] }));
     // Keep the same request ID for identical submissions to the rich-comment endpoint.
     if (JSON.stringify(body).length > 10000) { setError('This batch is too large for one Deck comment. Save the uploads, then add smaller groups from the library.'); return; }
     busy.current = true; setPosting(true); setError('');

@@ -10,6 +10,22 @@ await build({ entryPoints: ['lib/mux-deck-cards.ts'], bundle: true, platform: 'n
 const { loadMuxDeckCards } = await import(pathToFileURL(join(dir, 'search.mjs')));
 after(() => rm(dir, { recursive: true, force: true }));
 
+test('client suggestions include card 101 instead of stopping at the first 100', async t => {
+  const cursors = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    const params = new URL(url, 'https://test').searchParams;
+    assert.equal(params.get('client'), 'Client');
+    cursors.push(params.get('cursor'));
+    return Response.json(params.has('cursor')
+      ? { data: [{ id: 'card-101', title: 'Later card', client: 'Client' }], meta: { nextCursor: null } }
+      : { data: Array.from({ length: 100 }, (_, id) => ({ id: `card-${id}`, title: `Card ${id}`, client: 'Client' })), meta: { nextCursor: '100' } });
+  });
+  const cards = await loadMuxDeckCards('Client', '', new AbortController().signal);
+  assert.equal(cards.length, 101);
+  assert.equal(cards.at(-1).id, 'card-101');
+  assert.deepEqual(cursors, [null, '100']);
+});
+
 test('VGA searches the whole Deck despite a different upload client, including unassigned cards and later pages', async t => {
   const requests = [];
   const signal = new AbortController().signal;

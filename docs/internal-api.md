@@ -349,15 +349,18 @@ New session-only direct uploads now request a maximum resolution tier of 2160p
 modified. Scoped API/MCP video reads retain their contracts and report the asset's
 resolution using existing fields; upload creation remains admin-only.
 
-## Upload-details Deck picker
+## Mux Deck pickers
 
-The upload dialog reuses the existing card search and admin rich-comment endpoint
+The upload dialog and existing-library video action share a searchable picker using
+the existing card search and admin rich-comment endpoint
 for an explicit “Add to Deck” action. One selected card receives the whole batch
 as a single comment. With an empty search, suggestions follow all cursors and
 filter the chosen client exactly; without a client they show all non-deleted cards,
 including archived cards. Typing a search queries titles and client fields across
 the whole Deck, regardless of the upload client, following every result cursor.
-Superseded searches are cancelled and cannot replace newer results.
+Superseded searches are cancelled and cannot replace newer results. Both pickers
+follow all suggestion/search cursors, including clients with more than 100 cards.
+Library video comments retain their project share URL when one exists.
 The picker does not publish videos, move cards, or create durable video associations.
 Adding a comment is separate from saving upload metadata. Both Mux Deck pickers
 supply the required rich-comment `requestId`, reusing it
@@ -385,6 +388,14 @@ Each mounted Mux library first calls the existing authenticated
 share one rebuild; filtering and pagination do not force more rebuilds. A failed
 rebuild shows an out-of-date warning and an explicit retry while allowing cached
 reads. The Refresh cache button reloads the page, using this same path.
+
+In-place refreshes after uploads or edits revalidate the already loaded range
+before replacing it, preserving later pages and refreshing group/filter metadata.
+A failed continuation keeps the previous results visible rather than replacing
+them with page one. Changing filters starts from page one; pending upload callbacks
+use the current filters. Idle polling remains paused after loading additional pages.
+This is browser state management over existing endpoints: scoped API and MCP
+pagination, tools, scopes and authentication remain unchanged.
 
 Confirmed in-app deletions immediately remove the returned IDs, suppress stale
 in-flight results, and reload the library's cards, groups and counts. Confirmed

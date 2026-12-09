@@ -7,8 +7,62 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 const temp = await mkdtemp(join(tmpdir(), 'tg-mux-refresh-'));
 await build({ entryPoints: ['lib/mux-library-refresh.ts'], bundle: true, platform: 'node', format: 'esm', outfile: join(temp, 'refresh.mjs') });
-const { createMuxLibraryRefresh, excludeDeletedMuxAssets, requestMuxLibraryRefresh } = await import(pathToFileURL(join(temp, 'refresh.mjs')));
+const { createMuxLibraryRefresh, excludeDeletedMuxAssets, requestMuxLibraryRefresh, restoreMuxLibraryPages } = await import(pathToFileURL(join(temp, 'refresh.mjs')));
 after(() => rm(temp, { recursive: true, force: true }));
+
+const page = (start, count, nextCursor, extra = {}) => ({
+  assets: Array.from({ length: count }, (_, index) => ({ id: String(start + index) })),
+  pageAssetIds: Array.from({ length: count }, (_, index) => String(start + index)),
+  nextCursor, ...extra,
+});
+
+test('upload refresh restores three loaded pages and keeps fresh group metadata and linked assets', async () => {
+  const first = page(0, 48, 48, { projects: ['fresh-group'], facets: { count: 150 }, total: 150 });
+  first.assets.push({ id: 'linked-variant' });
+  const cursors = [];
+  const result = await restoreMuxLibraryPages(first, 144, async cursor => {
+    cursors.push(cursor);
+    const next = page(cursor, 48, cursor + 48);
+    next.assets.push({ id: 'linked-variant' });
+    return next;
+  }, () => true);
+  assert.deepEqual(cursors, [48, 96]);
+  assert.equal(result.assets.length, 145);
+  assert.equal(result.pageAssetIds.length, 144);
+  assert.equal(result.nextCursor, 144);
+  assert.deepEqual(result.projects, ['fresh-group']);
+  assert.deepEqual(result.facets, { count: 150 });
+  assert.equal(result.total, 150);
+});
+
+test('filter reset and a first-page-only view do not fetch extra pages', async () => {
+  for (const loaded of [0, 48]) {
+    const first = page(0, 48, 48);
+    assert.deepEqual(await restoreMuxLibraryPages(first, loaded, () => assert.fail('extra page'), () => true), first);
+  }
+});
+
+test('a shrinking catalog stops at its last page and removes stale loaded records', async () => {
+  const result = await restoreMuxLibraryPages(page(0, 48, 48), 144, async cursor => {
+    assert.equal(cursor, 48);
+    return page(48, 2, null);
+  }, () => true);
+  assert.equal(result.pageAssetIds.length, 50);
+  assert.equal(result.assets.length, 50);
+  assert.equal(result.nextCursor, null);
+});
+
+test('superseded refreshes stop pagination and page failures cannot produce a partial replacement', async () => {
+  let current = true;
+  let calls = 0;
+  await restoreMuxLibraryPages(page(0, 48, 48), 144, async () => {
+    calls++; current = false;
+    return page(48, 48, 96);
+  }, () => current);
+  assert.equal(calls, 1);
+  await assert.rejects(restoreMuxLibraryPages(page(0, 48, 48), 144, async () => { throw Error('offline'); }, () => true), /offline/);
+  await assert.rejects(restoreMuxLibraryPages(page(0, 48, 48), 144, async () => page(48, 48, 48), () => true), /invalid page cursor/);
+});
 
 test('page load refresh is shared by concurrent reads and not repeated by filtering', async t => {
   let calls = 0, resolve;

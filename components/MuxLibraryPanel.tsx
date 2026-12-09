@@ -1,7 +1,6 @@
 'use client';
 
-import { excludeDeletedMuxAssets, requestMuxLibraryRefresh } from '@/lib/mux-library-refresh';
-import { useRetryId } from './useRetryId';
+import { excludeDeletedMuxAssets, requestMuxLibraryRefresh, restoreMuxLibraryPages } from '@/lib/mux-library-refresh';
 import { MuxUploadDeckPicker } from './MuxUploadDeckPicker';
 import { MuxUploadTitle } from './MuxUploadTitle';
 import { MuxRecentUploadsBar } from './MuxRecentUploadsBar';
@@ -47,7 +46,6 @@ type DuplicateRatioWarning = { title: string; uploadIds: string[] } | null;
 type UploadPlan = { client: string; tags: string[]; grouping: 'none'; name: string; collectionId: string };
 type ReplacementProgress = { fileName: string; progress: number; stage: 'uploading' | 'processing' | 'swapping'; processing?: ProcessingProgress | null; current: number; total: number };
 type LibraryFacets = { clients: string[]; directoryClients?: string[]; years: number[]; statusCounts: Record<StatusFilter, number>; thumbnailCounts: { needsThumbnail: number; customThumbnail: number } };
-type DeckCardMatch = { id: string; title: string; client: string };
 
 const quickActionIcons = { view: PlaybackIcon, manage: SettingsCog, deck: Server, public: ExternalLink, select: Check, replace: Refresh, copy: Copy, client: UserPlus, tags: Label, publish: Upload, hide: EyeOff, delete: Trash };
 type QuickActionIcon = keyof typeof quickActionIcons;
@@ -280,6 +278,10 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const loadMoreSentinel = useRef<HTMLDivElement>(null);
   const libraryRequestSequence = useRef(0);
   const loadedAdditionalPages = useRef(false);
+  const loadedLibraryCount = useRef(0);
+  const loadedLibraryKey = useRef('');
+  const libraryFilters = useRef({ query, client, dateRange, statusFilter });
+  libraryFilters.current = { query, client, dateRange, statusFilter };
   const activeLibraryReads = useRef(0);
   const confirmedDeletedIds = useRef(new Set<string>());
   const [refreshingLibrary, setRefreshingLibrary] = useState(false);
@@ -326,14 +328,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const [replacingAssetId, setReplacingAssetId] = useState('');
   const [replacementProgress, setReplacementProgress] = useState<ReplacementProgress | null>(null);
   const [deckVideo, setDeckVideo] = useState<MatchedMuxLibraryAsset | null>(null);
-  const [deckCards, setDeckCards] = useState<DeckCardMatch[]>([]);
   const [archiveOpen, setArchiveOpen] = useState(false);
-  const [selectedDeckCardId, setSelectedDeckCardId] = useState('');
-  const [loadingDeckCards, setLoadingDeckCards] = useState(false);
-  const [postingToDeck, setPostingToDeck] = useState(false);
-  const retryDeckCommentId = useRetryId();
-  const deckCommentSession = useRef('');
-  const [deckPostError, setDeckPostError] = useState('');
 
   useEffect(() => {
     if (!uploads.length && !replacementProgress) return;
@@ -379,35 +374,50 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     }
   }
 
-  async function refreshLibrary(cursor: number | null = null) {
+  async function refreshLibrary(cursor: number | null = null, resetPages = false) {
+    // Upload callbacks can outlive the filters captured when their upload began.
+    const filters = libraryFilters.current;
+    const filterKey = JSON.stringify(filters);
+    if (cursor !== null && filterKey !== loadedLibraryKey.current) return;
+    const restoreCount = !resetPages && filterKey === loadedLibraryKey.current ? loadedLibraryCount.current : 0;
     const requestSequence = ++libraryRequestSequence.current;
     activeLibraryReads.current++;
     setRefreshingLibrary(true);
     try {
       if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current) return;
-      let response: Response | undefined;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        try {
-          const params = new URLSearchParams({ limit: '48', query, client, status: statusFilter, thumbnail: 'all' });
-          if (dateRange) { params.set('dateStart', dateRange.start); params.set('dateEnd', dateRange.end); }
-          if (cursor !== null) { params.set('cursor', String(cursor)); params.set('continuation', '1'); }
-          response = await fetch(`/api/mux/library?${params}`, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
-        } catch (reason) {
-          if (attempt === 2) throw reason;
+      const readPage = async (pageCursor: number | null) => {
+        let response: Response | undefined;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          try {
+            const params = new URLSearchParams({ limit: '48', query: filters.query, client: filters.client, status: filters.statusFilter, thumbnail: 'all' });
+            if (filters.dateRange) { params.set('dateStart', filters.dateRange.start); params.set('dateEnd', filters.dateRange.end); }
+            if (pageCursor !== null) { params.set('cursor', String(pageCursor)); params.set('continuation', '1'); }
+            response = await fetch(`/api/mux/library?${params}`, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+          } catch (reason) {
+            if (attempt === 2) throw reason;
+          }
+          if (response && ![502, 503, 504].includes(response.status)) break;
+          if (attempt < 2) {
+            await response?.body?.cancel();
+            response = undefined;
+            await new Promise((resolve) => window.setTimeout(resolve, 1000 * (attempt + 1)));
+          }
         }
-        if (response && ![502, 503, 504].includes(response.status)) break;
-        if (attempt < 2) {
-          await response?.body?.cancel();
-          response = undefined;
-          await new Promise((resolve) => window.setTimeout(resolve, 1000 * (attempt + 1)));
-        }
+        if (!response) throw new Error('The library could not be reached. Please try again.');
+        if (response.status === 401) { window.location.replace(`/login?next=${encodeURIComponent(loginDestination)}`); throw new Error('Sign in to open the Mux library.'); }
+        const payload = await jsonResponse<{ assets?: MatchedMuxLibraryAsset[]; projects?: VideoProject[]; collections?: VideoProjectCollection[]; pageAssetIds?: string[]; total?: number; nextCursor?: number | null; facets?: LibraryFacets; error?: string }>(response);
+        if (!response.ok) throw new Error(payload.error || 'Unable to open the Mux library.');
+        return payload;
+      };
+      const isCurrent = () => requestSequence === libraryRequestSequence.current && !activeLibraryWrites.current && filterKey === JSON.stringify(libraryFilters.current);
+      let payload = await readPage(cursor);
+      if (cursor === null && !resetPages) {
+        payload = await restoreMuxLibraryPages<MatchedMuxLibraryAsset, typeof payload>(payload, restoreCount, readPage, isCurrent);
       }
-      if (!response) throw new Error('The library could not be reached. Please try again.');
-      if (response.status === 401) { window.location.replace(`/login?next=${encodeURIComponent(loginDestination)}`); return; }
-      const payload = await jsonResponse<{ assets?: MatchedMuxLibraryAsset[]; projects?: VideoProject[]; collections?: VideoProjectCollection[]; pageAssetIds?: string[]; total?: number; nextCursor?: number | null; facets?: LibraryFacets; error?: string }>(response);
-      if (!response.ok) throw new Error(payload.error || 'Unable to open the Mux library.');
-      if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current) return;
-      loadedAdditionalPages.current = cursor !== null;
+      if (!isCurrent()) return;
+      loadedLibraryKey.current = filterKey;
+      loadedLibraryCount.current = (cursor ?? 0) + (payload.pageAssetIds?.length ?? 0);
+      loadedAdditionalPages.current = cursor !== null || loadedLibraryCount.current > 48;
       if (cursor === null) {
         setAssets((current) => excludeDeletedMuxAssets([...new Map([...(current ?? []).filter((asset) => selectedIdsRef.current.includes(asset.id)), ...(payload.assets ?? [])].map((asset) => [asset.id, asset])).values()], confirmedDeletedIds.current)); setMatchedAssetIds((payload.pageAssetIds ?? []).filter(id => !confirmedDeletedIds.current.has(id)));
         setProjects(payload.projects ?? []); setCollections(payload.collections ?? []); setFacets(payload.facets ?? null);
@@ -418,7 +428,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       setResultTotal(payload.total ?? 0); setNextCursor(payload.nextCursor ?? null);
       setError('');
     } catch (reason) {
-      if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current) return;
+      if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current || filterKey !== JSON.stringify(libraryFilters.current)) return;
       setError(reason instanceof Error ? reason.message : 'Unable to open the Mux library.');
     } finally {
       activeLibraryReads.current--;
@@ -428,7 +438,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
 
 
   useEffect(() => {
-    const timeout = window.setTimeout(() => { void refreshLibrary(); }, query ? 220 : 0);
+    const timeout = window.setTimeout(() => { void refreshLibrary(null, true); }, query ? 220 : 0);
     return () => window.clearTimeout(timeout);
   }, [query, client, dateRange, statusFilter]);
 
@@ -1038,47 +1048,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       setWorkspaceMessage('Assign this video to a client before posting it to The Deck.');
       return;
     }
-    deckCommentSession.current = crypto.randomUUID();
-    setDeckVideo(asset); setDeckCards([]); setSelectedDeckCardId(''); setDeckPostError(''); setLoadingDeckCards(true);
-    try {
-      const response = await fetch(`/api/internal/v1/cards?client=${encodeURIComponent(assetClient)}&limit=100`, { cache: 'no-store' });
-      const payload = await jsonResponse<{ data?: DeckCardMatch[]; error?: { message?: string } }>(response);
-      if (!response.ok) throw new Error(payload.error?.message || 'Unable to load matching Deck cards.');
-      const normalizedClient = assetClient.toLocaleLowerCase();
-      setDeckCards((payload.data ?? []).filter((card) => card.client.trim().toLocaleLowerCase() === normalizedClient));
-    } catch (reason) {
-      setDeckPostError(reason instanceof Error ? reason.message : 'Unable to load matching Deck cards.');
-    } finally {
-      setLoadingDeckCards(false);
-    }
-  }
-
-  async function postVideoToDeckCard() {
-    if (!deckVideo || !selectedDeckCardId || postingToDeck) return;
-    setPostingToDeck(true); setDeckPostError('');
-    try {
-      const project = projectByAssetId.get(deckVideo.id);
-      const body = [{
-        type: 'mux-asset', assetId: deckVideo.id, itemKind: 'video', title: project?.title || deckVideo.title,
-        client: project?.client || deckVideo.client, duration: deckVideo.duration, thumbnailUrl: deckVideo.thumbnailUrl,
-        href: `/watch/${encodeURIComponent(project?.slug || deckVideo.id)}`,
-        media: [{ id: deckVideo.id, title: project?.title || deckVideo.title, client: project?.client || deckVideo.client, thumbnailUrl: deckVideo.thumbnailUrl, playerUrl: deckVideo.playerUrl }],
-        children: [{ text: '' }],
-      }, { type: 'paragraph', children: [{ text: '' }] }];
-      const response = await fetch(`/api/admin/production-board/${encodeURIComponent(selectedDeckCardId)}/comments`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ requestId: retryDeckCommentId({ session: deckCommentSession.current, cardId: selectedDeckCardId, body }), body }),
-      });
-      const payload = await jsonResponse<{ error?: string }>(response);
-      if (!response.ok) throw new Error(payload.error || 'Unable to add this video as a Deck comment.');
-      const card = deckCards.find((item) => item.id === selectedDeckCardId);
-      setDeckVideo(null); setWorkspaceMessage(`Added “${deckVideo.title}” as a comment on “${card?.title || 'the Deck card'}”.`);
-    } catch (reason) {
-      setDeckPostError(reason instanceof Error ? reason.message : 'Unable to add this video as a Deck comment.');
-    } finally {
-      setPostingToDeck(false);
-    }
+    setDeckVideo(asset);
   }
 
   async function copyShowcaseUrl() {
@@ -1874,7 +1844,15 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       </a>
     </div>}
     {pendingLibraryDrop && <div className="mux-bulk-modal mux-drop-group-modal" role="dialog" aria-modal="true" aria-label="Create a video group" onMouseDown={() => !libraryDropSaving && setPendingLibraryDrop(null)}><div onMouseDown={(event) => event.stopPropagation()}><button className="mux-bulk-modal-close" type="button" onClick={() => setPendingLibraryDrop(null)} aria-label="Close"><UiIcon name="close" /></button><section className="mux-drop-group-dialog"><p>New group</p><h3>Group these videos?</h3><span>Choose how the dropped videos should be grouped.</span><label><span>Group title</span><input autoFocus required maxLength={160} value={droppedGroupTitle} disabled={Boolean(libraryDropSaving)} onChange={(event) => setDroppedGroupTitle(event.target.value)} /></label><ul>{pendingDropAssets.map((asset) => <li key={asset.id}>{asset.title} · {friendlyAssetRatio(asset)}</li>)}</ul><div className="mux-drop-group-actions"><button type="button" disabled={!droppedGroupTitle.trim() || Boolean(libraryDropSaving)} onClick={() => void createDroppedGroup('collection')}>{libraryDropSaving === 'collection' ? 'Creating…' : 'Create collection'}</button><button type="button" disabled={!droppedGroupTitle.trim() || !canCreateDroppedRatioGroup || Boolean(libraryDropSaving)} title={canCreateDroppedRatioGroup ? undefined : 'Videos must be ready, public, and have different ratios.'} onClick={() => void createDroppedGroup('ratio')}>{libraryDropSaving === 'ratio' ? 'Creating…' : 'Create ratio group'}</button></div></section></div></div>}
-    {deckVideo && <div className="mux-bulk-modal" role="dialog" aria-modal="true" aria-label={`Add ${deckVideo.title} as a Deck comment`} onMouseDown={() => !postingToDeck && setDeckVideo(null)}><div onMouseDown={(event) => event.stopPropagation()}><button className="mux-bulk-modal-close" type="button" disabled={postingToDeck} onClick={() => setDeckVideo(null)} aria-label="Close"><UiIcon name="close" /></button><form className="mux-bulk-simple-form" onSubmit={(event) => { event.preventDefault(); void postVideoToDeckCard(); }}><p>Add video to The Deck</p><h3>{deckVideo.title}</h3><small>Showing cards for {deckVideo.client}.</small>{deckPostError && <small role="alert">{deckPostError}</small>}{loadingDeckCards ? <span>Loading matching cards…</span> : deckCards.length ? <label><span>Deck card</span><select autoFocus required value={selectedDeckCardId} onChange={(event) => setSelectedDeckCardId(event.target.value)} disabled={postingToDeck}><option value="">Choose a card</option>{deckCards.map((card) => <option key={card.id} value={card.id}>{card.title}</option>)}</select></label> : !deckPostError && <span>No Deck cards match this client.</span>}{deckCards.length > 0 && <button type="submit" disabled={!selectedDeckCardId || postingToDeck}>{postingToDeck ? 'Adding comment…' : 'Add video as comment'}</button>}</form></div></div>}
+    {deckVideo && <MuxUploadDeckPicker key={deckVideo.id} client={deckVideo.client || ''} videos={[{
+      ...deckVideo,
+      title: projectByAssetId.get(deckVideo.id)?.title || deckVideo.title,
+      client: projectByAssetId.get(deckVideo.id)?.client || deckVideo.client || '',
+      href: `/watch/${encodeURIComponent(projectByAssetId.get(deckVideo.id)?.slug || deckVideo.id)}`,
+    }]} onClose={() => setDeckVideo(null)} onAdded={title => {
+      setDeckVideo(null);
+      setWorkspaceMessage(`Added “${deckVideo.title}” as a comment on “${title}”.`);
+    }} />}
 {previewAsset && previewProject && previewProjectVariants.length > 0 ? <VideoModal
       video={{ id: previewAsset.id, title: previewProject.title, client: previewProject.client || clientName(previewAsset), thumbnail: previewAsset.thumbnailUrl || '', muxPlaybackId: previewProjectVariants[0].playbackId }}
       onClose={closePreview}
