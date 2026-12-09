@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 const dir = await mkdtemp(join(tmpdir(), 'tg-history-'));
-const entries = { history: 'functions/api/admin/production-board/history.ts', columns: 'functions/api/admin/production-board/columns/[id].ts', comments: 'functions/api/admin/production-board/[id]/comments.ts', commands: 'functions/_lib/production-commands.ts', card: 'functions/api/admin/production-board/[id].ts', cards: 'functions/api/admin/production-board/cards.ts', media: 'functions/_lib/deck-history.ts' };
+const entries = { history: 'functions/api/admin/production-board/history.ts', columns: 'functions/api/admin/production-board/columns/[id].ts', comments: 'functions/api/admin/production-board/[id]/comments.ts', questions: 'functions/api/admin/production-board/[id]/questions.ts', commands: 'functions/_lib/production-commands.ts', card: 'functions/api/admin/production-board/[id].ts', cards: 'functions/api/admin/production-board/cards.ts', media: 'functions/_lib/deck-history.ts' };
 const handlers = {};
 for (const [name, path] of Object.entries(entries)) {
   await build({ entryPoints: [path], bundle: true, platform: 'browser', format: 'esm', outfile: join(dir, name + '.mjs') });
@@ -159,4 +159,30 @@ test('video associations and local uploads enter history through their source wr
       INSERT INTO production_attachments(source_id,card_source_id,filename,content_type,status,source_json,imported_at) VALUES ('local-attachment-test','source','frame.jpg','image/jpeg','stored','{"uploadedBy":"Test Author","uploadedAt":"2026-11-17T18:01:00Z"}','2026-11-17');`);
     const events=(await history()).events;assert(events.some(e=>e.action==='video_linked'&&e.media[0].kind==='embed'));assert(events.some(e=>e.action==='attachment_added'&&e.actor==='Test Author'&&e.media[0].kind==='image'));
   } finally {db.close();}
+});
+
+test('legacy comments are visible but cannot be edited, deleted or marked addressed', async () => {
+  const { db, env } = fixture();
+  try {
+    const id = comment(db);
+    db.prepare('UPDATE production_local_comments SET author_email=NULL,is_question=1 WHERE id=?').run(id);
+    const invoke = (handler, method, body) => handler({ env, params:{ id:'card' }, request:new Request('https://local.test/card',{
+      method,headers:{cookie:'tg_admin=test'},body:JSON.stringify({commentId:id,...body}),
+    }) });
+    const visible = await handlers.card.onRequestGet({ env, params:{id:'card'},request:new Request('https://local.test/card',{headers:{cookie:'tg_admin=test'}}) });
+    assert.equal((await visible.json()).localComments.find(item=>item.id===id).bodyHtml,'<p>Private note</p>');
+    assert.equal((await invoke(handlers.comments.onRequestPatch,'PATCH',{body:{blocks:[]}})).status,403);
+    assert.equal((await invoke(handlers.comments.onRequestDelete,'DELETE',{})).status,403);
+    assert.equal((await invoke(handlers.questions.onRequestPatch,'PATCH',{addressed:true})).status,403);
+    assert.equal(db.prepare('SELECT question_resolved_at FROM production_local_comments WHERE id=?').get(id).question_resolved_at,null);
+
+    db.prepare('UPDATE production_local_comments SET author_email=? WHERE id=?').run(' someone-else@example.com ',id);
+    assert.equal((await invoke(handlers.comments.onRequestDelete,'DELETE',{})).status,403);
+    assert.equal((await invoke(handlers.questions.onRequestPatch,'PATCH',{addressed:true})).status,200);
+
+    db.prepare('UPDATE production_local_comments SET author_email=? WHERE id=?').run('TEST@example.com',id);
+    const edited = await invoke(handlers.comments.onRequestPatch,'PATCH',{body:{blocks:[{type:'paragraph',data:{text:'Updated'}}]}});
+    assert.equal(edited.status,200);
+    assert.equal((await invoke(handlers.comments.onRequestDelete,'DELETE',{})).status,200);
+  } finally { db.close(); }
 });
