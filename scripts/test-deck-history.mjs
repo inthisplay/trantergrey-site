@@ -84,7 +84,8 @@ test('Mux rich video comments require retry IDs and identical retries create one
   const upload=await readFile('components/MuxUploadDeckPicker.tsx','utf8');
   const library=await readFile('components/MuxLibraryPanel.tsx','utf8');
   assert.match(upload,/requestId: retryCommentId\(\{ cardId: selectedId, body \}\)/);
-  assert.match(library,/deckVideo && <MuxUploadDeckPicker/);
+  assert.match(library,/deckSelection && <MuxUploadDeckPicker/);
+  assert.match(library,/videos=\{deckSelection.videos\} group=\{deckSelection.group\}/);
  } finally {db.close();}
 });
 

@@ -380,7 +380,20 @@ including archived cards. Typing a search queries titles and client fields acros
 the whole Deck, regardless of the upload client, following every result cursor.
 Superseded searches are cancelled and cannot replace newer results. Both pickers
 follow all suggestion/search cursors, including clients with more than 100 cards.
+Each result also has a separate Pixelarticons arrow link to its exact
+`/app/deck?card=<id>` destination in a new tab, allowing inspection without
+selecting a result, closing the picker or posting a comment.
 Library video comments retain their project share URL when one exists.
+For library collections and ratio groups, both Add to Deck and a missing/partial
+Deck badge open the card picker for the entire group, with no individual-video
+selection. One grouped rich-comment block stores every exact media asset ID and
+the collection/project public path. The saved comment and editor show a prominent
+public-page button above all embedded video previews. Group assets are deduplicated
+and checked for complete loaded membership and ready public playback; an incomplete
+or unavailable group cannot silently post a subset. Mixed-client collections search
+all cards initially. Groups exceeding the existing 10,000-character limit show an
+error without posting; no assets are silently omitted. These are existing admin
+rich-comment operations; API/MCP composition remains the gap described below.
 The picker does not publish videos, move cards, or create durable video associations.
 Adding a comment is separate from saving upload metadata. Both Mux Deck pickers
 supply the required rich-comment `requestId`, reusing it

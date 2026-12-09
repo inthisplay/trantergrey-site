@@ -10,6 +10,13 @@ still need to inspect candidate cards' comments to reconstruct placement badges;
 there is no new bulk reverse-comment search tool. See
 [placement coverage](internal-api.md#mux-library-deck-placement-badges).
 
+Library Add to Deck now posts an entire collection/ratio group as one rich
+comment, with its public-page button above the individual video previews. The
+stored media IDs remain visible through `get_deck_card_comments`, so all member
+placements can be verified. This uses the existing admin rich-comment endpoint;
+MCP rich group composition remains unavailable, and no scopes/tools or Worker
+deployment change. See [group comment behavior](internal-api.md#mux-deck-pickers).
+
 Pitch Pages at `/admin/pitch` is the admin name for microsites. MCP onboarding and discovery tool
 descriptions also recognize pitch and proposal pages. This terminology update
 keeps existing endpoints, tool names, schemas and scopes; no migration or

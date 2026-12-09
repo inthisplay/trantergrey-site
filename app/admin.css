@@ -1226,3 +1226,12 @@ textarea.production-inline-title { box-sizing: border-box; min-width: 0; resize:
 .mux-collection-card-meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 
 .mux-library-card-copy>.mux-library-card-meta{margin:0 0 9px;color:var(--bright);font:500 9px var(--mono);letter-spacing:.07em;text-transform:uppercase}
+.production-comment-mux-group .production-comment-mux-actions :is(.production-comment-mux-public-link,.production-comment-mux-asset-public-link){display:inline-flex;align-items:center;justify-content:center;gap:8px;flex:1;padding:14px 18px;border:1px solid #171315;border-radius:0;background:#171315;color:#fff;font:600 11px var(--mono);text-align:center}
+.production-comment-mux-group .production-comment-mux-actions :is(.production-comment-mux-public-link,.production-comment-mux-asset-public-link):hover{background:var(--bright);border-color:var(--bright)}
+.production-comment-mux-group .production-comment-mux-actions{align-items:stretch}
+.mux-upload-deck-result{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:5px}
+.mux-upload-deck-result>button{min-width:0;overflow-wrap:anywhere}
+.mux-upload-deck-result>a{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid rgba(128,128,128,.3);border-radius:0;background:transparent;color:inherit;text-decoration:none}
+.mux-upload-deck-result>a svg{width:18px;height:18px}
+.mux-upload-deck-result>a:hover{border-color:var(--bright);color:var(--bright)}
+.mux-upload-deck-result>a:focus-visible{outline:2px solid var(--bright);outline-offset:2px}

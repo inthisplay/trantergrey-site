@@ -3,7 +3,7 @@
 import type { MatchedMuxLibraryAsset } from '@/lib/mux-matching';
 import { Check, Cancel, ExternalLink, Plus } from 'pixelarticons/react';
 
-export function MuxDeckBadge({ assets, onAdd }: { assets: MatchedMuxLibraryAsset[]; onAdd: (asset: MatchedMuxLibraryAsset) => void }) {
+export function MuxDeckBadge({ assets, onAdd }: { assets: MatchedMuxLibraryAsset[]; onAdd: () => void }) {
   if (!assets.length || assets.some(asset => asset.deckPlacements === undefined)) return null;
   const placed = assets.filter(asset => asset.deckPlacements!.length > 0);
   const missing = assets.filter(asset => !asset.deckPlacements!.length);
@@ -13,12 +13,12 @@ export function MuxDeckBadge({ assets, onAdd }: { assets: MatchedMuxLibraryAsset
   const content = <>{missing.length ? <Cancel aria-hidden="true" /> : <Check aria-hidden="true" />}<span>Deck</span></>;
   const href = (cardId: string) => `/app/deck?card=${encodeURIComponent(cardId)}`;
   if (cards.length === 1 && !missing.length) return <a className={className} href={href(cards[0].cardId)} aria-label={`${description}: open ${cards[0].title}`} title={`Open ${cards[0].title}`}>{content}</a>;
-  if (assets.length === 1 && !placed.length) return <button type="button" className={className} aria-label="Not on Deck: add this video to a card" title="Add this video to a Deck card" onClick={() => onAdd(assets[0])}>{content}</button>;
+  if (!placed.length) return <button type="button" className={className} aria-label={`Not on Deck: add ${assets.length === 1 ? 'this video' : 'all videos'} to a card`} title="Add to a Deck card" onClick={onAdd}>{content}</button>;
   return <details className="mux-deck-placement-menu" onPointerDown={event => event.stopPropagation()}>
     <summary className={className} aria-label={`${description}: view placements`} title={description}>{content}</summary>
     <div className="mux-deck-placement-options">
       {cards.map(card => <a key={card.cardId} href={href(card.cardId)}><ExternalLink aria-hidden="true" />{card.title}</a>)}
-      {missing.map(asset => <button type="button" key={asset.id} onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); onAdd(asset); }}><Plus aria-hidden="true" />Add {asset.title} to Deck</button>)}
+      {missing.length > 0 && <button type="button" onClick={event => { event.currentTarget.closest('details')?.removeAttribute('open'); onAdd(); }}><Plus aria-hidden="true" />Add all {assets.length} videos to Deck</button>}
     </div>
   </details>;
 }
