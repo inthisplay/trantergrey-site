@@ -1,7 +1,10 @@
 # TranterGrey personal MCP — 42 conversation tools and 4 widget tools
 
 The website Mux library defaults to a Visible filter combining published and
-unpublished videos and excluding hidden ones. This is library curation, not a
+unpublished videos and excluding hidden ones during ordinary browsing. Text
+searches or a specific client filter also show matching hidden assets in a faded
+section after visible matches. Date-only filtering does not include hidden assets.
+This is library curation, not a
 playback permission change. Existing MCP status filters and defaults are unchanged;
 no Worker deployment, metadata refresh or reconnection is needed. See
 [library filter behavior](internal-api.md#library-reload-and-deletion-freshness).

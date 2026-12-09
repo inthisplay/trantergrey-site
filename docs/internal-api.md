@@ -419,11 +419,20 @@ messages or signed upload URLs. No API/MCP contract, logging, or scope changes.
 The Mux library UI defaults to **Visible** (published + unpublished, excluding
 hidden). Clear filters restores Visible. **All** remains an explicit option that
 includes hidden assets. The existing session library read accepts additive
-`status=visible`; pagination, totals, and fuzzy-search fallback exclude hidden
+`status=visible`; ordinary browsing pagination, totals, and fuzzy-search fallback exclude hidden
 assets, and `facets.statusCounts.visible` counts published + unreviewed active
 assets across the full library. Hidden siblings loaded for collection/ratio-group
 context are excluded from Visible tiles and cover thumbnails. Library hiding is
 curation only; it does not change public playback or share-link access.
+When Visible has a nonempty text search or a specific client filter, matching
+hidden assets are included after all visible matches, across server pagination
+and fuzzy-search fallback. Result totals then include those hidden matches;
+the Visible tab's global count still excludes hidden. The UI puts these exact
+assets in a separate **Hidden matches** section, with 20% opacity and 10%
+saturation, returning to readable opacity on hover/keyboard focus. Hidden assets
+do not become visible-group thumbnails. Clearing search/client filters restores
+ordinary browsing. A date filter alone does not opt into hidden matches, and
+explicit Published/Unpublished/Hidden/All filters retain their existing meanings.
 Omitting `status` from the endpoint retains its previous all-status behavior.
 Scoped API/MCP video status contracts and scopes are unchanged; this is a compound
 browse convenience over the existing statuses.

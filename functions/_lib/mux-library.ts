@@ -100,10 +100,12 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
   if (!state?.refresh_id) throw new Error('The Mux browse index could not be prepared.');
   const where = ['b.refresh_id = ?', currentBrowseAsset]; const values: unknown[] = [state.refresh_id];
   const fts = ftsQuery(filters.query || '');
+  const includeHiddenMatches = filters.status === 'visible' && Boolean(filters.query?.trim() || (filters.client && filters.client !== 'All'));
   if (fts) { where.push('s.refresh_id = ? AND s.search_text MATCH ?'); values.push(state.refresh_id, fts); }
   if (filters.client && filters.client !== 'All') { where.push('b.client = ?'); values.push(filters.client); }
-  if (filters.status === 'visible') where.push("b.library_status != 'hidden'");
-  else if (filters.status && filters.status !== 'all') { where.push('b.library_status = ?'); values.push(filters.status); }
+  if (filters.status === 'visible') {
+    if (!includeHiddenMatches) where.push("b.library_status != 'hidden'");
+  } else if (filters.status && filters.status !== 'all') { where.push('b.library_status = ?'); values.push(filters.status); }
   if (filters.thumbnail === 'needs-thumbnail') where.push('b.has_custom_thumbnail = 0');
   if (filters.thumbnail === 'custom-thumbnail') where.push('b.has_custom_thumbnail = 1');
   if (filters.dateStart) { where.push("substr(COALESCE(b.created_at, ''), 1, 10) >= ?"); values.push(filters.dateStart); }
@@ -112,7 +114,8 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
   const condition = where.join(' AND ');
   const total = await env.TG_DATA.prepare(`SELECT COUNT(*) AS count FROM mux_library_browse_assets b ${join} WHERE ${condition}`).bind(...values).first<{ count: number }>();
   const limit = Math.max(1, Math.min(filters.limit || 48, 96)); const cursor = Math.max(0, filters.cursor || 0);
-  const rows = await env.TG_DATA.prepare(`SELECT b.asset_id, b.value FROM mux_library_browse_assets b ${join} WHERE ${condition} ORDER BY b.created_at DESC, b.asset_id DESC LIMIT ? OFFSET ?`).bind(...values, limit, cursor).all<BrowseAssetRow>();
+  const hiddenOrder = includeHiddenMatches ? "CASE WHEN b.library_status = 'hidden' THEN 1 ELSE 0 END, " : '';
+  const rows = await env.TG_DATA.prepare(`SELECT b.asset_id, b.value FROM mux_library_browse_assets b ${join} WHERE ${condition} ORDER BY ${hiddenOrder}b.created_at DESC, b.asset_id DESC LIMIT ? OFFSET ?`).bind(...values, limit, cursor).all<BrowseAssetRow>();
   let assets = rows.results.flatMap((row) => { const asset = parseBrowseAsset(row.value); return asset ? [asset] : []; });
   let totalCount = total?.count || 0;
   // FTS covers normal title/client/tag searches cheaply. Preserve the previous
@@ -121,12 +124,13 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
     const library = await readEnrichedMuxLibrary(env);
     const matches = createMuxSearch(library.assets)(filters.query || '').filter((asset) =>
       (!filters.client || filters.client === 'All' || (asset.client?.trim() || 'Unassigned') === filters.client)
-      && (!filters.status || filters.status === 'all' || (filters.status === 'visible' ? asset.libraryStatus !== 'hidden' : asset.libraryStatus === filters.status))
+      && (!filters.status || filters.status === 'all' || (filters.status === 'visible' ? includeHiddenMatches || asset.libraryStatus !== 'hidden' : asset.libraryStatus === filters.status))
       && (filters.thumbnail !== 'needs-thumbnail' || !asset.hasCustomThumbnail)
       && (filters.thumbnail !== 'custom-thumbnail' || Boolean(asset.hasCustomThumbnail))
       && (!filters.dateStart || (asset.historicCreatedAt || asset.createdAt || '').slice(0, 10) >= filters.dateStart)
       && (!filters.dateEnd || (asset.historicCreatedAt || asset.createdAt || '').slice(0, 10) <= filters.dateEnd)
     );
+    if (includeHiddenMatches) matches.sort((a, b) => Number(a.libraryStatus === 'hidden') - Number(b.libraryStatus === 'hidden'));
     totalCount = matches.length;
     assets = matches.slice(cursor, cursor + limit);
   }

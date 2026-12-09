@@ -1235,3 +1235,5 @@ textarea.production-inline-title { box-sizing: border-box; min-width: 0; resize:
 .mux-upload-deck-result>a svg{width:18px;height:18px}
 .mux-upload-deck-result>a:hover{border-color:var(--bright);color:var(--bright)}
 .mux-upload-deck-result>a:focus-visible{outline:2px solid var(--bright);outline-offset:2px}
+.mux-library-hidden-match>.mux-library-dnd-card{opacity:.2;filter:saturate(.1);transition:opacity .15s ease,filter .15s ease}
+.mux-library-hidden-match:hover>.mux-library-dnd-card,.mux-library-hidden-match:focus-within>.mux-library-dnd-card{opacity:1;filter:saturate(.7)}

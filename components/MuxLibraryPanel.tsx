@@ -86,7 +86,7 @@ function friendlyAssetRatio(asset: MatchedMuxLibraryAsset) {
 }
 
 function publicationLabel(status: LibraryStatus) {
-  return status === 'published' ? 'Published' : 'Unpublished';
+  return status === 'hidden' ? 'Hidden' : status === 'published' ? 'Published' : 'Unpublished';
 }
 
 function hasMuxError(asset: MatchedMuxLibraryAsset) {
@@ -845,11 +845,12 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     setClient('All');
     setQuery(value);
   }
+  const showHiddenMatches = statusFilter === 'visible' && Boolean(query.trim() || client !== 'All');
   const dateYears = facets?.years ?? [];
   const matches = useMemo(() => {
     const byId = new Map((assets ?? []).map((asset) => [asset.id, asset]));
-    return matchedAssetIds.map((id) => byId.get(id)).filter((asset): asset is MatchedMuxLibraryAsset => Boolean(asset) && (statusFilter !== 'visible' || asset!.libraryStatus !== 'hidden'));
-  }, [assets, matchedAssetIds, statusFilter]);
+    return matchedAssetIds.map((id) => byId.get(id)).filter((asset): asset is MatchedMuxLibraryAsset => Boolean(asset) && (statusFilter !== 'visible' || showHiddenMatches || asset!.libraryStatus !== 'hidden'));
+  }, [assets, matchedAssetIds, statusFilter, showHiddenMatches]);
   const statusCounts = facets?.statusCounts ?? { all: 0, visible: 0, published: 0, unreviewed: 0, hidden: 0 };
   const hasFilters = Boolean(dateRange || query.trim()) || client !== 'All' || statusFilter !== 'visible';
   const driveSearchTerm = query.trim() || (client === 'All' || client === 'Unassigned' ? '' : client);
@@ -880,6 +881,8 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     const emittedCollections = new Set<string>();
     const emittedProjects = new Set<string>();
     return matches.flatMap((asset): LibraryDisplayItem[] => {
+      // Hidden matches stay separate so they cannot supply a visible group's cover.
+      if (showHiddenMatches && asset.libraryStatus === 'hidden') return [{ kind: 'asset', asset }];
       const collectionId = collectionIdByAssetId.get(asset.id);
       if (collectionId) {
         if (emittedCollections.has(collectionId)) return [];
@@ -899,16 +902,18 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       const orderedAssets = [cover, ...projectAssets.filter(item => item.asset.id !== cover.id).map(item => item.asset)];
       return [{ kind: 'project', project, assets: orderedAssets, representative: orderedAssets[0] }];
     });
-  }, [assetsById, collections, matches, projectByAssetId, projects, selectionMode, statusFilter]);
+  }, [assetsById, collections, matches, projectByAssetId, projects, selectionMode, statusFilter, showHiddenMatches]);
   const groups = useMemo(() => {
     const grouped = new Map<string, { key: string; eyebrow: string; title: string; items: LibraryDisplayItem[] }>();
+    const hiddenMatches = showHiddenMatches ? displayItems.filter(item => item.kind === 'asset' && item.asset.libraryStatus === 'hidden') : [];
+    const visibleItems = displayItems.filter(item => !hiddenMatches.includes(item));
     const orderedItems = groupMode === 'date'
-      ? [...displayItems].sort((first, second) => {
+      ? [...visibleItems].sort((first, second) => {
         const firstAsset = first.kind === 'asset' ? first.asset : first.representative;
         const secondAsset = second.kind === 'asset' ? second.asset : second.representative;
         return libraryDateTimestamp(secondAsset) - libraryDateTimestamp(firstAsset);
       })
-      : displayItems;
+      : visibleItems;
     for (const item of orderedItems) {
       const asset = item.kind === 'asset' ? item.asset : item.representative;
       const parts = groupMode === 'date'
@@ -919,8 +924,10 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       grouped.set(parts.key, group);
     }
     const values = [...grouped.values()];
-    return groupMode === 'client' ? values.sort((first, second) => first.title.localeCompare(second.title)) : values;
-  }, [displayItems, groupMode]);
+    const orderedGroups = groupMode === 'client' ? values.sort((first, second) => first.title.localeCompare(second.title)) : values;
+    if (hiddenMatches.length) orderedGroups.push({ key: 'hidden-search-matches', title: 'Hidden matches', eyebrow: 'Hidden videos', items: hiddenMatches });
+    return orderedGroups;
+  }, [displayItems, groupMode, showHiddenMatches]);
   const hasMoreItems = nextCursor !== null;
   useEffect(() => {
     const sentinel = loadMoreSentinel.current;
@@ -1858,7 +1865,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       }
 
       const actionKey = `asset-${asset.id}`;
-      return <div className={`mux-library-flow-cell${selectedIds.includes(asset.id) ? ' selected' : ''}${hoveredQuickActionsCard === actionKey ? ' quick-actions-hovered' : ''}${openMobileActions === actionKey ? ' quick-actions-open' : ''}`} key={asset.id} onMouseEnter={() => setHoveredQuickActionsCard(actionKey)} onMouseLeave={() => setHoveredQuickActionsCard((current) => current === actionKey ? '' : current)}>
+      return <div className={`mux-library-flow-cell${showHiddenMatches && asset.libraryStatus === 'hidden' ? ' mux-library-hidden-match' : ''}${selectedIds.includes(asset.id) ? ' selected' : ''}${hoveredQuickActionsCard === actionKey ? ' quick-actions-hovered' : ''}${openMobileActions === actionKey ? ' quick-actions-open' : ''}`} key={asset.id} onMouseEnter={() => setHoveredQuickActionsCard(actionKey)} onMouseLeave={() => setHoveredQuickActionsCard((current) => current === actionKey ? '' : current)}>
           {marker}
           <MuxLibraryDndCard draggableAssets={selectionMode ? undefined : [asset]} dragEnabled={!mobileViewport} dropTarget={{ kind: 'asset', id: asset.id }}>
           {selectionMode ? <button className="mux-library-thumb mux-selectable-thumb" type="button" onClick={() => toggleAsset(asset)} aria-pressed={selectedIds.includes(asset.id)} aria-label={`${selectedIds.includes(asset.id) ? 'Deselect' : 'Select'} ${asset.title}`}>{asset.thumbnailUrl && !isProcessingAsset(asset) ? <LibraryThumbnail asset={asset} /> : <ThumbnailFallback />}<ProcessingOverlay asset={asset} /><b>{duration(asset.duration)}</b><i>{selectedIds.includes(asset.id) ? <UiIcon name="check" /> : <UiIcon name="plus" />}</i></button> : <div className={`mux-library-thumb mux-library-thumb-with-actions${openMobileActions === actionKey ? ' mobile-actions-open' : ''}`}><a className="mux-library-thumb-primary" href={`/admin/mux/${asset.id}`} aria-label={`Manage ${asset.title}`}>{asset.thumbnailUrl && !isProcessingAsset(asset) ? <LibraryThumbnail asset={asset} /> : <ThumbnailFallback />}<ProcessingOverlay asset={asset} /><b>{duration(asset.duration)}</b></a><MobileActionsToggle title={asset.title} expanded={openMobileActions === actionKey} onClick={() => setOpenMobileActions((current) => current === actionKey ? '' : actionKey)} /><div className="mux-library-hover-actions" role="group" aria-label={`Actions for ${asset.title}`}><button type="button" disabled={!canPreviewAsset(asset)} title={canPreviewAsset(asset) ? undefined : 'Mux is still preparing this video.'} onClick={() => setPreviewAssetId(asset.id)}><QuickActionLabel icon="view">View</QuickActionLabel></button><button type="button" onClick={() => selectAssetForBulk(asset)}><QuickActionLabel icon="select">Select</QuickActionLabel></button><button type="button" onClick={() => void copyPublicUrl(asset)}><QuickActionLabel icon="copy">{copiedAssetId === asset.id ? 'Copied' : 'Copy URL'}</QuickActionLabel></button><button type="button" disabled={!asset.playbackId || asset.playbackPolicy !== 'public'} onClick={() => void copyPublicUrl(asset, true)}><QuickActionLabel icon="copy">{copiedAssetId === 'unbranded-' + asset.id ? 'Copied' : 'Unbranded URL'}</QuickActionLabel></button><button type="button" disabled={replacingAssetId === asset.id} onClick={() => { setReplaceTargetId(asset.id); replaceInput.current?.click(); }}><QuickActionLabel icon="replace">{replacingAssetId === asset.id ? 'Replacing…' : 'Replace video'}</QuickActionLabel></button><button type="button" onClick={() => void openDeckCardPicker(asset)}><QuickActionLabel icon="manage">Add to Deck</QuickActionLabel></button><a href={publicPath(asset)} target="_blank" rel="noreferrer"><QuickActionLabel icon="public">Public page</QuickActionLabel></a><a href={`/admin/mux/${asset.id}`}><QuickActionLabel icon="manage">Manage</QuickActionLabel></a><button type="button" onClick={() => openClientAssignment([asset])}><QuickActionLabel icon="client">{clientName(asset) === 'Unassigned' ? 'Add client' : 'Change client'}</QuickActionLabel></button><button type="button" onClick={() => { setTagsAssetId(asset.id); setTagsDraft(asset.localTags.join(', ')); }}><QuickActionLabel icon="tags">Tags</QuickActionLabel></button><button type="button" disabled={savingAssetId === asset.id} onClick={() => void changeStatus(asset, asset.libraryStatus === 'published' ? 'unreviewed' : 'published')}><QuickActionLabel icon="publish">{asset.libraryStatus === 'published' ? 'Unpublish' : 'Publish'}</QuickActionLabel></button><button type="button" disabled={savingAssetId === asset.id} onClick={() => void changeStatus(asset, asset.libraryStatus === 'hidden' ? 'unreviewed' : 'hidden')}><QuickActionLabel icon="hide">{asset.libraryStatus === 'hidden' ? 'Unhide' : 'Hide'}</QuickActionLabel></button><button type="button" className="danger" disabled={savingAssetId === asset.id} onClick={() => setDeleteAssetId(asset.id)}><QuickActionLabel icon="delete">Delete</QuickActionLabel></button></div></div>}

@@ -176,7 +176,7 @@ test('a refresh retries when a save invalidates its input revision', async t => 
   assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).assets[0].title, 'Saved while refreshing');
 });
 
-test('Visible combines published and unpublished assets while excluding hidden assets from pagination and fuzzy search', async t => {
+test('Visible excludes hidden assets while browsing and appends them for search/client filters across pagination', async t => {
  const f=fixture(t);
  t.mock.method(globalThis,'fetch',async()=>Response.json({data:['pub','draft','secret'].map((id,index)=>({id,status:'ready',created_at:1700000000+index,meta:{name:'Campaign example'},playback_ids:[{id:'play'+id,policy:'public'}]}))}));
  f.db.exec(`INSERT INTO mux_asset_metadata VALUES('pub','Client','Campaign example','[]','published',NULL,1,'now'),('draft','Client','Campaign example','[]','unreviewed',NULL,1,'now'),('secret','Client','Campaign example','[]','hidden',NULL,1,'now')`);
@@ -188,10 +188,23 @@ test('Visible combines published and unpublished assets while excluding hidden a
  assert.deepEqual([...first.assets,...next.assets].map(asset=>asset.id).sort(),['draft','pub']);
  assert.equal((await library.readMuxLibraryBrowsePage(f.env,{status:'all'})).total,3);
  assert.deepEqual((await library.readMuxLibraryBrowsePage(f.env,{status:'hidden'})).assets.map(asset=>asset.id),['secret']);
- assert.equal((await library.readMuxLibraryBrowsePage(f.env,{status:'visible',query:'Campain'})).total,2);
+ assert.equal((await library.readMuxLibraryBrowsePage(f.env,{status:'visible',query:'Campain'})).total,3);
+ const searched=[];
+ for (let cursor=0;cursor<3;cursor++) {
+   const page=await library.readMuxLibraryBrowsePage(f.env,{status:'visible',query:'Campaign',limit:1,cursor});
+   assert.equal(page.total,3);assert.equal(page.nextCursor,cursor<2?cursor+1:null);
+   searched.push(page.assets[0].id);
+ }
+ assert.deepEqual(searched,['draft','pub','secret'],'the newest hidden asset is still after all visible matches');
+ assert.deepEqual((await library.readMuxLibraryBrowsePage(f.env,{status:'visible',client:'Client'})).assets.map(a=>a.id),['draft','pub','secret']);
+ assert.equal((await library.readMuxLibraryBrowsePage(f.env,{status:'published',query:'Campaign'})).total,1);
+ assert.equal((await library.readMuxLibraryBrowsePage(f.env,{status:'visible',dateStart:'2020-01-01'})).total,2,'a date filter alone does not include hidden assets');
  await state.patchMuxMetadata(f.env,'draft',{status:'hidden'});
  const after=await library.readMuxLibraryBrowsePage(f.env,{status:'visible'});
  assert.deepEqual(after.assets.map(asset=>asset.id),['pub']);assert.equal(after.facets.statusCounts.visible,1);
+ await state.patchMuxMetadata(f.env,'secret',{title:'Information only'});
+ const hiddenOnly=await library.readMuxLibraryBrowsePage(f.env,{status:'visible',query:'info'});
+ assert.deepEqual(hiddenOnly.assets.map(a=>a.id),['secret'],'hidden-only matches are discoverable without changing status tabs');
 });
 
 test('replacement originals disappear from cached listings, pagination, facets and fuzzy searches but remain readable by ID', async t => {
