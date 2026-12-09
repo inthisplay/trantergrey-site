@@ -11,7 +11,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const temp = await mkdtemp(join(tmpdir(), 'tg-deck-mcp-'));
-await build({ entryPoints: ['lib/pitch-templates.ts','functions/_lib/microsites/image-review.ts','functions/_lib/microsites/render.ts','functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
+await build({ entryPoints: ['functions/admin/pitch-preview.ts','functions/_lib/microsites/preview-document.ts','lib/pitch-templates.ts','functions/_lib/microsites/image-review.ts','functions/_lib/microsites/render.ts','functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
 const {reviewImages,imageDimensions}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/image-review.mjs')));
 const {publicResponse}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/render.mjs')));
 const {micrositeHttp}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/http.mjs')));
@@ -1335,4 +1335,39 @@ test('shared image gates preserve draft edits and require current review and usa
  assert.equal((await call('save_page_draft',{...replacement,expectedRevision:replaced.revision,assetEdits:[{path:'script.js',encoding:'base64',content:'YQ=='}],requestId:crypto.randomUUID()})).isError,true);
  f.db.prepare('INSERT INTO admin_sessions VALUES(?,?,?,?)').run('image-admin','Admin','admin@trantergrey.com','2099-01-01');
  const http=await micrositeHttp(new Request('https://trantergrey.com/api/admin/microsites',{method:'POST',headers:{cookie:'tg_admin=image-admin',origin:'https://trantergrey.com'},body:JSON.stringify({action:'publish',title:'HTTP image fixture',slug:'http-image-fixture',files,approved:true,requestId:crypto.randomUUID()})}),f.env,true);assert.equal(http.status,400);assert.match((await http.json()).error.message,/Image review/);
+});
+
+
+test('full draft preview requires website login, isolates source, renews latest previews and never publishes',async t=>{
+ const f=fixture(t);
+ const {onRequest}=await import(pathToFileURL(join(temp,'functions/admin/pitch-preview.mjs')));
+ const {saveDraft}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/drafts.mjs')));
+ const actor={type:'user',id:'fixture-preview',name:'Fixture',email:'fixture@trantergrey.com',scopes:new Set(['pages:read','pages:publish'])};
+ const source={title:'Private <img src=x onerror=attack()>',slug:'full-preview-fixture',files:[{path:'index.html',content:'<h1 id="hello">Private source</h1><script>window.attack=true;</script>'},{path:'details.html',content:'<h1>Details</h1>'}],requestId:crypto.randomUUID()};
+ let draft=await saveDraft(f.env,actor,source);
+ const address='https://trantergrey.com/admin/pitch-preview?draftId='+draft.id;
+ const call=(url=address,options={})=>onRequest({request:new Request(url,options),env:f.env});
+ let response=await call();assert.equal(response.status,302);assert.equal(new URL('https://trantergrey.com'+response.headers.get('location')).searchParams.get('next'),'/admin/pitch-preview?draftId='+draft.id);assert.equal(response.headers.get('Cache-Control'),'private, no-store');assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_tickets').get().n,0);
+ f.db.prepare('INSERT INTO admin_sessions VALUES(?,?,?,?)').run('full-preview-admin','Admin','admin@trantergrey.com','2099-01-01');
+ const session={headers:{cookie:'tg_admin=full-preview-admin'}};
+ response=await call(address,{...session,method:'HEAD'});assert.equal(response.status,200);assert.equal(await response.text(),'');assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_tickets').get().n,0);
+ response=await call(address,session);assert.equal(response.status,200);assert.match(response.headers.get('Content-Security-Policy'),/frame-src https:\/\/content.test/);assert.match(response.headers.get('Content-Security-Policy'),/frame-ancestors 'none'/);assert.match(response.headers.get('X-Robots-Tag'),/noindex/);assert.equal(response.headers.get('Referrer-Policy'),'no-referrer');
+ const html=await response.text();assert.ok(html.includes('Private &lt;img'));assert.ok(!html.includes('window.attack'));assert.match(html,/sandbox="allow-scripts"/);assert.ok(!html.includes('allow-same-origin'));assert.match(html,/100dvh/);assert.match(html,/Reload latest/);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_versions').get().n,1);
+ const firstTicket=f.micro.prepare('SELECT revision FROM microsite_draft_tickets').get();assert.equal(firstTicket.revision,draft.revision);
+ draft=await saveDraft(f.env,actor,{title:source.title,slug:source.slug,draftId:draft.id,expectedRevision:draft.revision,edits:[{path:'index.html',content:'<h1>Updated private source</h1>'}],requestId:crypto.randomUUID()});
+ response=await call(address,session);assert.equal(response.status,200);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_tickets WHERE revision=?').get(draft.revision).n,1);
+ response=await call(address+'&path=details.html',session);assert.equal(response.status,200);assert.match(await response.text(),/path=details.html/);
+ for(const suffix of ['&path=missing.html','&path=..%2Fsecret.html','&path=https%3A%2F%2Fevil.test%2Findex.html'])assert.equal((await call(address+suffix,session)).status,404);
+ assert.equal((await call('https://trantergrey.com/admin/pitch-preview?draftId=invalid',session)).status,404);assert.equal((await call(address,{...session,method:'POST'})).status,405);
+ const credential='full-preview-integration-id',secret='x'.repeat(32);const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode('tg_'+credential+'_'+secret))).toString('hex');
+ f.db.prepare('INSERT INTO api_integration_credentials(id,name,secret_hash,scopes_json,created_at) VALUES(?,?,?,?,?)').run(credential,'Preview integration',digest,JSON.stringify(['pages:read']),'now');
+ assert.equal((await call(address,{headers:{authorization:'Bearer tg_'+credential+'_'+secret}})).status,403);
+ f.micro.prepare('INSERT INTO microsite_draft_trash VALUES(?,?,?)').run(draft.id,'now','fixture');assert.equal((await call(address,session)).status,404);
+ f.db.prepare('DELETE FROM admin_sessions WHERE id=?').run('full-preview-admin');assert.equal((await call(address,session)).status,302);
+});
+
+test('private previews preserve same-page and cross-file section anchors',async()=>{
+ const {compileDraft}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/preview-document.mjs')));
+ const html=compileDraft([{path:'index.html',encoding:'utf8',content:'<a href="#section">Section</a><a href="details.html#more">Details</a><h1 id="section">Hello</h1>'},{path:'details.html',encoding:'utf8',content:'<h1 id="more">More</h1>'}],'index.html','fixture','https://content.test/draft-preview?ticket=fixture&path=index.html');
+ assert.match(html,/href="#section"/);assert.match(html,/path=details.html#more/);
 });

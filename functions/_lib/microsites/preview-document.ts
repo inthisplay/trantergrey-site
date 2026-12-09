@@ -51,9 +51,9 @@ export function compileDraft(files: DraftFile[], path: string, channel: string, 
     if (node.attribs.srcset) delete node.attribs.srcset; // Use the declared src in this small static preview.
     if (node.attribs.style) node.attribs.style = css(node.attribs.style, path);
     if (node.name === 'style') for (const child of node.children) if (child.type === 'text') child.data = css(child.data, path);
-    if (node.name === 'a' && node.attribs.href) {
+    if (node.name === 'a' && node.attribs.href && !node.attribs.href.startsWith('#')) {
       const target = local(node.attribs.href);
-      if (target?.path.endsWith('.html')) { const url = new URL(previewUrl); url.searchParams.set('path', target.path); node.attribs.href = url.href; }
+      if (target?.path.endsWith('.html')) { const url = new URL(previewUrl); url.searchParams.set('path', target.path); url.hash = new URL(node.attribs.href, `https://files.invalid/${path}`).hash; node.attribs.href = url.href; }
     }
     all(node.children);
   } };

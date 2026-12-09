@@ -978,3 +978,12 @@ missing/stale source records and pending usage cannot be acknowledged away.
 Existing drafts and published pages remain intact; older callers may continue
 saving drafts but must adopt the review field before their next image publication.
 No scopes, endpoints or migration change. See [image contract](microsites.md#image-sourcing-provenance-and-publication-review).
+
+### Full-page draft review
+
+`/admin/pitch-preview?draftId=<UUID>` is a session-only website presentation wrapper,
+not a new scoped API operation. It checks a current verified team login, fills the
+browser with the existing sandboxed private preview and provides **Reload latest**.
+Existing HTTP and MCP draft reads already provide equivalent temporary previews;
+no scopes, tool schemas, migrations or published content change. Wrapper links
+require each visitor to sign in. See [full preview behavior](microsites.md#full-page-previews-for-signed-in-teammates).

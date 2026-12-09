@@ -606,3 +606,30 @@ requestId, omitting files/edits. The server verifies that the version belongs to
 that page and copies every file. `pageVersion` cannot be combined with edits,
 complete files or an existing draft. Admin offers **Create edit draft of this
 version** during retained-version review. This never changes publication.
+
+## Full-page previews for signed-in teammates
+
+Pitch Pages management adds **Open full preview**, which opens the stable website
+URL `/admin/pitch-preview?draftId=<UUID>` in a separate tab. Every visit checks a
+verified team website session and `pages:read`; unauthenticated visitors return
+through login, scoped integration bearers cannot enter this website wrapper,
+and missing/trashed drafts return 404. Sharing the wrapper URL requires each
+recipient to sign in. No draft source is served or executed on the website origin.
+
+The wrapper uses the existing short-lived private preview capability in an
+`allow-scripts` iframe on the separate content Worker. It fills the browser width
+and remaining height below a compact private-preview bar. **Reload latest** rereads
+the current draft and renews the capability. A loaded preview continues displaying
+after its 15-minute capability expires; reload via the authenticated wrapper to
+renew it. The underlying temporary content URL retains the existing bearer-link
+semantics; this feature does not make that capability public or permanent.
+
+Responses are private/no-store, noindex and no-referrer, with restrictive CSP,
+no same-origin sandbox access and disabled device permissions. Shared rate limits
+and privacy-safe Connection health monitoring cover the wrapper. HEAD authenticates
+and checks existence without minting a ticket. No business write, publication,
+new permission, migration or MCP tool is introduced. This is an admin presentation
+convenience over the existing API/MCP draft preview capability. Same-page anchors
+remain native hash links; cross-file preview links retain their section hash.
+Release Pages and the content Worker for the controls and anchor fix; existing
+connections do not require refresh or reconnection for this presentation change.

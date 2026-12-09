@@ -14,6 +14,7 @@ export async function recordIntegrationEvent(env: AdminEnvironment, surface: Sur
   return reference;
 }
 export function operationLabel(path: string) {
+  if (path === '/admin/pitch-preview') return 'microsites/full-preview';
   if (path === '/api/admin/meeting-results') return 'meeting-results/read';
   if (path === '/api/downloads') return 'client-downloads/public';
   if (path === '/api/admin/client-downloads') return 'client-downloads/admin';

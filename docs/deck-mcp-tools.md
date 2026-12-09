@@ -690,3 +690,11 @@ placements when suitable imagery is unavailable. No arbitrary URL-import tool is
 added. See [full image contract and limitations](microsites.md#image-sourcing-provenance-and-publication-review).
 Deploy Pages, MCP and content Workers. Team connect codes, reconnection and scopes
 do not change; refresh plugin metadata and start a new chat for the new schemas.
+
+### Website full-page draft previews
+
+The website's **Open full preview** opens a login-protected, full-browser wrapper
+over the existing private preview. API/MCP reads retain their current short-lived
+preview capability and tool inventory. No new grant, tool or metadata refresh is
+needed. Private-preview section links now preserve their hashes. See
+[full-page draft previews](microsites.md#full-page-previews-for-signed-in-teammates).
