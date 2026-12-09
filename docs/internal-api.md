@@ -353,13 +353,18 @@ resolution using existing fields; upload creation remains admin-only.
 
 The upload dialog reuses the existing card search and admin rich-comment endpoint
 for an explicit “Add to Deck” action. One selected card receives the whole batch
-as a single comment. Card search follows all cursors and filters the chosen client
-exactly; without a client it shows all non-deleted cards, including archived cards.
+as a single comment. With an empty search, suggestions follow all cursors and
+filter the chosen client exactly; without a client they show all non-deleted cards,
+including archived cards. Typing a search queries titles and client fields across
+the whole Deck, regardless of the upload client, following every result cursor.
+Superseded searches are cancelled and cannot replace newer results.
 The picker does not publish videos, move cards, or create durable video associations.
-Adding a comment is separate from saving upload metadata. Existing rich-comment
-writes are non-idempotent: the UI prevents double submission and never automatically
-retries an uncertain result; it asks the editor to check the card first. The existing
-10,000-character comment limit also applies to the combined batch.
+Adding a comment is separate from saving upload metadata. Both Mux Deck pickers
+supply the required rich-comment `requestId`, reusing it
+for identical submissions within the open picker. The server commits the comment
+and retry receipt atomically. The upload picker still prevents double submission
+and asks the editor to check the card after an uncertain result; it never retries
+automatically. The existing 10,000-character comment limit also applies to the combined batch.
 
 This is an admin upload workflow using existing operations. API/MCP callers retain
 plain-text comments and idempotent video associations; composing rich video comment

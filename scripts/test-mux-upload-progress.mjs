@@ -16,7 +16,7 @@ after(() => rm(temp, { recursive: true, force: true }));
 
 function fixture(t, asset = {}) {
   const calls = [];
-  const env = { GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test', MUX_TOKEN_ID: 'test', MUX_TOKEN_SECRET: 'test', TG_DATA: { prepare(sql) { return { bind() { return this; }, async first() { return sql.includes('admin_sessions') ? { name: 'Test', email: 'test@example.test' } : null; }, async run() { return { meta: { changes: 0 } }; } }; } } };
+  const env = { GOOGLE_CLIENT_ID: 'test', GOOGLE_CLIENT_SECRET: 'test', MUX_TOKEN_ID: 'test', MUX_TOKEN_SECRET: 'test', TG_DATA: { prepare(sql) { return { bind() { return this; }, async first() { return sql.includes('admin_sessions') ? { name: 'Test', email: 'test@example.test' } : null; }, async all() { return { results: [] }; }, async run() { return { meta: { changes: 0 } }; } }; }, async batch(statements) { return Promise.all(statements.map(statement => statement.run())); } } };
   t.mock.method(globalThis, 'fetch', async url => {
     calls.push(String(url));
     return Response.json({ data: String(url).includes('/uploads/') ? { asset_id: 'asset1', status: 'asset_created' } : { id: 'asset1', status: 'preparing', playback_ids: [{ id: 'play1', policy: 'public' }], progress: { state: 'transcoding', progress: 23.9 }, ...asset } });

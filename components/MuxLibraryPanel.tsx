@@ -1,6 +1,7 @@
 'use client';
 
 import { excludeDeletedMuxAssets, requestMuxLibraryRefresh } from '@/lib/mux-library-refresh';
+import { useRetryId } from './useRetryId';
 import { MuxUploadDeckPicker } from './MuxUploadDeckPicker';
 import { MuxUploadTitle } from './MuxUploadTitle';
 import { MuxRecentUploadsBar } from './MuxRecentUploadsBar';
@@ -328,6 +329,8 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const [selectedDeckCardId, setSelectedDeckCardId] = useState('');
   const [loadingDeckCards, setLoadingDeckCards] = useState(false);
   const [postingToDeck, setPostingToDeck] = useState(false);
+  const retryDeckCommentId = useRetryId();
+  const deckCommentSession = useRef('');
   const [deckPostError, setDeckPostError] = useState('');
 
   useEffect(() => {
@@ -1018,6 +1021,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       setWorkspaceMessage('Assign this video to a client before posting it to The Deck.');
       return;
     }
+    deckCommentSession.current = crypto.randomUUID();
     setDeckVideo(asset); setDeckCards([]); setSelectedDeckCardId(''); setDeckPostError(''); setLoadingDeckCards(true);
     try {
       const response = await fetch(`/api/internal/v1/cards?client=${encodeURIComponent(assetClient)}&limit=100`, { cache: 'no-store' });
@@ -1033,20 +1037,21 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   }
 
   async function postVideoToDeckCard() {
-    if (!deckVideo || !selectedDeckCardId) return;
+    if (!deckVideo || !selectedDeckCardId || postingToDeck) return;
     setPostingToDeck(true); setDeckPostError('');
     try {
       const project = projectByAssetId.get(deckVideo.id);
+      const body = [{
+        type: 'mux-asset', assetId: deckVideo.id, itemKind: 'video', title: project?.title || deckVideo.title,
+        client: project?.client || deckVideo.client, duration: deckVideo.duration, thumbnailUrl: deckVideo.thumbnailUrl,
+        href: `/watch/${encodeURIComponent(project?.slug || deckVideo.id)}`,
+        media: [{ id: deckVideo.id, title: project?.title || deckVideo.title, client: project?.client || deckVideo.client, thumbnailUrl: deckVideo.thumbnailUrl, playerUrl: deckVideo.playerUrl }],
+        children: [{ text: '' }],
+      }, { type: 'paragraph', children: [{ text: '' }] }];
       const response = await fetch(`/api/admin/production-board/${encodeURIComponent(selectedDeckCardId)}/comments`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ body: [{
-          type: 'mux-asset', assetId: deckVideo.id, itemKind: 'video', title: project?.title || deckVideo.title,
-          client: project?.client || deckVideo.client, duration: deckVideo.duration, thumbnailUrl: deckVideo.thumbnailUrl,
-          href: `/watch/${encodeURIComponent(project?.slug || deckVideo.id)}`,
-          media: [{ id: deckVideo.id, title: project?.title || deckVideo.title, client: project?.client || deckVideo.client, thumbnailUrl: deckVideo.thumbnailUrl, playerUrl: deckVideo.playerUrl }],
-          children: [{ text: '' }],
-        }, { type: 'paragraph', children: [{ text: '' }] }] }),
+        body: JSON.stringify({ requestId: retryDeckCommentId({ session: deckCommentSession.current, cardId: selectedDeckCardId, body }), body }),
       });
       const payload = await jsonResponse<{ error?: string }>(response);
       if (!response.ok) throw new Error(payload.error || 'Unable to add this video as a Deck comment.');

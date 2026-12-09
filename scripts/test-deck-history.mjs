@@ -65,6 +65,29 @@ test('comments and signals retry atomically and deleted cards cannot be mutated'
  } finally {db.close();}
 });
 
+test('Mux rich video comments require retry IDs and identical retries create one comment', async () => {
+ const {db,env}=fixture();try {
+  const body=[{type:'mux-asset',assetId:'fixtureVideo',itemKind:'video',title:'Upload fixture',client:'Fixture client',href:'/watch/fixtureVideo',media:[{id:'fixtureVideo',title:'Upload fixture',playerUrl:'https://player.mux.com/fixturePlayback'}],children:[{text:''}]}];
+  const post=payload=>handlers.comments.onRequestPost({env,params:{id:'card'},request:new Request('https://local.test/api/admin/production-board/card/comments',{method:'POST',headers:{cookie:'tg_admin=test','content-type':'application/json'},body:JSON.stringify(payload)})});
+  assert.equal((await post({body})).status,428,'reproduces the missing requestId failure');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM production_local_comments').get().n,0);
+  const requestId=crypto.randomUUID();
+  const first=await post({requestId,body});assert.equal(first.status,201);
+  const saved=(await first.json()).localComment;
+  assert.match(saved.bodyHtml,/Upload fixture/);assert.match(saved.bodyHtml,/player.mux.com/);
+  assert.deepEqual(JSON.parse(saved.bodyJson),body);
+  const retry=await post({requestId,body});assert.equal(retry.status,201);
+  assert.equal((await retry.json()).localComment.id,saved.id);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM production_local_comments').get().n,1);
+  assert.equal((await post({requestId,body:[{...body[0],title:'Changed'}]})).status,409);
+  // Keep both browser adapters aligned with the endpoint's required retry contract.
+  const upload=await readFile('components/MuxUploadDeckPicker.tsx','utf8');
+  const library=await readFile('components/MuxLibraryPanel.tsx','utf8');
+  assert.match(upload,/requestId: retryCommentId\(\{ cardId: selectedId, body \}\)/);
+  assert.match(library,/requestId: retryDeckCommentId\(\{ session: deckCommentSession.current, cardId: selectedDeckCardId, body \}\)/);
+ } finally {db.close();}
+});
+
 test('backfill preserves the source, normalizes dates, and keeps unknown dates unknown', async () => {
   const {db,history}=fixture();try {
     const {events}=await history();assert.equal(events.length,3);

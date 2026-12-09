@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useRetryId } from './useRetryId';
 import { UiIcon } from './UiIcon';
+import { loadMuxDeckCards, type MuxDeckCard } from '@/lib/mux-deck-cards';
 
-type Card = { id: string; title: string; client: string };
 export type UploadDeckVideo = { id: string; title: string; client: string; thumbnailUrl?: string | null; playerUrl?: string | null; duration?: number | null };
 
 export function MuxUploadDeckPicker({ client, videos, onClose, onAdded }: { client: string; videos: UploadDeckVideo[]; onClose: () => void; onAdded: (title: string) => void }) {
-  const [cards, setCards] = useState<Card[]>([]);
+  const [cards, setCards] = useState<MuxDeckCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -15,41 +16,34 @@ export function MuxUploadDeckPicker({ client, videos, onClose, onAdded }: { clie
   const [posting, setPosting] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const busy = useRef(false);
+  const retryCommentId = useRetryId();
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const controller = new AbortController();
     const previousFocus = document.activeElement as HTMLElement | null;
     closeButton.current?.focus();
-    async function load() {
+    return () => { previousFocus?.focus(); };
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true); setError(''); setCards([]); setSelectedId('');
+    const timer = window.setTimeout(async () => {
       try {
-        const found: Card[] = [];
-        let cursor: string | null = null;
-        do {
-          const params = new URLSearchParams({ limit: '100' });
-          if (client.trim()) params.set('client', client.trim());
-          if (cursor) params.set('cursor', cursor);
-          const response = await fetch(`/api/internal/v1/cards?${params}`, { cache: 'no-store', signal: controller.signal });
-          const payload = await response.json() as { data?: Card[]; meta?: { nextCursor?: string | null }; error?: { message?: string } };
-          if (!response.ok) throw new Error(payload.error?.message || 'Unable to load Deck cards.');
-          found.push(...(payload.data || []).filter(card => !client.trim() || card.client.trim().toLocaleLowerCase() === client.trim().toLocaleLowerCase()));
-          cursor = payload.meta?.nextCursor || null;
-        } while (cursor);
-        setCards(found);
+        const found = await loadMuxDeckCards(client, query, controller.signal);
+        if (!controller.signal.aborted) setCards(found);
       } catch (reason) {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Unable to load Deck cards.');
       } finally { if (!controller.signal.aborted) setLoading(false); }
-    }
-    void load();
-    return () => { controller.abort(); previousFocus?.focus(); };
-  }, [client]);
+    }, query.trim() ? 200 : 0);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [client, query]);
   async function add() {
     if (!selectedId || busy.current || uncertain) return;
     const body = videos.map(video => ({ type: 'mux-asset', assetId: video.id, itemKind: 'video', title: video.title, client: video.client, thumbnailUrl: video.thumbnailUrl, duration: video.duration, href: `/watch/${encodeURIComponent(video.id)}`, media: [{ id: video.id, title: video.title, client: video.client, thumbnailUrl: video.thumbnailUrl, playerUrl: video.playerUrl }], children: [{ text: '' }] }));
-    // This is the existing rich-comment endpoint; it is not safe to auto-retry.
+    // Keep the same request ID for identical submissions to the rich-comment endpoint.
     if (JSON.stringify(body).length > 10000) { setError('This batch is too large for one Deck comment. Save the uploads, then add smaller groups from the library.'); return; }
     busy.current = true; setPosting(true); setError('');
     try {
-      const response = await fetch(`/api/admin/production-board/${encodeURIComponent(selectedId)}/comments`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body }) });
+      const response = await fetch(`/api/admin/production-board/${encodeURIComponent(selectedId)}/comments`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId: retryCommentId({ cardId: selectedId, body }), body }) });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error || 'The comment could not be confirmed.');
       onAdded(cards.find(card => card.id === selectedId)?.title || 'the Deck card');
@@ -70,8 +64,8 @@ export function MuxUploadDeckPicker({ client, videos, onClose, onAdded }: { clie
   }}><div onMouseDown={event => event.stopPropagation()}>
     <button ref={closeButton} type="button" className="mux-bulk-modal-close" aria-label="Close Deck picker" disabled={posting} onClick={onClose}><UiIcon name="close" /></button>
     <form className="mux-bulk-simple-form" onSubmit={event => { event.preventDefault(); void add(); }}>
-      <h3 id="upload-deck-heading">Add to Deck</h3><small>{client.trim() ? `Cards for ${client}.` : 'All Deck cards.'} Add {videos.length === 1 ? 'this video' : `these ${videos.length} videos`} as one comment.</small>
-      <label><span>Search cards</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by title" disabled={posting} /></label>
+      <h3 id="upload-deck-heading">Add to Deck</h3><small>{query.trim() ? 'Searching all Deck cards.' : client.trim() ? `Suggested cards for ${client}. Search to find any Deck card.` : 'All Deck cards.'} Add {videos.length === 1 ? 'this video' : `these ${videos.length} videos`} as one comment.</small>
+      <label><span>Search cards</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search all cards by title or client" disabled={posting} /></label>
       {error && <small role="alert">{error}</small>}
       {loading ? <span>Loading cards…</span> : <div className="mux-upload-deck-results">{matches.map(card => <button type="button" key={card.id} disabled={posting || uncertain} aria-pressed={selectedId === card.id} onClick={() => setSelectedId(card.id)}><span>{card.title}</span><small>{card.client || 'No client'}</small></button>)}{!matches.length && <span>No matching cards.</span>}</div>}
       {uncertain && <a href={`/app/deck?card=${encodeURIComponent(selectedId)}`} target="_blank" rel="noreferrer">Check Deck card</a>}
