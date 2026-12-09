@@ -1054,6 +1054,12 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  const stored=f.auth.prepare("SELECT data FROM oauth_records WHERE kind='session'").get();assert.equal(JSON.parse(stored.data).scope,'tg:personal');
  const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,46);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
  for(const name of ['check_page_slug','get_design_options','publish_page','list_pages','list_page_drafts','save_page_draft']) { const description=tools.find(tool=>tool.name===name).description; for(const term of ['Pitch Pages','pitch','proposal','microsite']) assert.ok(description.includes(term),name+' exposes '+term+' terminology'); }
+ for(const version of ['v2','v3','v4','v5']) {
+   const resource=await a.client.readResource({uri:'ui://trantergrey/microsite-workbench-'+version+'.html'});
+   const markup=resource.contents[0].text;
+   assert.ok(markup.includes("setAttribute('sandbox','allow-scripts allow-same-origin')"),version+' retains the content origin for nested players');
+   assert.ok(markup.includes("setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen')"),version+' delegates media permissions');
+ }
  const input={title:'Release fixture',slug:'release-fixture',files:[{path:'index.html',content:'<h1>Private draft</h1><iframe src="https://player.mux.com/publicVideo"></iframe>'}],requestId:crypto.randomUUID()};
  const saved=await a.call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved));const draft=saved.structuredContent.draft;
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
@@ -1061,7 +1067,7 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  const securePreview=await contentWorker.fetch(new Request(saved._meta.preview.url),previewEnv);assert.equal(securePreview.status,200);assert.match(securePreview.headers.get('Permissions-Policy'),/microphone=\(\)/);
  const previewPolicy=securePreview.headers.get('Content-Security-Policy');
  assert.match(previewPolicy,/frame-ancestors https:\/\/trantergrey\.com https:\/\/www\.trantergrey\.com https:\/\/chatgpt\.com/);
- assert.ok(previewPolicy.includes('sandbox allow-scripts;'));assert.ok(!previewPolicy.includes('allow-same-origin'));
+ assert.ok(previewPolicy.includes('sandbox allow-scripts allow-same-origin;'));assert.ok(!previewPolicy.includes('allow-top-navigation'));
  const pub={draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true};
  f.micro.exec("CREATE TRIGGER fail_publish BEFORE INSERT ON microsite_audit WHEN NEW.action='publish' BEGIN SELECT RAISE(ABORT,'fixture');END");
  assert.equal((await a.call('publish_page_draft',pub)).isError,true);assert.equal(f.micro.prepare('SELECT page_id FROM microsite_drafts').get().page_id,null);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
@@ -1070,13 +1076,18 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  const publishedContent=await contentWorker.fetch(new Request('https://content.test/s/release-fixture/index.html'),previewEnv);
  assert.equal(publishedContent.status,200);
  assert.match(publishedContent.headers.get('Content-Security-Policy'),/frame-ancestors https:\/\/trantergrey\.com https:\/\/www\.trantergrey\.com$/);
- assert.ok(publishedContent.headers.get('Content-Security-Policy').includes('sandbox allow-scripts;'));
+ assert.ok(publishedContent.headers.get('Content-Security-Policy').includes('sandbox allow-scripts allow-same-origin;'));
  for(const origin of ['https://trantergrey.com','https://www.trantergrey.com']) {
    const wrapper=await publicResponse(new Request(origin+'/p/release-fixture/'),previewEnv,origin,previewEnv.CONTENT_ORIGIN);
    assert.equal(wrapper.status,200);
    assert.match(wrapper.headers.get('Content-Security-Policy'),/frame-ancestors https:\/\/trantergrey\.com https:\/\/www\.trantergrey\.com;/);
    assert.ok(!wrapper.headers.get('Content-Security-Policy').includes('*.trantergrey.com'));
-   assert.match(await wrapper.text(),/sandbox="allow-scripts"/);
+   assert.match(await wrapper.text(),/sandbox="allow-scripts allow-same-origin"/);
+ }
+ // Origin retention must never permit generated HTML on the authenticated website.
+ for(const content of ['https://trantergrey.com','https://www.trantergrey.com','data:text/html,unsafe','https://user:pass@content.test']) {
+   assert.equal((await publicResponse(new Request('https://trantergrey.com/p/release-fixture/'),previewEnv,'https://trantergrey.com',content)).status,503);
+   assert.equal((await contentWorker.fetch(new Request('https://trantergrey.com/draft-preview'),{...previewEnv,CONTENT_ORIGIN:content})).status,503);
  }
  const otherWrapper=await publicResponse(new Request('https://other.test/p/release-fixture/'),previewEnv,'https://other.test',previewEnv.CONTENT_ORIGIN);
  assert.match(otherWrapper.headers.get('Content-Security-Policy'),/frame-ancestors https:\/\/other\.test;/);
@@ -1352,7 +1363,7 @@ test('full draft preview requires website login, isolates source, renews latest 
  const session={headers:{cookie:'tg_admin=full-preview-admin'}};
  response=await call(address,{...session,method:'HEAD'});assert.equal(response.status,200);assert.equal(await response.text(),'');assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_tickets').get().n,0);
  response=await call(address,session);assert.equal(response.status,200);assert.match(response.headers.get('Content-Security-Policy'),/frame-src https:\/\/content.test/);assert.match(response.headers.get('Content-Security-Policy'),/frame-ancestors 'none'/);assert.match(response.headers.get('X-Robots-Tag'),/noindex/);assert.equal(response.headers.get('Referrer-Policy'),'no-referrer');
- const html=await response.text();assert.ok(html.includes('Private &lt;img'));assert.ok(!html.includes('window.attack'));assert.match(html,/sandbox="allow-scripts"/);assert.ok(!html.includes('allow-same-origin'));assert.match(html,/100dvh/);assert.match(html,/Reload latest/);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_versions').get().n,1);
+ const html=await response.text();assert.ok(html.includes('Private &lt;img'));assert.ok(!html.includes('window.attack'));assert.match(html,/sandbox="allow-scripts allow-same-origin"/);assert.ok(!html.includes('allow-top-navigation'));assert.match(html,/100dvh/);assert.match(html,/Reload latest/);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_versions').get().n,1);
  const firstTicket=f.micro.prepare('SELECT revision FROM microsite_draft_tickets').get();assert.equal(firstTicket.revision,draft.revision);
  draft=await saveDraft(f.env,actor,{title:source.title,slug:source.slug,draftId:draft.id,expectedRevision:draft.revision,edits:[{path:'index.html',content:'<h1>Updated private source</h1>'}],requestId:crypto.randomUUID()});
  response=await call(address,session);assert.equal(response.status,200);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_tickets WHERE revision=?').get(draft.revision).n,1);

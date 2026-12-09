@@ -1,3 +1,4 @@
+import { PITCH_MEDIA_ALLOW, PITCH_CONTENT_SANDBOX } from '../../../lib/pitch-sandbox';
 import {previousWorkbenchHtml} from './workbench-v3';
 import { legacyWorkbenchHtml } from './workbench-legacy';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -56,7 +57,7 @@ function renderDraft(result){
  const expand=button(controls,'Expand editor',async()=>{const target=(window.openai?.displayMode??hostContext.displayMode)==='fullscreen'?'inline':'fullscreen';let result;if(window.openai?.requestDisplayMode)result=await window.openai.requestDisplayMode({mode:target});else result=await rpc('ui/request-display-mode',{mode:target});const actual=result?.mode??window.openai?.displayMode??hostContext.displayMode;hostContext={...hostContext,displayMode:actual};layout();if(actual!==target)status.textContent='Your chat kept this view inline. Use Taller preview for more height.'});
  el(view,'p','Click an element to request a change. Hold Space to interact with the site.','draft-hint');
  const workspace=el(view,'div','','draft-workspace'),previewColumn=el(workspace,'div','','preview-column');
- frame=el(previewColumn,'iframe');frame.className='preview';frame.title='Editable draft preview';frame.setAttribute('sandbox','allow-scripts');frame.referrerPolicy='no-referrer';frame.src=preview.url;frame.onload=applyEdit;
+ frame=el(previewColumn,'iframe');frame.className='preview';frame.title='Editable draft preview';frame.setAttribute('sandbox','${PITCH_CONTENT_SANDBOX}');frame.setAttribute('allow','${PITCH_MEDIA_ALLOW}');frame.setAttribute('allowfullscreen','');frame.referrerPolicy='no-referrer';frame.src=preview.url;frame.onload=applyEdit;
  const panel=el(workspace,'aside','','editor-panel');panel.id='edit-panel';panel.setAttribute('aria-label','Edit controls');
  const notice=el(panel,'p','','notice');
  const chosen=el(panel,'p','Select an element in the preview.','selection-label');chosen.id='chosen';

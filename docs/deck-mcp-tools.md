@@ -698,3 +698,8 @@ over the existing private preview. API/MCP reads retain their current short-live
 preview capability and tool inventory. No new grant, tool or metadata refresh is
 needed. Private-preview section links now preserve their hashes. See
 [full-page draft previews](microsites.md#full-page-previews-for-signed-in-teammates).
+
+Pitch Page video rendering uses the shared cross-origin sandbox policy documented
+in `docs/microsites.md`. Public, admin and MCP previews preserve the dedicated
+content origin for Safari playback and delegate media/fullscreen permissions.
+This is a presentation fix with no endpoint, tool schema, scope or visibility change.

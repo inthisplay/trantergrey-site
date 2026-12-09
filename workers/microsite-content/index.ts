@@ -1,3 +1,4 @@
+import { isolatedPitchOrigin } from '../../lib/pitch-sandbox';
 import type { AdminEnvironment } from '../../functions/_lib/admin';
 import { publicResponse } from '../../functions/_lib/microsites/render';
 import { draftPreviewResponse } from '../../functions/_lib/microsites/draft-preview';
@@ -7,6 +8,7 @@ import type { Storage } from '../../functions/_lib/microsites/commands';
 type Environment=Storage & {CONTENT_ORIGIN:string;MCP_ORIGIN:string;MICROSITE_AUTH:NonNullable<AdminEnvironment['MICROSITE_AUTH']>};
 export default {
   async fetch(request:Request,env:Environment){
+    if(!isolatedPitchOrigin(env.MICROSITE_ORIGIN,env.CONTENT_ORIGIN))return new Response('Page temporarily unavailable.',{status:503,headers:{'Cache-Control':'no-store'}});
     if(new URL(request.url).origin!==env.CONTENT_ORIGIN)return new Response(null,{status:403});
     try{
       const limited=await enforceRateLimit({TG_DATA:env.MICROSITE_DATA},'api','microsite_content',peer(request),600,false);if(limited)return limited;

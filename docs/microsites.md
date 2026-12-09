@@ -124,7 +124,12 @@ The primary MCP has **46 tools** (42 conversation, 4 app-only): its previous 27 
 Published URLs are `https://trantergrey.com/p/<slug>/`. Pages Functions serves
 only a trusted wrapper; generated content runs on
 `https://trantergrey-microsite-content.t-jackson.workers.dev` in an iframe with
-`sandbox="allow-scripts"`, no same-origin permission, and a restrictive CSP.
+`sandbox="allow-scripts allow-same-origin"` and a restrictive CSP.
+The real **content** origin is retained so Safari can play nested Mux videos; it
+does not grant access to the website origin. Both renderers fail closed if the
+content origin is configured on either production website hostname (or equals
+the wrapper origin). Content remains uncredentialed, with no admin/OAuth bindings,
+no fetch connections, no forms/popups/top navigation and disabled device access.
 Published wrappers, generated content and private draft previews allow framing
 from the exact two production website origins, `https://trantergrey.com` and
 `https://www.trantergrey.com`. Both hostnames serve the admin; allowing only the
@@ -617,7 +622,7 @@ and missing/trashed drafts return 404. Sharing the wrapper URL requires each
 recipient to sign in. No draft source is served or executed on the website origin.
 
 The wrapper uses the existing short-lived private preview capability in an
-`allow-scripts` iframe on the separate content Worker. It fills the browser width
+`allow-scripts allow-same-origin` iframe on the separate content Worker. It fills the browser width
 and remaining height below a compact private-preview bar. **Reload latest** rereads
 the current draft and renews the capability. A loaded preview continues displaying
 after its 15-minute capability expires; reload via the authenticated wrapper to
@@ -625,7 +630,7 @@ renew it. The underlying temporary content URL retains the existing bearer-link
 semantics; this feature does not make that capability public or permanent.
 
 Responses are private/no-store, noindex and no-referrer, with restrictive CSP,
-no same-origin sandbox access and disabled device permissions. Shared rate limits
+cross-origin isolation from the website and disabled device permissions. Shared rate limits
 and privacy-safe Connection health monitoring cover the wrapper. HEAD authenticates
 and checks existence without minting a ticket. No business write, publication,
 new permission, migration or MCP tool is introduced. This is an admin presentation
@@ -633,3 +638,25 @@ convenience over the existing API/MCP draft preview capability. Same-page anchor
 remain native hash links; cross-file preview links retain their section hash.
 Release Pages and the content Worker for the controls and anchor fix; existing
 connections do not require refresh or reconnection for this presentation change.
+
+
+### Safari nested video regression (December 9, 2026)
+
+The previous opaque-origin sandbox (`allow-scripts` alone), inherited by nested
+Mux players, showed posters but did not start playback on Safari. An isolated
+fixture reproduced the failure; retaining the content origin made the same
+player advance past six seconds. Chromium playback alone missed this regression.
+The shared `lib/pitch-sandbox.ts` policy now covers public wrappers, public and
+private response CSPs, admin previews and all workbench generations. Keep both
+ancestor sandbox attributes and the response CSP aligned: either can impose the
+opaque origin again. This changes rendering only; no API/MCP schemas, scopes,
+visibility or publication records change. Release Pages, content Worker and MCP
+Worker together. Existing published pages benefit without republishing.
+
+Regression checks assert origin retention in public/private CSP and wrappers,
+reject unsafe content-origin configurations, and retain framing/auth/revocation
+checks. For releases affecting this policy, actually press Play in Safari on the
+published page and confirm its timer advances; poster/HTTP checks are insufficient.
+Also test Chromium, full draft preview, fullscreen and responsive containment.
+Host-imposed ChatGPT App sandbox restrictions remain outside our control; the
+website full preview is the supported fallback if a host restricts playback.

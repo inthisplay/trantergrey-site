@@ -987,3 +987,8 @@ browser with the existing sandboxed private preview and provides **Reload latest
 Existing HTTP and MCP draft reads already provide equivalent temporary previews;
 no scopes, tool schemas, migrations or published content change. Wrapper links
 require each visitor to sign in. See [full preview behavior](microsites.md#full-page-previews-for-signed-in-teammates).
+
+Pitch Page video rendering uses the shared cross-origin sandbox policy documented
+in `docs/microsites.md`. Public, admin and MCP previews preserve the dedicated
+content origin for Safari playback and delegate media/fullscreen permissions.
+This is a presentation fix with no endpoint, tool schema, scope or visibility change.
