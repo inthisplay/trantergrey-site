@@ -1,4 +1,5 @@
 import type { AdminEnvironment } from './admin';
+import { clientRegistration } from './client-directory';
 import type { VideoProject, VideoProjectCollection, VideoProjectVariant } from '../../lib/video-projects-shared';
 import { hasDistinctRatios, ratioLabel, videoProjectSlug } from '../../lib/video-projects-shared';
 import type { MuxLibraryAsset } from '../../lib/mux-shared';
@@ -138,17 +139,44 @@ export async function createVideoProject(env: AdminEnvironment, input: { title?:
   if (input.reuseSolo === true && variants.length === 1 && conflicts.length === 1 && conflicts[0].variants.length === 1) {
     const existing = conflicts[0];
     const project = { ...existing, title, client: text(input.client, 120) || existing.client, updatedAt: new Date().toISOString() };
-    await saveProject(env, project);
+    if (input.mergeExisting === true && typeof input.client === 'string') {
+      const register = clientRegistration(env, input.client);
+      await env.TG_DATA.batch([projectWrite(env, project), ...(register ? [register] : [])]);
+    } else {
+      await saveProject(env, project);
+    }
     return project;
   }
   if (conflicts.length && input.mergeExisting === true) {
     if (conflicts.some((project) => project.variants.some((variant) => !selectedIds.has(variant.assetId)))) throw new Error('A selected asset belongs to a page with other video variants. Manage that page before regrouping it.');
-    await Promise.all(conflicts.map((project) => env.TG_DATA.prepare('DELETE FROM mux_video_projects WHERE id = ?').bind(project.id).run()));
   } else if (conflicts.length) throw new Error('One or more selected assets already belong to a video page.');
   if (variants.some((item) => { const asset = byId.get(item.assetId); return !asset?.playbackId || asset.playbackPolicy !== 'public'; })) throw new Error('Every selected asset needs a public Mux playback ID.');
   const validCollections = new Set(store.collections.map((item) => item.id)); const now = new Date().toISOString();
   const project: VideoProject = { id: crypto.randomUUID(), title, slug, client: text(input.client, 120) || null, description: text(input.description, 1200) || null, unbrandedPublicPage: false, variants, collectionIds: ids(input.collectionIds).filter((id) => validCollections.has(id)), createdAt: now, updatedAt: now };
-  await saveProject(env, project); return project;
+  if (input.mergeExisting === true) {
+    // A D1 batch rolls back the deletes if a concurrent change or the insert fails.
+    const sourceGuards = conflicts.map((item) => env.TG_DATA.prepare(
+      "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM mux_video_projects WHERE id = ? AND updated_at = ?) THEN json('stale video project') END",
+    ).bind(item.id, item.updatedAt));
+    const ownershipGuard = env.TG_DATA.prepare(
+      `SELECT CASE WHEN EXISTS (
+        SELECT 1 FROM mux_video_projects AS project
+        JOIN json_each(project.value, '$.variants') AS variant
+        WHERE json_extract(variant.value, '$.assetId') IN (SELECT value FROM json_each(?))
+          AND project.id NOT IN (SELECT value FROM json_each(?))
+      ) THEN json('stale video project') END`,
+    ).bind(JSON.stringify([...selectedIds]), JSON.stringify(conflicts.map((item) => item.id)));
+    const deletes = conflicts.map((item) => env.TG_DATA.prepare('DELETE FROM mux_video_projects WHERE id = ?').bind(item.id));
+    const register = typeof input.client === 'string' ? clientRegistration(env, input.client) : undefined;
+    try {
+      await env.TG_DATA.batch([...sourceGuards, ownershipGuard, ...deletes, projectWrite(env, project), ...(register ? [register] : [])]);
+    } catch {
+      throw new Error('Could not save the video group. Refresh the library and try again.');
+    }
+  } else {
+    await saveProject(env, project);
+  }
+  return project;
 }
 
 export async function regroupVideoRatios(env: AdminEnvironment, input: { collectionId?: unknown; assetIds?: unknown; title?: unknown }, libraryAssets?: MuxLibraryAsset[]) {

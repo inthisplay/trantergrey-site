@@ -1,10 +1,14 @@
 import type { AdminEnvironment } from './admin';
 
-export async function registerClient(env: AdminEnvironment, value: string) {
+export function clientRegistration(env: AdminEnvironment, value: string) {
   const name = value.trim();
   if (!name) return;
-  await env.TG_DATA.prepare('INSERT INTO client_directory (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET name = excluded.name')
-    .bind(name, new Date().toISOString()).run();
+  return env.TG_DATA.prepare('INSERT INTO client_directory (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO UPDATE SET name = excluded.name')
+    .bind(name, new Date().toISOString());
+}
+
+export async function registerClient(env: AdminEnvironment, value: string) {
+  await clientRegistration(env, value)?.run();
 }
 
 export async function readClientDirectory(env: AdminEnvironment) {
