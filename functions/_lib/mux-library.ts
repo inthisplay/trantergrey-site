@@ -95,7 +95,7 @@ export async function invalidateMuxBrowseIndex(env: AdminEnvironment) {
     .bind('library').run();
 }
 
-export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: MuxBrowseFilters) {
+export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: MuxBrowseFilters, options: { includeFacets?: boolean } = {}) {
   const state = await ensureBrowseIndex(env);
   if (!state?.refresh_id) throw new Error('The Mux browse index could not be prepared.');
   const where = ['b.refresh_id = ?', currentBrowseAsset]; const values: unknown[] = [state.refresh_id];
@@ -129,6 +129,8 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
     totalCount = matches.length;
     assets = matches.slice(cursor, cursor + limit);
   }
+  const page = { assets, pageAssetIds: assets.map((asset) => asset.id), total: totalCount, nextCursor: cursor + assets.length < totalCount ? cursor + assets.length : null };
+  if (options.includeFacets === false) return page;
   const [clients, directory, statuses, thumbnails, years] = await Promise.all([
     env.TG_DATA.prepare(`SELECT client, COUNT(*) AS count FROM mux_library_browse_assets b WHERE refresh_id = ? AND ${currentBrowseAsset} GROUP BY client ORDER BY client COLLATE NOCASE`).bind(state.refresh_id).all<BrowseFacetRow>(),
     env.TG_DATA.prepare('SELECT name FROM client_directory ORDER BY name COLLATE NOCASE').all<{ name: string }>(),
@@ -139,7 +141,7 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
   const statusCounts = { all: statuses.results.reduce((sum, row) => sum + row.count, 0), published: 0, unreviewed: 0, hidden: 0 };
   statuses.results.forEach((row) => { statusCounts[row.library_status] = row.count; });
   const clientNames = [...new Set(clients.results.map((row) => row.client))].sort((first, second) => first.localeCompare(second));
-  return { assets, pageAssetIds: assets.map((asset) => asset.id), total: totalCount, nextCursor: cursor + assets.length < totalCount ? cursor + assets.length : null, facets: { clients: ['All', ...clientNames], directoryClients: directory.results.map(row=>row.name), years: years.results.map((row) => row.year), statusCounts, thumbnailCounts: { needsThumbnail: thumbnails?.needsThumbnail || 0, customThumbnail: thumbnails?.customThumbnail || 0 } } };
+  return { ...page, facets: { clients: ['All', ...clientNames], directoryClients: directory.results.map(row=>row.name), years: years.results.map((row) => row.year), statusCounts, thumbnailCounts: { needsThumbnail: thumbnails?.needsThumbnail || 0, customThumbnail: thumbnails?.customThumbnail || 0 } } };
 }
 
 export async function readMuxBrowseAssetsById(env: AdminEnvironment, ids: Iterable<string>) {

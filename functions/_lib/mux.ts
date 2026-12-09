@@ -127,6 +127,22 @@ async function readCachedMuxLibraryAssets(env: AdminEnvironment) {
   return { assets, fresh: refreshedAt > 0 && Date.now() - refreshedAt < muxLibraryCacheLifetimeMs };
 }
 
+/** Count directly on the active snapshot; preserve the previous behavior if it needs a refresh. */
+export async function countMuxLibraryAssets(env: AdminEnvironment) {
+  const row = await env.TG_DATA.prepare(`SELECT s.refreshed_at, (
+    SELECT COUNT(*) FROM mux_library_assets a
+    WHERE a.refresh_id = s.refresh_id
+      AND CASE WHEN json_valid(a.value) THEN
+        COALESCE(json_extract(a.value, '$.id'), '') NOT IN ('', 0)
+        AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id = json_extract(a.value, '$.id'))
+      ELSE 0 END
+  ) AS count FROM mux_library_snapshot_state s WHERE s.id = 'library' AND s.refresh_id IS NOT NULL`)
+    .first<{ refreshed_at: string | null; count: number }>();
+  const refreshedAt = Date.parse(row?.refreshed_at ?? '');
+  if (row && refreshedAt > 0 && Date.now() - refreshedAt < muxLibraryCacheLifetimeMs) return row.count;
+  return (await getMuxLibraryAssets(env)).length;
+}
+
 export class MuxCatalogChanged extends Error {}
 
 async function writeMuxLibrarySnapshot(env: AdminEnvironment, assets: MuxLibraryAsset[], revision: number) {

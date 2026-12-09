@@ -212,3 +212,49 @@ test('replacement chains retain only the final version in ordinary reads',async 
  assert.equal(originals.find(asset=>asset.id==='asset').replacedByAssetId,'new');
  assert.equal(originals.find(asset=>asset.id==='new').replacedByAssetId,'latest');
 });
+
+test('continuations skip five facet reads and keep the same linked assets and cursor', async t => {
+  const f = fixture(t);
+  const [asset] = await mux.getMuxLibraryAssets(f.env);
+  await mux.rememberMuxLibraryAsset(f.env, {...asset, id:'second'});
+  await library.readMuxLibraryBrowsePage(f.env, {});
+  f.db.exec("CREATE TABLE admin_sessions(id TEXT,user_name TEXT,user_email TEXT,expires_at TEXT); INSERT INTO admin_sessions VALUES('fixture','Fixture','fixture@trantergrey.com','9999');");
+  const queries = [];
+  const request = async suffix => {
+    queries.length = 0;
+    f.hook(sql => queries.push(sql));
+    const tasks = [];
+    const response = await route.onRequestGet({env:f.env,request:new Request('https://fixture.test/api/mux/library?limit=1&cursor=1'+suffix,{headers:{Cookie:'tg_admin=fixture'}}),waitUntil:task=>tasks.push(task)});
+    assert.equal(response.status,200);
+    const data = await response.json();
+    await Promise.allSettled(tasks);
+    return {data, sql:[...queries]};
+  };
+  const full = await request('');
+  const compact = await request('&continuation=1');
+  assert.ok(full.data.facets);
+  assert.ok(full.data.projects);
+  const { facets, projects, collections, ...rest } = full.data;
+  assert.deepEqual(compact.data, rest);
+  const isFacet = sql => /SELECT (client, COUNT|name FROM client_directory|library_status, COUNT|SUM\(CASE|DISTINCT CAST)/.test(sql);
+  assert.equal(full.sql.filter(isFacet).length, 5);
+  assert.equal(compact.sql.filter(isFacet).length, 0);
+});
+
+test('admin video count avoids materializing the ready snapshot and respects deletion markers', async t => {
+  const f = fixture(t);
+  await mux.getMuxLibraryAssets(f.env);
+  f.db.exec(`INSERT INTO mux_library_assets SELECT 'malformed', refresh_id, 'invalid json', refreshed_at FROM mux_library_snapshot_state;
+    INSERT INTO mux_library_assets SELECT 'missingId', refresh_id, '{}', refreshed_at FROM mux_library_snapshot_state;`);
+  const queries = [];
+  f.hook(sql => queries.push(sql));
+  assert.equal(await mux.countMuxLibraryAssets(f.env), 1);
+  assert.equal(queries.length, 1);
+  assert.equal(f.calls(), 1);
+  f.db.exec("INSERT INTO mux_asset_deletions (asset_id,deleted_at) VALUES ('asset','now')");
+  assert.equal(await mux.countMuxLibraryAssets(f.env), 0);
+  assert.equal(f.calls(), 1);
+  await mux.invalidateMuxLibraryCache(f.env);
+  assert.equal(await mux.countMuxLibraryAssets(f.env), 0);
+  assert.equal(f.calls(), 2, 'invalidated snapshots still use the previous live refresh behavior');
+});

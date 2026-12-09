@@ -83,10 +83,11 @@ export async function onRequestGet({ request, env, waitUntil }: Context) {
       dateStart: url.searchParams.get('dateStart') || '',
       dateEnd: url.searchParams.get('dateEnd') || '',
     };
+    const continuation = !assetId && !collectionId && filters.cursor > 0 && url.searchParams.get('continuation') === '1';
     const [page, store] = await Promise.all([
       assetId
         ? readMuxBrowseAssetsById(env, [assetId]).then((assets) => ({ assets, pageAssetIds: assets.map((asset) => asset.id) }))
-        : readMuxLibraryBrowsePage(env, filters),
+        : readMuxLibraryBrowsePage(env, filters, { includeFacets: !continuation }),
       readVideoProjectStore(env),
     ]);
     const projectByAssetId = new Map(store.projects.flatMap((project) => project.variants.map((variant) => [variant.assetId, project] as const)));
@@ -102,7 +103,9 @@ export async function onRequestGet({ request, env, waitUntil }: Context) {
       linkedProjects.flatMap((item) => item.variants).forEach((variant) => linkedIds.add(variant.assetId));
     }
     const linkedAssets = await readMuxBrowseAssetsById(env, linkedIds);
-    return Response.json({ ...page, assets: linkedAssets, projects: store.projects, collections: store.collections }, { headers: { 'Cache-Control': 'private, no-store' } });
+    // Keep linked assets for grouping; the continuation client already has the group metadata.
+    const payload = continuation ? { ...page, assets: linkedAssets } : { ...page, assets: linkedAssets, projects: store.projects, collections: store.collections };
+    return Response.json(payload, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {
     await recordIntegrationEvent(env, 'api', 'mux_library_read', 'server_error', 502);
     return Response.json({ error: 'Unable to read the Mux library. Please retry.' }, { status: 502, headers: { 'Cache-Control': 'private, no-store' } });

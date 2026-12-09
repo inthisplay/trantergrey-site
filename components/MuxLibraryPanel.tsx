@@ -387,7 +387,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
         try {
           const params = new URLSearchParams({ limit: '48', query, client, status: statusFilter, thumbnail: 'all' });
           if (dateRange) { params.set('dateStart', dateRange.start); params.set('dateEnd', dateRange.end); }
-          if (cursor !== null) params.set('cursor', String(cursor));
+          if (cursor !== null) { params.set('cursor', String(cursor)); params.set('continuation', '1'); }
           response = await fetch(`/api/mux/library?${params}`, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
         } catch (reason) {
           if (attempt === 2) throw reason;
