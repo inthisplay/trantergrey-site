@@ -1,5 +1,15 @@
 # TranterGrey personal MCP — 42 conversation tools and 4 widget tools
 
+The Mux library now shows clickable green/amber Deck placement badges using
+current comments, including exact assets stored in grouped comments. This is
+website presentation over existing comment capabilities; no tool/schema/scope
+change or MCP deployment is needed. `get_deck_card_comments` provides the same
+reference extraction for integrations. `list_video_cards` remains a saved
+association read and is not proof that a current comment exists. Integrations
+still need to inspect candidate cards' comments to reconstruct placement badges;
+there is no new bulk reverse-comment search tool. See
+[placement coverage](internal-api.md#mux-library-deck-placement-badges).
+
 Pitch Pages at `/admin/pitch` is the admin name for microsites. MCP onboarding and discovery tool
 descriptions also recognize pitch and proposal pages. This terminology update
 keeps existing endpoints, tool names, schemas and scopes; no migration or

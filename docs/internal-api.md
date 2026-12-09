@@ -64,6 +64,26 @@ IDs are used unchanged.
 
 ## Association endpoint
 
+### Mux library Deck placement badges
+
+The session-authenticated `/api/mux/library` response adds `deckPlacements`
+(`{cardId,title}[]`) to each returned asset, including assets loaded for groups.
+These are read from current non-deleted local/imported comments on non-deleted
+cards, using the shared comment-reference parser. Exact stored asset IDs,
+Mux playback IDs, and direct asset watch paths count; historical associations
+alone do not. Group comments count their stored media assets, not guessed group
+IDs. Unresolved project/collection-only or shortened watch links are not expanded.
+Placements are computed on reads rather than saved in the browse index.
+
+The UI replaces thumbnail reminders with square **Deck** badges next to publication
+status: green with a Pixelarticons checkmark when all assets are placed, amber
+with a Pixelarticons circle-with-slash when any are missing. Partial group counts remain in the
+tooltip and accessible label. Linked badges open the card or offer all destinations; missing badges
+offer the existing Add to Deck picker. This is a presentation convenience over
+existing comment reads/writes, with no new scope or mutation. Integrations can
+inspect comments through `/cards/:cardId/comments`; `/videos/:assetId/cards`
+continues to mean saved associations, which can outlive a comment.
+
 `POST /cards/:cardId/videos`
 
 ```json

@@ -2,6 +2,7 @@ import { recordIntegrationEvent } from '../../_lib/integration-health';
 import { adminResponse, type AdminEnvironment } from '../../_lib/admin';
 import { reconcileMuxLibrary, readEnrichedMuxLibrary, readMuxBrowseAssetsById, readMuxLibraryBrowsePage } from '../../_lib/mux-library';
 import { readVideoProjectStore } from '../../_lib/mux-state';
+import { readMuxDeckPlacements } from '../../_lib/mux-deck-placements';
 import type { MatchedMuxLibraryAsset } from '../../../lib/mux-matching';
 import type { VideoProject } from '../../../lib/video-projects-shared';
 
@@ -103,6 +104,8 @@ export async function onRequestGet({ request, env, waitUntil }: Context) {
       linkedProjects.flatMap((item) => item.variants).forEach((variant) => linkedIds.add(variant.assetId));
     }
     const linkedAssets = await readMuxBrowseAssetsById(env, linkedIds);
+    const placements = await readMuxDeckPlacements(env, linkedAssets);
+    linkedAssets.forEach(asset => { asset.deckPlacements = placements.get(asset.id) || []; });
     // Keep linked assets for grouping; the continuation client already has the group metadata.
     const payload = continuation ? { ...page, assets: linkedAssets } : { ...page, assets: linkedAssets, projects: store.projects, collections: store.collections };
     return Response.json(payload, { headers: { 'Cache-Control': 'private, no-store' } });

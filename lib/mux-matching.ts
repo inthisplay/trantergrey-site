@@ -17,7 +17,10 @@ export type VimeoAssetMatch = {
   basis: 'embedded-id' | 'title-and-duration';
 };
 
+export type MuxDeckPlacement = { cardId: string; title: string };
+
 export type MatchedMuxLibraryAsset = MuxLibraryAsset & {
+  deckPlacements?: MuxDeckPlacement[];
   client: string | null;
   vimeoMatch: VimeoAssetMatch | null;
   vimeoSuggestion: VimeoAssetMatch | null;

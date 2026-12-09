@@ -21,6 +21,10 @@ function fixture(t) {
     CREATE TABLE mux_video_projects(id TEXT PRIMARY KEY,slug TEXT,value TEXT,created_at TEXT,updated_at TEXT);
     CREATE TABLE mux_video_collections(id TEXT PRIMARY KEY,slug TEXT,value TEXT,created_at TEXT,updated_at TEXT);
     CREATE TABLE client_directory(name TEXT PRIMARY KEY);
+    CREATE TABLE production_cards(id TEXT,source_id TEXT,title TEXT);
+    CREATE TABLE production_card_overrides(card_source_id TEXT,title TEXT,deleted_at TEXT);
+    CREATE TABLE production_local_comments(card_source_id TEXT,body_html TEXT,body_json TEXT,deleted_at TEXT);
+    CREATE TABLE production_comments(card_source_id TEXT,body_html TEXT);
     CREATE TABLE archive_imports(asset_id TEXT,vimeo_id TEXT,upload_id TEXT);
     CREATE TABLE archive_videos(vimeo_id TEXT,title TEXT,created_at TEXT,client TEXT,folder TEXT);`);
   migrations.forEach(sql => db.exec(sql));

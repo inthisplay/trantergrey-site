@@ -4,7 +4,7 @@ export class CommentReadError extends Error { constructor(message: string, publi
 type Row = { key: string; source: string; id: string; createdAt: string; updatedAt: string | null; authorName: string | null; bodyHtml: string | null; bodyJson: string | null };
 const identifier = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(value);
 const encode = (value: unknown) => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(value)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-function references(row: Row) {
+export function readCommentReferences(row: Pick<Row, 'bodyHtml' | 'bodyJson'>) {
   const assetIds = new Set<string>(), playbackIds = new Set<string>(), watchLinks = new Set<string>(), mediaLinks = new Set<string>(), warnings = new Set<string>();
   const addUrl = (value: unknown) => {
     if (typeof value !== 'string' || value.length > 4096) return;
@@ -103,7 +103,7 @@ export async function readCardComments(env: AdminEnvironment, cardId: string, li
   ) SELECT * FROM comments WHERE createdAt>? OR (createdAt=? AND key>?) ORDER BY createdAt,key LIMIT ?`)
     .bind(card.sourceId,card.sourceId,after.date,after.date,after.key,limit+1).all<Row>();
   const selected=rows.results.slice(0,limit);
-  const comments=selected.map(row=>({ id:row.key, sourceId:row.id, source:row.source, createdAt:row.createdAt||null, updatedAt:row.updatedAt, authorName:row.authorName, ...references(row) }));
+  const comments=selected.map(row=>({ id:row.key, sourceId:row.id, source:row.source, createdAt:row.createdAt||null, updatedAt:row.updatedAt, authorName:row.authorName, ...readCommentReferences(row) }));
   const playbackIds=[...new Set(comments.flatMap(c=>c.playbackIds))];
   const mapping=new Map<string,string>();
   // Resolve only from the existing catalog snapshot; never fetch arbitrary URLs
