@@ -19,7 +19,7 @@ import { publicWatchData } from '../../functions/_lib/mux-public';
 import { createItem, changeItem, ToolError } from '../../functions/_lib/client-items';
 import { deckReport } from './reports';
 import { deckWidgetUri } from './widget';
-import { videoPreview } from './preview';
+import { videoPreview, PreviewUnavailable } from './preview';
 import type { TrialEnvironment } from './auth';
 
 export const personalScope = 'tg:personal';
@@ -59,7 +59,8 @@ export function registerTools(server: McpServer, env: TrialEnvironment, actor: A
       return { content: [{ type: 'text', text: 'Preview ready.' }], _meta: { preview } };
     } catch (error) {
       if (!(error instanceof ToolError)) await recordIntegrationEvent(env, 'mcp', 'load_video_preview', 'server_error', 500);
-      return { isError: true, content: [{ type: 'text', text: error instanceof ToolError ? error.message : 'Unable to load the video preview. Try again.' }] };
+      return { isError: true, content: [{ type: 'text', text: error instanceof ToolError ? error.message : 'Unable to load the video preview. Try again.' }],
+        ...(error instanceof PreviewUnavailable ? { _meta: { previewError: { code: error.code } } } : {}) };
     }
   });
 

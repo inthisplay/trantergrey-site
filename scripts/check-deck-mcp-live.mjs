@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { readyPublicPreview } from './lib/video-preview-smoke.mjs';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 const origin='https://trantergrey-deck-mcp-trial.t-jackson.workers.dev';
 const redirectUri='https://chatgpt.com/connector_platform_oauth_redirect';
@@ -73,14 +74,16 @@ try {
   const videos=await call('search_videos',{limit:10});
   if(videos.data[0]) {await call('get_video',{assetId:videos.data[0].id});await call('list_video_cards',{assetId:videos.data[0].id});}
   await call('get_video_workspace');
-  const publicVideo=videos.data.find(v=>v.playbackPolicy==='public'&&v.playbackId);
-  if(publicVideo) {
+  if(videos.data.some(v=>v.playbackPolicy==='public'&&v.playbackId)) {
+    const {video:publicVideo,result:preview}=await readyPublicPreview(videos.data,
+      assetId=>client.callTool({name:'load_video_preview',arguments:{assetId}}),console.log);
     await call('get_video_share_link',{assetIdOrSlug:publicVideo.id});
-    const preview=await client.callTool({name:'load_video_preview',arguments:{assetId:publicVideo.id}});
-    assert.ok(!preview.isError,'Public video preview should load');
     const url=new URL(preview._meta.preview.url);
     assert.equal(url.origin,'https://player.mux.com');assert.equal(url.search,'');
     assert.ok((await fetch(url,{signal:AbortSignal.timeout(30000)})).ok,'Mux player should respond');
+    const stream=await fetch(`https://stream.mux.com/${encodeURIComponent(url.pathname.slice(1))}.m3u8`,{signal:AbortSignal.timeout(30000)});
+    assert.ok(stream.ok,'Public video stream should respond');
+    assert.match(await stream.text(), /^#EXTM3U/, 'Public video stream should be a playable HLS manifest');
     console.log('Public inline video preview passed.');
   }
   const done=columns.columns.find(c=>/done|complete|delivered/i.test(c.name))||columns.columns[0];

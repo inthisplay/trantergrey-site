@@ -1031,3 +1031,11 @@ This is automatic website intake infrastructure, with admin-session-only review;
 no new internal API/MCP capability or OAuth scope is added. Reading/managing
 inquiries through OAuth remains a separate capability gap. No plugin metadata
 refresh or reconnect is required.
+
+## MCP video preview readiness
+
+MCP inline preview readiness is established by a live Mux read, independently of
+cached search playback metadata. Expected availability errors include widget-only
+`previewError.code` metadata (see [preview readiness errors](deck-mcp-tools.md#preview-readiness-errors)).
+REST metadata, public website playback, authorization and visibility are unchanged;
+no additional HTTP endpoint or scope is introduced.

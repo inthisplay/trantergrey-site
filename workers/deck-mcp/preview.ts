@@ -13,14 +13,22 @@ type PlaybackAsset = {
   playback_ids?: { id?: string; policy?: string }[];
 };
 
+export class PreviewUnavailable extends ToolError {
+  constructor(public readonly code: 'asset_processing' | 'asset_unavailable' | 'playback_unavailable', message: string) {
+    super(message);
+  }
+}
+
 export async function videoPreview(env: TrialEnvironment, actor: ApiActor, assetId: string) {
   if (!actor.scopes.has('videos:read')) throw new ToolError('Video access is required.');
   if (!(await excludeMuxDeletions(env, [{ id: assetId }])).length) throw new ToolError('Video not found or deleted.');
   const asset = await muxFetch<PlaybackAsset>(env, 'assets/' + assetId);
-  if (asset?.id !== assetId || asset.status !== 'ready') throw new ToolError('This video is unavailable or still processing.');
+  if (asset?.id !== assetId) throw new PreviewUnavailable('asset_unavailable', 'This video is unavailable.');
+  if (asset.status === 'preparing') throw new PreviewUnavailable('asset_processing', 'This video is still processing. Try the preview again once processing finishes.');
+  if (asset.status !== 'ready') throw new PreviewUnavailable('asset_unavailable', 'This video is unavailable.');
   const valid = asset.playback_ids?.filter(item => /^[A-Za-z0-9]+$/.test(item.id ?? '')) ?? [];
   const playback = valid.find(item => item.policy === 'public') ?? valid.find(item => item.policy === 'signed');
-  if (!playback?.id) throw new ToolError('This video has no supported preview.');
+  if (!playback?.id) throw new PreviewUnavailable('playback_unavailable', 'This video has no supported preview.');
   const url = new URL('https://player.mux.com/' + playback.id);
   if (playback.policy === 'public') return { url: url.href };
   if (actor.id !== 'chatgpt-personal-mcp') throw new ToolError('Private previews require the owner’s Deck connection.');

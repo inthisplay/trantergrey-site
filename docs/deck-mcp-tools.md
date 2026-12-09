@@ -711,3 +711,18 @@ This automatic intake side effect uses a private email Worker and does not add a
 MCP tool or broaden a grant. Inquiry review remains admin-session-only; OAuth/MCP
 inquiry listing and management remain a capability gap. Existing tool inventory,
 metadata and connections are unchanged. See [notification delivery and deployment](internal-api.md#public-contact-email-notifications).
+
+### Preview readiness errors
+
+`load_video_preview` rechecks live Mux readiness; a public playback ID in cached
+search results does not establish that a recent upload has finished processing.
+Expected availability failures now include widget-only `_meta.previewError.code`:
+`asset_processing`, `asset_unavailable`, or `playback_unavailable`. The text explains
+when processing must finish. Permission and unexpected backend failures remain
+errors without those availability codes. No visibility, token permissions, tool
+schema or layout changes; only deploy the MCP Worker. Existing chats do not need
+a metadata refresh or reconnect for this result-handling fix.
+
+The read-only live smoke check prefers older public assets and tries another
+candidate only for these explicit availability codes. It still fails on access or
+backend errors, or when no candidate's live playback can be verified.

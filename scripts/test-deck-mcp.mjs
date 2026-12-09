@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { readyPublicPreview } from './lib/video-preview-smoke.mjs';
 
 const temp = await mkdtemp(join(tmpdir(), 'tg-deck-mcp-'));
 await build({ entryPoints: ['functions/admin/pitch-preview.ts','functions/_lib/microsites/preview-document.ts','lib/pitch-templates.ts','functions/_lib/microsites/image-review.ts','functions/_lib/microsites/render.ts','functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
@@ -308,17 +309,38 @@ test('inline private playback uses owner-only expiring widget metadata and check
       assert.ok(Math.abs(claims.exp - Math.floor(Date.now() / 1000) - 360) < 5);
     }
     policy = 'drm';
-    assert.equal((await owner('load_video_preview', input)).isError, true);
+    const unsupported = await owner('load_video_preview', input);
+    assert.equal(unsupported.isError, true);
+    assert.equal(unsupported._meta.previewError.code, 'playback_unavailable');
     policy = 'public';
     assert.equal((await teammate('load_video_preview', input))._meta.preview.url, 'https://player.mux.com/testPlayback');
     status = 'preparing';
-    assert.equal((await owner('load_video_preview', input)).isError, true);
+    const preparing = await owner('load_video_preview', input);
+    assert.equal(preparing.isError, true);
+    assert.equal(preparing._meta.previewError.code, 'asset_processing');
+    assert.match(preparing.content[0].text, /still processing/);
+    status = 'errored';
+    assert.equal((await owner('load_video_preview', input))._meta.previewError.code, 'asset_unavailable');
     status = 'ready';
     f.db.prepare('INSERT INTO mux_asset_deletions(asset_id,deleted_at) VALUES(?,?)').run(assetId,'now');
     const deleted = await owner('load_video_preview', input);
     assert.equal(deleted.isError,true);
     assert.match(deleted.content[0].text,/deleted/);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test('preview smoke uses live readiness and never hides backend or access failures', async () => {
+  const videos = ['old', 'new'].map((id, index) => ({ id, createdAt: String(index), playbackId: id, playbackPolicy: 'public' }));
+  const loaded = [];
+  const result = await readyPublicPreview(videos, async id => {
+    loaded.push(id);
+    return id === 'old' ? { isError: true, _meta: { previewError: { code: 'asset_processing' } } } : { _meta: { preview: { url: 'https://player.mux.com/new' } } };
+  });
+  assert.deepEqual(loaded, ['old', 'new']);
+  assert.equal(result.video.id, 'new');
+  await assert.rejects(() => readyPublicPreview(videos, async () => ({ isError: true, content: [{ type: 'text', text: 'Backend unavailable.' }] })), /Backend unavailable/);
+  await assert.rejects(() => readyPublicPreview(videos, async () => ({ isError: true, _meta: { previewError: { code: 'asset_unavailable' } } })), /playback was not verified/);
+  await assert.rejects(() => readyPublicPreview(videos, async () => ({ isError: true, content: [{ type: 'text', text: 'Video access is required.' }] })), /Video access is required/);
 });
 
 test('video tools search newest uploads, return public links and refuse private playback', async t => {
