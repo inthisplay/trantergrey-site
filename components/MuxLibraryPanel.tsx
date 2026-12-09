@@ -279,6 +279,8 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const [facets, setFacets] = useState<LibraryFacets | null>(null);
   const loadMoreSentinel = useRef<HTMLDivElement>(null);
   const libraryRequestSequence = useRef(0);
+  const loadedAdditionalPages = useRef(false);
+  const activeLibraryReads = useRef(0);
   const confirmedDeletedIds = useRef(new Set<string>());
   const [refreshingLibrary, setRefreshingLibrary] = useState(false);
   const [locallyProcessingAssetIds, setLocallyProcessingAssetIds] = useState<string[]>([]);
@@ -379,6 +381,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
 
   async function refreshLibrary(cursor: number | null = null) {
     const requestSequence = ++libraryRequestSequence.current;
+    activeLibraryReads.current++;
     setRefreshingLibrary(true);
     try {
       if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current) return;
@@ -404,6 +407,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       const payload = await jsonResponse<{ assets?: MatchedMuxLibraryAsset[]; projects?: VideoProject[]; collections?: VideoProjectCollection[]; pageAssetIds?: string[]; total?: number; nextCursor?: number | null; facets?: LibraryFacets; error?: string }>(response);
       if (!response.ok) throw new Error(payload.error || 'Unable to open the Mux library.');
       if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current) return;
+      loadedAdditionalPages.current = cursor !== null;
       if (cursor === null) {
         setAssets((current) => excludeDeletedMuxAssets([...new Map([...(current ?? []).filter((asset) => selectedIdsRef.current.includes(asset.id)), ...(payload.assets ?? [])].map((asset) => [asset.id, asset])).values()], confirmedDeletedIds.current)); setMatchedAssetIds((payload.pageAssetIds ?? []).filter(id => !confirmedDeletedIds.current.has(id)));
         setProjects(payload.projects ?? []); setCollections(payload.collections ?? []); setFacets(payload.facets ?? null);
@@ -417,6 +421,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current) return;
       setError(reason instanceof Error ? reason.message : 'Unable to open the Mux library.');
     } finally {
+      activeLibraryReads.current--;
       if (requestSequence === libraryRequestSequence.current) setRefreshingLibrary(false);
     }
   }
@@ -428,7 +433,10 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   }, [query, client, dateRange, statusFilter]);
 
   useEffect(() => {
-    const interval = window.setInterval(() => { if (!document.hidden && !activeLibraryWrites.current) void refreshLibrary(); }, 15000);
+    const interval = window.setInterval(() => {
+      // An idle first-page refresh must not replace the results someone paged through.
+      if (!document.hidden && !activeLibraryWrites.current && !activeLibraryReads.current && !loadedAdditionalPages.current) void refreshLibrary();
+    }, 15000);
     return () => window.clearInterval(interval);
   }, [assets, locallyProcessingAssetIds]);
 
@@ -555,15 +563,24 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       received = true;
       phase = 'status';
       update({ progress: 100, state: 'processing', notice: undefined });
+      const releaseStatusCheck = tracking.ownStatusCheck(payload.id);
       tracking.track(payload.id, file.name);
-      const assetId = await waitForUpload(payload.id, uploadController.current!.signal, status => {
-        update({ assetId: status.assetId || undefined, processing: status.processing, state: status.ready ? 'complete' : isTerminalUploadStatus(status.status) ? 'error' : 'processing' });
-      }, false, notice => update({ notice }));
+      let firstStatusReady = false;
+      let assetId: string;
+      try {
+        assetId = await waitForUpload(payload.id, uploadController.current!.signal, status => {
+          firstStatusReady = status.ready;
+          tracking.storeStatus(payload.id!, status);
+          update({ assetId: status.assetId || undefined, processing: status.processing, state: status.ready ? 'complete' : isTerminalUploadStatus(status.status) ? 'error' : 'processing' });
+        }, false, notice => update({ notice }));
+      } finally {
+        releaseStatusCheck();
+      }
       // Preserve the asset ID even if a subsequent metadata request fails.
       update({ assetId, progress: 100 });
       phase = 'metadata';
       await saveUploadMetadata(assetId, plan);
-      setLocallyProcessingAssetIds(current => current.includes(assetId) ? current : [...current, assetId]);
+      if (!firstStatusReady) setLocallyProcessingAssetIds(current => current.includes(assetId) ? current : [...current, assetId]);
       window.setTimeout(() => void refreshLibrary(), 2500);
       return assetId;
     } catch (reason) {

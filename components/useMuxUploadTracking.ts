@@ -10,6 +10,7 @@ export function useMuxUploadTracking(onStatus: (uploadId: string, status: Upload
   const [loaded, setLoaded] = useState(false);
   const [persistent, setPersistent] = useState(true);
   const key = useRef<string | null>(null);
+  const foreground = useRef(new Set<string>());
   const current = useRef(items); current.current = items;
   const callback = useRef(onStatus); callback.current = onStatus;
   const noticeCallback = useRef(onNotice); noticeCallback.current = onNotice;
@@ -33,6 +34,13 @@ export function useMuxUploadTracking(onStatus: (uploadId: string, status: Upload
     try { localStorage.setItem(key.current, JSON.stringify(items.map(({ uploadId, name, receivedAt }) => ({ uploadId, name, receivedAt })))); }
     catch { setPersistent(false); }
   }, [items, loaded]);
+  const storeStatus = useCallback((uploadId: string, status: UploadStatus) => {
+    setItems(rows => rows.map(row => row.uploadId === uploadId ? { ...row, status, notice: terminalUploadMessage(status.status) } : row));
+  }, []);
+  const ownStatusCheck = useCallback((uploadId: string) => {
+    foreground.current.add(uploadId);
+    return () => { foreground.current.delete(uploadId); };
+  }, []);
   useEffect(() => {
     if (!loaded) return;
     const controller = new AbortController();
@@ -40,11 +48,11 @@ export function useMuxUploadTracking(onStatus: (uploadId: string, status: Upload
     const poll = async () => {
       for (const item of current.current) {
         if (controller.signal.aborted) return;
-        if (item.stopped || item.status?.ready || isTerminalUploadStatus(item.status?.status)) continue;
+        if (foreground.current.has(item.uploadId) || item.stopped || item.status?.ready || isTerminalUploadStatus(item.status?.status)) continue;
         try {
           const status = await readUploadStatus(item.uploadId, controller.signal);
           if (controller.signal.aborted) return;
-          setItems(rows => rows.map(row => row.uploadId === item.uploadId ? { ...row, status, notice: terminalUploadMessage(status.status) } : row));
+          storeStatus(item.uploadId, status);
           noticeCallback.current?.(item.uploadId, undefined);
           callback.current(item.uploadId, status);
         } catch (error) {
@@ -58,8 +66,8 @@ export function useMuxUploadTracking(onStatus: (uploadId: string, status: Upload
     };
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [loaded]);
+  }, [loaded, storeStatus]);
   const track = useCallback((uploadId: string, name: string) => setItems(rows => rows.some(row => row.uploadId === uploadId) ? rows : [...rows, { uploadId, name, receivedAt: Date.now() }]), []);
   const dismiss = useCallback((uploadId: string) => setItems(rows => rows.filter(row => row.uploadId !== uploadId)), []);
-  return { items, loaded, persistent, track, dismiss };
+  return { items, loaded, persistent, track, dismiss, storeStatus, ownStatusCheck };
 }
