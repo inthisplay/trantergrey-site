@@ -1,3 +1,4 @@
+import { reviewImages } from './image-review';
 import {storeSourceJson,readSourceJson} from './source-storage';
 import { z } from 'zod';
 import type { ApiActor } from '../internal-api';
@@ -7,7 +8,7 @@ import { elementsForFile } from './preview-document';
 export type DraftEnvironment = Storage & { CONTENT_ORIGIN?: string; PREVIEW_SESSION_ID?: string };
 export type DraftFile = z.infer<typeof fileSchema>;
 export type Draft = { id: string; owner: string; title: string; slug: string; revision: string; created_at: string; updated_at: string; page_id: string | null };
-export const draftSchema = publishSchema.omit({ approved: true }).extend({ files:publishSchema.shape.files.optional(), edits:z.array(fileSchema.extend({encoding:z.literal('utf8').default('utf8')})).min(1).max(64).optional(), pageId: z.string().uuid().optional(), draftId: z.string().uuid().optional(), expectedRevision: z.string().uuid().optional() }).strict();
+export const draftSchema = publishSchema.omit({ approved: true }).extend({ files:publishSchema.shape.files.optional(), assetEdits:z.array(fileSchema.extend({ path: z.string().max(160).regex(/\.(?:jpg|jpeg|png|webp)$/i), encoding:z.literal('base64') })).min(1).max(64).optional(), edits:z.array(fileSchema.extend({encoding:z.literal('utf8').default('utf8')})).min(1).max(64).optional(), pageId: z.string().uuid().optional(), pageVersion: z.string().uuid().optional(), draftId: z.string().uuid().optional(), expectedRevision: z.string().uuid().optional() }).strict();
 export const changeItemSchema = z.object({path:z.string().min(1).max(160),elementId:z.string().regex(/^e[0-9]{1,5}$/),change:z.string().trim().min(1).max(2000)}).strict();
 export const changesSchema = z.object({draftId:z.string().uuid(),expectedRevision:z.string().uuid(),changes:z.array(changeItemSchema).min(1).max(10),requestId:z.string().uuid()}).strict().refine(input=>input.changes.reduce((n,item)=>n+item.change.length,0)<=8000,'Keep the batch under 8,000 characters.');
 export const changeSchema = z.object({ draftId: z.string().uuid(), expectedRevision: z.string().uuid(), path: z.string().min(1).max(160), elementId: z.string().regex(/^e[0-9]{1,5}$/), change: z.string().trim().min(1).max(2000), requestId: z.string().uuid() }).strict();
@@ -20,7 +21,8 @@ export async function readDraft(env: Storage, actor: ApiActor, id: string) {
   const version = await env.MICROSITE_DATA.prepare('SELECT files_json FROM microsite_draft_versions WHERE id=? AND draft_id=?').bind(row.revision, id).first<{ files_json: string }>();
   if (!version) throw new MicrositeError('Draft source unavailable.');
   const { owner: _owner, ...draft } = row;
-  return { ...draft, status: 'draft' as const, files: await readSourceJson<DraftFile[]>(env,version.files_json), published: false as const };
+  const files = await readSourceJson<DraftFile[]>(env,version.files_json);
+  return { ...draft, status: 'draft' as const, files, imageReview: await reviewImages(files), published: false as const };
 }
 async function replay(env: Storage, actor: ApiActor, requestId: string, digest: string) {
   const row = await env.MICROSITE_DATA.prepare('SELECT digest,result FROM microsite_requests WHERE actor=? AND request_id=?').bind(actor.id, requestId).first<{ digest: string; result: string }>();
@@ -32,13 +34,15 @@ export async function saveDraft(env: Storage, actor: ApiActor, raw: unknown) {
   permitDraft(actor, true); permitDraft(actor);
   const parsed = draftSchema.safeParse(raw); if (!parsed.success) throw new MicrositeError('Invalid draft input. Use a name, slug, complete file set, UUID requestId and current revision for edits.');
   const input = parsed.data;
-  if(input.files&&input.edits)throw new MicrositeError('Use files for complete replacement or edits for partial text changes, not both.');
+  if(input.files&&(input.edits||input.assetEdits))throw new MicrositeError('Use files for complete replacement or edits for partial text changes, not both.');
+  if(input.assetEdits&&!input.draftId)throw new MicrositeError('Image edits require an existing draft and current revision.');
   if(input.edits&&!input.draftId)throw new MicrositeError('Text edits require an existing draft and current revision.');
   if (Boolean(input.draftId) !== Boolean(input.expectedRevision)) throw new MicrositeError('Draft edits require both draftId and expectedRevision.');
   const digest = await hash(JSON.stringify({ action: 'save_draft', input }));
   const previous = await replay(env, actor, input.requestId, digest); if (previous) return previous;
   const current = input.draftId ? await readDraft(env, actor, input.draftId) : null;
   if (current && current.revision !== input.expectedRevision) throw new MicrositeError('Draft conflict: read the latest draft before editing.');
+  if(input.pageVersion&&(!input.pageId||current||input.files||input.edits||input.assetEdits))throw new MicrositeError('A retained pageVersion requires pageId and a new draft without files or edits.');
   const pageId = current?.page_id ?? input.pageId ?? null;
   if (current && input.pageId && input.pageId !== current.page_id) throw new MicrositeError('A draft cannot be reassigned to another page.');
   if (pageId) {
@@ -47,7 +51,8 @@ export async function saveDraft(env: Storage, actor: ApiActor, raw: unknown) {
   }
   let files=input.files;
   if(input.edits&&current){const paths=new Set<string>();for(const edit of input.edits){if(paths.has(edit.path))throw new MicrositeError('Duplicate edit path.');paths.add(edit.path);if(current.files.some(file=>file.path===edit.path&&file.encoding==='base64'))throw new MicrositeError('Text edits cannot replace a stored binary asset.');}files=[...current.files.filter(file=>!paths.has(file.path)),...input.edits];}
-  if(!files&&pageId&&!current)files=(await get(env,actor,pageId)).files;
+  if(input.assetEdits&&current){const paths=new Set<string>();for(const edit of input.assetEdits){if(paths.has(edit.path)||input.edits?.some(file=>file.path===edit.path))throw new MicrositeError('Duplicate edit path.');paths.add(edit.path);}files=[...(files??current.files).filter(file=>!paths.has(file.path)),...input.assetEdits];}
+  if(!files&&pageId&&!current)files=(await get(env,actor,pageId,0,input.pageVersion)).files;
   if(!files)throw new MicrositeError('Supply a complete file set, text edits for an existing draft, or pageId to copy a page.');
   validateFiles(files);
   const id = current?.id ?? crypto.randomUUID(), revision = crypto.randomUUID(), now = new Date().toISOString();
@@ -57,7 +62,7 @@ export async function saveDraft(env: Storage, actor: ApiActor, raw: unknown) {
     statements.push(env.MICROSITE_DATA.prepare('UPDATE microsite_drafts SET title=?,slug=?,revision=?,updated_at=? WHERE id=?').bind(input.title, input.slug, revision, now, id));
   } else statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_drafts VALUES(?,?,?,?,?,?,?,?)').bind(id, actor.id, input.title, input.slug, revision, now, now, pageId));
   statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_draft_versions VALUES(?,?,?,?)').bind(revision, id, await storeSourceJson(env,files), now));
-  const result = { id, page_id: pageId, title: input.title, slug: input.slug, revision, created_at: current?.created_at ?? now, updated_at: now, files, status: 'draft', published: false };
+  const result = { id, page_id: pageId, title: input.title, slug: input.slug, revision, created_at: current?.created_at ?? now, updated_at: now, files, imageReview: await reviewImages(files), status: 'draft', published: false };
   statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_requests VALUES(?,?,?,?)').bind(actor.id, input.requestId, digest, await storeSourceJson(env,result)));
   statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_audit VALUES(?,?,?,?,?)').bind(crypto.randomUUID(), actor.id, 'save_draft', id, now));
   if (current) statements.push(env.MICROSITE_DATA.prepare('DELETE FROM microsite_guards WHERE id=?').bind(revision));
@@ -102,7 +107,7 @@ export async function listDrafts(env: Storage, actor: ApiActor, offset = 0, limi
   const count = await env.MICROSITE_DATA.prepare(`SELECT COUNT(*) AS total FROM microsite_drafts d LEFT JOIN microsite_draft_trash t ON t.draft_id=d.id WHERE ${filter}`).first<{total:number}>();
   return {drafts: rows.results,total:count!.total,nextOffset:offset+rows.results.length<count!.total?offset+rows.results.length:null};
 }
-export const publishDraftSchema = z.object({draftId:z.string().uuid(),expectedRevision:z.string().uuid(),pageExpectedRevision:z.string().uuid().optional(),requestId:z.string().uuid(),approved:z.literal(true)}).strict();
+export const publishDraftSchema = z.object({draftId:z.string().uuid(),expectedRevision:z.string().uuid(),pageExpectedRevision:z.string().uuid().optional(),requestId:z.string().uuid(),approved:z.literal(true),imageReview:z.string().regex(/^[a-f0-9]{64}$/).optional()}).strict();
 export async function publishDraft(env: Storage, actor: ApiActor, raw: unknown) {
   permitDraft(actor,true); permitDraft(actor);
   const parsed = publishDraftSchema.safeParse(raw); if(!parsed.success) throw new MicrositeError('Read the current draft/page revisions and explicitly approve publication.');
@@ -111,7 +116,7 @@ export async function publishDraft(env: Storage, actor: ApiActor, raw: unknown) 
   const draft=await readDraft(env,actor,input.draftId);
   if(draft.revision!==input.expectedRevision)throw new MicrositeError('Draft conflict: refresh before publishing.');
   if(draft.page_id&&!input.pageExpectedRevision)throw new MicrositeError('Read the current published page revision before updating it.');
-  return mutate(env,actor,draft.page_id?'update':'publish',{title:draft.title,files:draft.files,approved:true,requestId:input.requestId,...(draft.page_id?{id:draft.page_id,expectedRevision:input.pageExpectedRevision}:{slug:draft.slug})},{id:draft.id,revision:draft.revision,pageId:draft.page_id,digest});
+  return mutate(env,actor,draft.page_id?'update':'publish',{title:draft.title,files:draft.files,imageReview:input.imageReview,approved:true,requestId:input.requestId,...(draft.page_id?{id:draft.page_id,expectedRevision:input.pageExpectedRevision}:{slug:draft.slug})},{id:draft.id,revision:draft.revision,pageId:draft.page_id,digest});
 }
 
 // One atomic receipt for a whole preview revision; no source is changed here.

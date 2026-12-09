@@ -525,3 +525,84 @@ with a copyable fallback. GET `/api/internal/v1/microsites?kind=templates`
 (and the session admin equivalent) lists the same four entries; adding
 `templateId=timeline` returns that full template. Existing `pages:read` applies.
 No page writes or publication occur through these reads or chooser actions.
+
+## Image sourcing, provenance and publication review
+
+All four starter prompts now require retrieving original images from their source
+pages (search thumbnails are discovery only), inspecting originals, normalizing
+camera orientation, and targeting 2 source pixels per CSS pixel in **both**
+dimensions of the maximum crop. If no suitable image is available, request an
+approved asset or use a smaller/text-led composition. No search provider or
+arbitrary server-side URL fetcher is introduced. Original acquisition remains the
+authoring client's responsibility; private previews still require bundled assets.
+
+The shared commands return `imageReview` on draft/page reads and draft saves.
+It contains actual header dimensions, byte counts and SHA-256 for each bundled
+JPEG/PNG/WebP, source declarations, warnings, blockers and a `reviewId` bound to
+all normalized file paths, encodings and contents. The compact MCP projection
+includes this report without image bytes. Existing HTTP reads retain full files.
+Unknown/truncated headers warn; header inspection is not a full image decode.
+The private preview adds an isolated, fixed **Image quality** control that checks
+image decoding and actual rendered size/crop against device pixel density after
+load, resize and layout changes. It never affects published markup or page flow.
+
+Store the following UTF-8 file alongside the proposal as `pitch-images.json`:
+
+```json
+{"version":1,"images":[{"path":"assets/hero.jpg","sha256":"<64 lowercase hex characters from the stored bytes>","origin":"web","originalUrl":"https://example.com/original.jpg","sourcePageUrl":"https://example.com/media/","credit":"Owner / photographer","usage":"pending","usageNote":"Private reference; publication permission pending.","displayWidth":1000,"displayHeight":625}]}
+```
+
+Origins are `web`, `supplied` or `generated`. Web imagery requires both source
+URLs; supplied/generated assets can omit them. URLs must be permanent HTTPS
+without credentials/query/fragment. Credit, usageNote, placement and the exact
+image SHA-256 are required. Usage is `pending` until the team confirms permission,
+then `approved`; online availability, template choice and draft approval do not
+establish rights. This records an accountable team declaration, not an automated
+legal/license verification. The manifest ships with static files; never include
+private credentials or sensitive approval notes. No new database migration.
+
+Drafts save with warnings/blockers so research and review can continue privately.
+All publishing paths (direct publish/update, saved draft, retained-version restore)
+reject missing/malformed/stale provenance, pending usage, missing image references,
+inline rasters and external imagery (existing Mux thumbnails remain permitted).
+Local SVG graphics are exempt from raster/provenance checks. Dynamic JavaScript,
+SVG content and provider thumbnails still require visual review; arbitrary static
+HTML/CSS/JS cannot be completely analyzed by the header/reference checks.
+Undersized originals, thumbnail-looking URLs and unknown dimensions warn. After
+reviewing the actual images/crops and any warnings, include `imageReview` equal to
+the report's current `reviewId` **in addition to** existing explicit publication
+approval, expected revisions and durable retry ID. A different file invalidates
+review. Warnings can be accepted; pending usage/source blockers cannot. Historical
+pages are not changed or unpublished; their next publication must satisfy review.
+
+Admin shows local image thumbnails, dimensions, source credit/approval and warnings,
+and requires a review checkbox before publication. Retained versions are read with
+`get_page({id,version})` or HTTP `GET ?id=...&version=...` to review that exact
+version's images/report before restore; unknown/cross-page versions are rejected.
+The live page revision and separately selected `reviewVersion` remain distinct.
+An old version with missing provenance must first be recreated/remediated as a
+private draft rather than published by bypassing the gate.
+
+`save_page_draft` / HTTP `save-draft` adds optional `assetEdits`, a partial array of
+`{path,encoding:"base64",content}` for JPEG/PNG/WebP only. It requires an existing
+current draft revision, may accompany text `edits`, preserves omitted files and
+assets, and uses existing atomic guards, audit and actor-scoped retries. Duplicate
+paths and mixing partial edits with complete `files` replacement are rejected.
+Existing `edits` stays UTF-8 only; complete `files` semantics are unchanged.
+Update metadata SHA-256 together with replacement bytes. The combined bundle
+retains 64 files, 1 MiB/file, 8 MiB decoded and 12 MiB request limits.
+
+Release Pages, the MCP Worker and the content Worker (private rendered checks).
+No scope, tool count or renewal/revocation changes. No teammate connect codes or
+OAuth reconnection needed. Refresh plugin metadata and use a new chat for the
+additive schema, review guidance and starter prompts. Existing clients without
+image-review support can keep drafting; publishing images returns a review error
+until they send the current digest and resolve blockers. Application deployment
+does not itself publish any draft. Deployment status is recorded in the handoff.
+
+To remediate a retained version without reconstructing binary files, create a
+new private draft with `pageId`, optional `pageVersion`, title/unchanged slug and
+requestId, omitting files/edits. The server verifies that the version belongs to
+that page and copies every file. `pageVersion` cannot be combined with edits,
+complete files or an existing draft. Admin offers **Create edit draft of this
+version** during retained-version review. This never changes publication.

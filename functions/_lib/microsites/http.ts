@@ -22,7 +22,7 @@ export async function micrositeHttp(request:Request,environment:AdminEnvironment
       }
       if(url.searchParams.has('slug'))return apiData(await checkSlug(env,actor,url.searchParams.get('slug')!));
       const id=url.searchParams.get('id'),draftId=url.searchParams.get('draftId');
-      if(id){if(!uuid.test(id))throw new MicrositeError('Invalid page ID.');return apiData(await get(env,actor,id,offset(url.searchParams.get('versionsOffset'))));}
+      if(id){if(!uuid.test(id))throw new MicrositeError('Invalid page ID.');const version=url.searchParams.get('version');if(version&&!uuid.test(version))throw new MicrositeError('Invalid version ID.');return apiData(await get(env,actor,id,offset(url.searchParams.get('versionsOffset')),version??undefined));}
       if(draftId){if(!uuid.test(draftId))throw new MicrositeError('Invalid draft ID.');return apiData({draft:await readDraft(env,actor,draftId),preview:await previewTicket(env,actor,draftId)});}
       const start=offset(url.searchParams.get('offset'));
       const kind=url.searchParams.get('kind');

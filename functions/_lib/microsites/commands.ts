@@ -1,18 +1,19 @@
 // Shared microsite commands used by Pages, the internal API and MCP.
+import { reviewImages, imagePublicationProblem } from './image-review';
 import type { AdminEnvironment } from '../admin';
 import type { ApiActor } from '../internal-api';
 import { z } from 'zod';
 
 export type Storage = { MICROSITE_DATA: AdminEnvironment['TG_DATA']; MICROSITE_FILES: NonNullable<AdminEnvironment['PRODUCTION_ARCHIVE']>; MICROSITE_ORIGIN: string; TG_DATA?: AdminEnvironment['TG_DATA']; CONTENT_ORIGIN?: string };
 export const fileSchema = z.object({ path: z.string().max(160), content: z.string().max(1400000), encoding: z.enum(['utf8', 'base64']).default('utf8') }).strict();
-export const publishSchema = z.object({ title: z.string().trim().min(1).max(160), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(80), files: z.array(fileSchema).min(1).max(64), requestId: z.string().uuid(), approved: z.literal(true) }).strict();
+export const publishSchema = z.object({ title: z.string().trim().min(1).max(160), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(80), files: z.array(fileSchema).min(1).max(64), requestId: z.string().uuid(), approved: z.literal(true), imageReview: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
 export const updateSchema = publishSchema.omit({ slug: true }).extend({ id: z.string().uuid(), expectedRevision: z.string().uuid() });
-export const manageSchema = z.object({ id: z.string().uuid(), expectedRevision: z.string().uuid(), requestId: z.string().uuid(), approved: z.literal(true) }).strict();
+export const manageSchema = z.object({ id: z.string().uuid(), expectedRevision: z.string().uuid(), requestId: z.string().uuid(), approved: z.literal(true), imageReview: z.string().regex(/^[a-f0-9]{64}$/).optional() }).strict();
 export const detailsSchema = manageSchema.extend({title:publishSchema.shape.title.optional(),slug:publishSchema.shape.slug.optional()}).refine(input=>input.title!==undefined||input.slug!==undefined,'Supply a title or slug.');
 type Page = { id: string; slug: string; title: string; creator: string; created_at: string; updated_at: string; revision: string; version: string; published: number };
 type File = z.infer<typeof fileSchema>;
 type Manifest = { path: string; type: string; encoding: File['encoding'] }[];
-const types: Record<string, string> = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
+const types: Record<string, string> = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
 export class MicrositeError extends Error { constructor(message:string,public status=400){super(message);} }
 export function storageFailure(error:unknown,message:string){const constraint=error instanceof Error && /(?:UNIQUE|CHECK) constraint failed/i.test(error.message);return new MicrositeError(message,constraint?409:503);}
 function fail(message: string, status=400): never { throw new MicrositeError(message,status); }
@@ -62,6 +63,15 @@ export async function mutate(env: Storage, actor: ApiActor, action: 'publish' | 
   const id = current?.id ?? crypto.randomUUID(); const now = new Date().toISOString();
   let version = current?.version ?? crypto.randomUUID();
   const statements = [];
+  if ('files' in input) {
+    validateFiles(input.files);
+    const problem = imagePublicationProblem(await reviewImages(input.files), input.imageReview);
+    if (problem) fail(problem);
+  } else if (action === 'restore' && current && 'version' in input) {
+    const files = await versionFiles(env, current.id, input.version as string);
+    const problem = imagePublicationProblem(await reviewImages(files), input.imageReview);
+    if (problem) fail(problem);
+  }
   if (draft) {
     statements.push(env.MICROSITE_DATA.prepare('INSERT INTO microsite_guards VALUES(?,(SELECT COUNT(*) FROM microsite_drafts WHERE id=? AND revision=? AND page_id IS ? AND NOT EXISTS (SELECT 1 FROM microsite_draft_trash t WHERE t.draft_id=microsite_drafts.id)))').bind(nextGuard(id, version), draft.id, draft.revision, draft.pageId));
     statements.push(env.MICROSITE_DATA.prepare('UPDATE microsite_drafts SET page_id=? WHERE id=?').bind(id, draft.id));
@@ -100,21 +110,26 @@ export async function list(env: Storage, actor: ApiActor, offset: number, limit:
   const count = await env.MICROSITE_DATA.prepare('SELECT COUNT(*) AS total FROM microsite_pages').first<{ total: number }>();
   return { pages: pages.results.map(p => result(p, env.MICROSITE_ORIGIN)), total: count!.total, nextOffset: offset + pages.results.length < count!.total ? offset + pages.results.length : null };
 }
-export async function get(env: Storage, actor: ApiActor, id: string, versionsOffset = 0) {
+export async function get(env: Storage, actor: ApiActor, id: string, versionsOffset = 0, sourceVersion?: string) {
   permit(actor, 'pages:read'); const p = await page(env, id);
-  const v = await env.MICROSITE_DATA.prepare('SELECT manifest FROM microsite_versions WHERE id=? AND page_id=?').bind(p.version, id).first<{ manifest: string }>();
-  if (!v) fail('Version not found.');
-  const files: File[] = [];
-  for (const file of JSON.parse(v.manifest) as Manifest) {
-    const object = await env.MICROSITE_FILES.get(`${id}/${p.version}/${file.path}`); if (!object) fail('Incomplete stored version.');
-    const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
-    files.push({ path: file.path, encoding: file.encoding, content: file.encoding === 'utf8' ? new TextDecoder().decode(bytes) : encodeBytes(bytes) });
-  }
+  const files = await versionFiles(env, id, sourceVersion ?? p.version);
   const versions = await env.MICROSITE_DATA.prepare('SELECT id,created_at FROM microsite_versions WHERE page_id=? ORDER BY created_at DESC,id DESC LIMIT 20 OFFSET ?').bind(id, versionsOffset).all();
   const count = await env.MICROSITE_DATA.prepare('SELECT COUNT(*) AS total FROM microsite_versions WHERE page_id=?').bind(id).first<{ total: number }>();
-  return { ...result(p, env.MICROSITE_ORIGIN), files, versions: versions.results, versionsTotal: count!.total, nextVersionsOffset: versionsOffset + versions.results.length < count!.total ? versionsOffset + versions.results.length : null };
+  return { ...result(p, env.MICROSITE_ORIGIN), files, reviewVersion: sourceVersion ?? p.version, imageReview: await reviewImages(files), versions: versions.results, versionsTotal: count!.total, nextVersionsOffset: versionsOffset + versions.results.length < count!.total ? versionsOffset + versions.results.length : null };
 }
 
 function encodeBytes(bytes:Uint8Array){let value='';for(let i=0;i<bytes.length;i+=8192)value+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(value);}
 
 function nextGuard(id: string, version: string) { return `publish-draft:${id}:${version}`; }
+
+async function versionFiles(env: Storage, id: string, version: string): Promise<File[]> {
+  const v = await env.MICROSITE_DATA.prepare('SELECT manifest FROM microsite_versions WHERE id=? AND page_id=?').bind(version, id).first<{ manifest: string }>();
+  if (!v) fail('Version not found.');
+  const files: File[] = [];
+  for (const file of JSON.parse(v.manifest) as Manifest) {
+    const object = await env.MICROSITE_FILES.get(`${id}/${version}/${file.path}`); if (!object) fail('Incomplete stored version.');
+    const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+    files.push({ path: file.path, encoding: file.encoding, content: file.encoding === 'utf8' ? new TextDecoder().decode(bytes) : encodeBytes(bytes) });
+  }
+  return files;
+}

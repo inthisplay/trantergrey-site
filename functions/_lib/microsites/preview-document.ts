@@ -1,3 +1,4 @@
+import { imagePreviewCheck } from './image-preview-check';
 import {previewInteraction} from './preview-interaction';
 import { parseDocument, DomUtils } from 'htmlparser2';
 import { isTag, Element, Text, type AnyNode } from 'domhandler';
@@ -20,7 +21,7 @@ export function elementsForFile(html: string) {
 }
 function bytes(file: DraftFile) { return file.encoding === 'base64' ? Uint8Array.from(atob(file.content), c => c.charCodeAt(0)) : new TextEncoder().encode(file.content); }
 function encode(value: Uint8Array) { let binary = ''; for (let n = 0; n < value.length; n += 8192) binary += String.fromCharCode(...value.subarray(n, n + 8192)); return btoa(binary); }
-const mime: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', woff2: 'font/woff2', json: 'application/json' };
+const mime: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', woff2: 'font/woff2', json: 'application/json' };
 
 export function compileDraft(files: DraftFile[], path: string, channel: string, previewUrl: string) {
   const file = files.find(f => f.path === path && f.encoding === 'utf8' && f.path.endsWith('.html'));
@@ -58,7 +59,7 @@ export function compileDraft(files: DraftFile[], path: string, channel: string, 
   } };
   all(document.children);
   const style = new Element('style', {}, [new Text('html[data-tg-edit="true"] [data-tg-element]{cursor:crosshair!important}html[data-tg-edit="true"] [data-tg-editor-hover="true"]{outline:2px solid #90dd39!important;outline-offset:3px}html[data-tg-edit="true"] iframe{pointer-events:none!important}')]);
-  const script = new Element('script', {}, [new Text(previewInteraction(channel,path))]);
+  const script = new Element('script', {}, [new Text(previewInteraction(channel,path) + '\n' + imagePreviewCheck())]);
   const body = DomUtils.findOne(node => node.name === 'body', document.children, true) ?? document;
   DomUtils.appendChild(body, style); DomUtils.appendChild(body, script);
   // Serializer needs real parent links to keep script/style text raw, rather

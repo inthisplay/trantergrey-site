@@ -673,3 +673,20 @@ not matching titles. Existing share URLs, playback visibility, tools and scopes
 are unchanged. Deploy Pages and this Worker for aligned reads; no new migration,
 plugin metadata refresh or reconnection is needed. See
 [replacement reads](mux-library-maintenance.md#replacement-entries-and-retained-originals).
+
+## Pitch Pages image safeguards
+
+The existing 46-tool inventory and OAuth grants are unchanged. Draft/page reads
+and saves expose a compact `imageReview` without binary content. Optional
+`save_page_draft.assetEdits` replaces local raster assets under current revision
+and retry guards, preserving omitted files; text edits retain their contract.
+All publish/update/draft-publish/restore paths require source/usage records in
+`pitch-images.json` and the current reviewed `imageReview` digest when images are
+present. Read an exact retained version with `get_page({id,version})` before
+restoration. Quality warnings require review; pending rights/source blockers stop
+publication while allowing private draft work. Template prompts instruct authors
+to retrieve and inspect originals, never search thumbnails, and use smaller/text
+placements when suitable imagery is unavailable. No arbitrary URL-import tool is
+added. See [full image contract and limitations](microsites.md#image-sourcing-provenance-and-publication-review).
+Deploy Pages, MCP and content Workers. Team connect codes, reconnection and scopes
+do not change; refresh plugin metadata and start a new chat for the new schemas.

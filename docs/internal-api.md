@@ -965,3 +965,16 @@ and browse facets/totals count current assets. `GET /videos/:assetId` still read
 an exact retained original and adds optional `replacedByAssetId`/`replacesAssetId`
 links. Existing playback policies, historical embeds and `videos:read` scopes
 remain unchanged. See [replacement reads](mux-library-maintenance.md#replacement-entries-and-retained-originals).
+
+## Pitch Pages image review
+
+Existing microsite reads/saves add `imageReview`: stored-byte dimensions,
+provenance and publication blockers/warnings. Optional `save-draft.assetEdits`
+replaces named JPEG/PNG/WebP binaries while preserving omitted files under the
+existing revision, retry and audit guards. `GET ?id=...&version=...` reads an exact
+retained version for review without changing the live revision. Publishing images
+requires reviewed `imageReview: <current reviewId>` plus existing explicit approval;
+missing/stale source records and pending usage cannot be acknowledged away.
+Existing drafts and published pages remain intact; older callers may continue
+saving drafts but must adopt the review field before their next image publication.
+No scopes, endpoints or migration change. See [image contract](microsites.md#image-sourcing-provenance-and-publication-review).

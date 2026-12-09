@@ -11,7 +11,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const temp = await mkdtemp(join(tmpdir(), 'tg-deck-mcp-'));
-await build({ entryPoints: ['functions/_lib/microsites/render.ts','functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
+await build({ entryPoints: ['lib/pitch-templates.ts','functions/_lib/microsites/image-review.ts','functions/_lib/microsites/render.ts','functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
+const {reviewImages,imageDimensions}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/image-review.mjs')));
 const {publicResponse}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/render.mjs')));
 const {micrositeHttp}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/http.mjs')));
 const contentWorker=(await import(pathToFileURL(join(temp,'workers/microsite-content/index.mjs')))).default;
@@ -1161,7 +1162,7 @@ test('admin draft Trash excludes ordinary reads, invalidates previews and restor
  const f=fixture(t),tokens=await f.token(undefined,'tg:personal microsites:manage');
  const c=new Client({name:'draft-trash',version:'1'});await c.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>c.close());const call=(name,args={})=>c.callTool({name,arguments:args});
  const saved=await call('save_page_draft',{title:'Draft cleanup fixture',slug:'trash-fixture',files:[{path:'index.html',content:'<h1>Keep this source</h1>'}],requestId:crypto.randomUUID()});const draft=saved.structuredContent.draft;
- const published=await call('publish_page_draft',{draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true});assert.ok(!published.isError);const page=JSON.parse(published.content[0].text);
+ const published=await call('publish_page_draft',{draftId:draft.id,expectedRevision:draft.revision,imageReview:draft.imageReview?.reviewId,requestId:crypto.randomUUID(),approved:true});assert.ok(!published.isError);const page=JSON.parse(published.content[0].text);
  f.db.prepare('INSERT INTO admin_sessions VALUES(?,?,?,?)').run('trash-admin','Admin','admin@trantergrey.com','2099-01-01');
  const http=(query='',body)=>micrositeHttp(new Request('https://trantergrey.com/api/admin/microsites'+query,{method:body?'POST':'GET',headers:{cookie:'tg_admin=trash-admin',origin:'https://trantergrey.com'},...(body?{body:JSON.stringify(body)}:{})}),f.env,true);
  const environment={MICROSITE_DATA:f.env.MICROSITE_DATA,MICROSITE_FILES:f.env.MICROSITE_FILES,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
@@ -1190,6 +1191,9 @@ test('large microsite bundles use private object snapshots across save, retry, p
  const client=new Client({name:'large-site-fixture',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());
  const call=(name,args={})=>client.callTool({name,arguments:args});
  const files=[{path:'index.html',content:'<h1>Large fixture</h1><img src="image.jpg"><!--'+ ' '.repeat(30000)+'-->'},{path:'image.jpg',content:Buffer.alloc(400000,7).toString('base64'),encoding:'base64'},...Array.from({length:8},(_,i)=>({path:`photo-${i}.jpg`,content:Buffer.alloc(400000,7).toString('base64'),encoding:'base64'})),...Array.from({length:17},(_,i)=>({path:`asset-${i}.css`,content:'body{}'}))];
+ const provenance={version:1,images:files.filter(file=>file.encoding==='base64').map(file=>({path:file.path,sha256:'',origin:'supplied',credit:'Isolated fixture',usage:'approved',usageNote:'Test data only',displayWidth:1,displayHeight:1}))};
+ for(const image of provenance.images)image.sha256=Buffer.from(await crypto.subtle.digest('SHA-256',Buffer.from(files.find(file=>file.path===image.path).content,'base64'))).toString('hex');
+ files.push({path:'pitch-images.json',content:JSON.stringify(provenance)});
  const input={title:'Large fixture',slug:'large-fixture',files,requestId:crypto.randomUUID()};
  const saved=await call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved.content));const draft=saved.structuredContent.draft;
  assert.ok(f.micro.prepare('SELECT length(files_json) n FROM microsite_draft_versions WHERE draft_id=?').get(draft.id).n<200);
@@ -1212,7 +1216,7 @@ test('large microsite bundles use private object snapshots across save, retry, p
  const oversize=await call('save_page_draft',{...input,requestId:crypto.randomUUID(),files:[files[0],{path:'big.jpg',content:Buffer.alloc(1024*1024+1).toString('base64'),encoding:'base64'}]});assert.equal(oversize.isError,true);
  const originalPut=f.env.MICROSITE_FILES.put;f.env.MICROSITE_FILES.put=async()=>{throw Error('isolated storage failure')};
  const failed=await call('save_page_draft',{...input,slug:'failed-fixture',requestId:crypto.randomUUID()});assert.equal(failed.isError,true);assert.equal(f.micro.prepare('SELECT count(*) n FROM microsite_drafts').get().n,1);f.env.MICROSITE_FILES.put=originalPut;
- const published=await call('publish_page_draft',{draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true});assert.ok(!published.isError,JSON.stringify(published.content));
+ const published=await call('publish_page_draft',{draftId:draft.id,expectedRevision:draft.revision,imageReview:edited.imageReview.reviewId,requestId:crypto.randomUUID(),approved:true});assert.ok(!published.isError,JSON.stringify(published.content));
  const id=JSON.parse(published.content[0].text).id;
  const page=JSON.parse((await call('get_page',{id})).content[0].text);assert.equal(page.files,undefined);assert.ok(JSON.stringify(page).length<15000);assert.equal(page.fileManifest.find(file=>file.path==='image.jpg').bytes,400000);
  const copied=await call('save_page_draft',{pageId:id,title:page.title,slug:page.slug,requestId:crypto.randomUUID()});assert.ok(!copied.isError,JSON.stringify(copied.content));const fullCopy=await full(copied.structuredContent.draft.id);assert.equal(fullCopy.files.find(file=>file.path==='image.jpg').content,files[1].content);assert.equal(fullCopy.files.length,files.length);
@@ -1270,7 +1274,7 @@ test('Pitch Page templates expose exact shared prompts, inline app, read-only AP
  for(const tool of [chooser,getter]) { assert.equal(tool.annotations.readOnlyHint,true);assert.equal(tool.annotations.destructiveHint,false);assert.equal(tool.annotations.idempotentHint,true);assert.deepEqual(tool._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']); }
  const list=await client.callTool({name:'list_pitch_templates',arguments:{}});assert.equal(list.isError,undefined);assert.equal(list.structuredContent.total,4);assert.deepEqual(list.structuredContent.templates.map(t=>t.id),['microsite','slides','timeline','wiki']);
  const resource=(await client.readResource({uri:chooser._meta.ui.resourceUri})).contents[0];assert.equal(resource.mimeType,'text/html;profile=mcp-app');assert.deepEqual(resource._meta.ui.csp.frameDomains,['https://trantergrey.com']);assert.match(resource.text,/role="tablist"/);assert.match(resource.text,/sendFollowUpMessage/);assert.match(resource.text,/generation/);assert.match(resource.text,/Copy this full prompt/);assert.doesNotThrow(()=>new Function(resource.text.split('<script type="module">')[1].split('</script>')[0]));
- const {pitchTemplates,pitchTemplatePrompt,pitchTemplateDesignRules}=await import('../lib/pitch-templates.ts');
+ const {pitchTemplates,pitchTemplatePrompt,pitchTemplateDesignRules}=await import(pathToFileURL(join(temp,'lib/pitch-templates.mjs')));
  const credentialId=crypto.randomUUID(),secret='template-fixture-secret-1234567890123456789',bearer='tg_'+credentialId+'_'+secret;
  const secretHash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(bearer))).toString('hex');
  f.db.prepare('INSERT INTO api_integration_credentials(id,name,secret_hash,scopes_json,created_at) VALUES(?,?,?,?,?)').run(credentialId,'Template fixture',secretHash,'["pages:read"]','now');
@@ -1286,4 +1290,49 @@ test('Pitch Page templates expose exact shared prompts, inline app, read-only AP
  f.db.prepare('UPDATE api_integration_credentials SET scopes_json=? WHERE id=?').run('[]',credentialId);assert.equal((await api('')).status,403);
  assert.equal((await micrositeHttp(new Request('https://trantergrey.com/api/internal/v1/microsites?kind=templates'),f.env)).status,401);
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_drafts').get().n,0);
+});
+
+
+test('image quality reports inspect bytes, source provenance, crop targets and external references',async()=>{
+ const png=Buffer.alloc(24);png.set([137,80,78,71,13,10,26,10]);png.write('IHDR',12);png.writeUInt32BE(300,16);png.writeUInt32BE(200,20);
+ assert.deepEqual(imageDimensions(png),{width:300,height:200});assert.equal(imageDimensions(png.subarray(0,20)),null);
+ const jpeg=Buffer.from([255,216,255,192,0,8,8,1,44,2,88,3]);assert.deepEqual(imageDimensions(jpeg),{width:600,height:300});
+ const webp=Buffer.alloc(30);webp.write('RIFF',0);webp.write('WEBP',8);webp.write('VP8X',12);webp[24]=255;webp[27]=127;assert.deepEqual(imageDimensions(webp),{width:256,height:128});
+ const files=[{path:'index.html',content:'<img src="assets/photo.png">'},{path:'assets/photo.png',encoding:'base64',content:png.toString('base64')}];
+ let report=await reviewImages(files);assert.equal(report.images[0].width,300);assert.ok(report.images[0].blockers.length);assert.ok(!JSON.stringify(report).includes(files[1].content));
+ const entry={path:'assets/photo.png',sha256:report.images[0].sha256,origin:'web',originalUrl:'https://example.com/photo-300x200.png',sourcePageUrl:'https://example.com/media/',credit:'Fixture owner',usage:'pending',usageNote:'Awaiting permission',displayWidth:1000,displayHeight:625};
+ files.push({path:'pitch-images.json',content:JSON.stringify({version:1,images:[entry]})});report=await reviewImages(files);assert.match(report.images[0].warnings.join(' '),/2×.*thumbnail|thumbnail.*2×/);assert.match(report.images[0].blockers.join(' '),/pending/);
+ const oldId=report.reviewId;files[0].content+='<style>.photo{background:url(https://example.com/small.jpg)}</style><picture><source srcset="https://example.com/tiny.jpg 2x"></picture>';report=await reviewImages(files);assert.notEqual(report.reviewId,oldId);assert.ok(report.blockers.length);
+ files[2].content=JSON.stringify({version:1,images:[{...entry,sha256:'0'.repeat(64),usage:'approved'}]});report=await reviewImages(files);assert.match(report.images[0].blockers.join(' '),/changed since/);
+ files[2].content='{broken';assert.match((await reviewImages(files)).blockers.join(' '),/invalid/);
+});
+
+test('shared image gates preserve draft edits and require current review and usage approval on every publishing path',async t=>{
+ const f=fixture(t),tokens=await f.token(undefined,'tg:personal microsites:manage');
+ const client=new Client({name:'image-review-fixture',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());
+ const call=(name,args={})=>client.callTool({name,arguments:args});
+ const image={path:'photo.png',encoding:'base64',content:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5N8AAAAASUVORK5CYII='};
+ const files=[{path:'index.html',content:'<img src="photo.png" alt="Fixture">'},image,{path:'preserved.js',content:'window.fixture=true;'}];
+ const input={title:'Image fixture',slug:'image-review-fixture',files,requestId:crypto.randomUUID()};
+ const saved=await call('save_page_draft',input);assert.ok(!saved.isError);let draft=saved.structuredContent.draft;assert.equal(draft.imageReview.images[0].width,1);
+ const publication=()=>({draftId:draft.id,expectedRevision:draft.revision,imageReview:draft.imageReview.reviewId,requestId:crypto.randomUUID(),approved:true});
+ assert.equal((await call('publish_page_draft',publication())).isError,true);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
+ const entry={path:image.path,sha256:draft.imageReview.images[0].sha256,origin:'supplied',credit:'Fixture',usage:'pending',usageNote:'Fixture approval pending',displayWidth:800,displayHeight:500};
+ const edit=(revision,entry)=>({draftId:draft.id,expectedRevision:revision,title:draft.title,slug:draft.slug,edits:[{path:'pitch-images.json',content:JSON.stringify({version:1,images:[entry]})}],requestId:crypto.randomUUID()});
+ let update=await call('save_page_draft',edit(draft.revision,entry));assert.ok(!update.isError);draft=update.structuredContent.draft;assert.equal((await call('publish_page_draft',publication())).isError,true);
+ entry.usage='approved';entry.usageNote='Approved in isolated fixture';const oldReview=draft.imageReview.reviewId;const editInput=edit(draft.revision,entry);update=await call('save_page_draft',editInput);assert.ok(!update.isError);draft=update.structuredContent.draft;assert.equal((await call('save_page_draft',editInput)).structuredContent.draft.revision,draft.revision);
+ assert.equal((await call('publish_page_draft',{...publication(),imageReview:oldReview})).isError,true);
+ const approved=publication();const published=await call('publish_page_draft',approved);assert.ok(!published.isError,JSON.stringify(published));const page=JSON.parse(published.content[0].text);assert.equal(JSON.parse((await call('publish_page_draft',approved)).content[0].text).id,page.id);
+ const detail=JSON.parse((await call('get_page',{id:page.id})).content[0].text);assert.ok(detail.imageReview.images[0].warnings.length);
+ assert.equal((await call('restore_page',{id:page.id,version:detail.version,expectedRevision:page.revision,approved:true,requestId:crypto.randomUUID()})).isError,true);
+ const retained=JSON.parse((await call('get_page',{id:page.id,version:detail.version})).content[0].text);assert.equal(retained.reviewVersion,detail.version);assert.equal(retained.imageReview.reviewId,draft.imageReview.reviewId);
+ assert.equal((await call('get_page',{id:page.id,version:crypto.randomUUID()})).isError,true);
+ const retainedCopy=await call('save_page_draft',{pageId:page.id,pageVersion:detail.version,title:page.title,slug:page.slug,requestId:crypto.randomUUID()});assert.ok(!retainedCopy.isError,JSON.stringify(retainedCopy));assert.equal(retainedCopy.structuredContent.draft.imageReview.images[0].sha256,entry.sha256);
+ assert.equal((await call('save_page_draft',{pageId:page.id,pageVersion:crypto.randomUUID(),title:page.title,slug:page.slug,requestId:crypto.randomUUID()})).isError,true);
+ const replacement={...edit(draft.revision,entry),edits:[{path:'index.html',content:'<h1>New crop</h1><img src="photo.png">'}],assetEdits:[{...image,content:Buffer.concat([Buffer.from(image.content,'base64'),Buffer.from('new bytes')]).toString('base64')}]};
+ update=await call('save_page_draft',replacement);assert.ok(!update.isError,JSON.stringify(update));const replaced=update.structuredContent.draft;assert.ok(replaced.fileManifest.some(file=>file.path==='preserved.js'));assert.match(replaced.imageReview.images[0].blockers.join(' '),/changed since/);assert.equal((await call('save_page_draft',replacement)).structuredContent.draft.revision,replaced.revision);
+ assert.equal((await call('save_page_draft',{...replacement,requestId:crypto.randomUUID()})).isError,true);
+ assert.equal((await call('save_page_draft',{...replacement,expectedRevision:replaced.revision,assetEdits:[{path:'script.js',encoding:'base64',content:'YQ=='}],requestId:crypto.randomUUID()})).isError,true);
+ f.db.prepare('INSERT INTO admin_sessions VALUES(?,?,?,?)').run('image-admin','Admin','admin@trantergrey.com','2099-01-01');
+ const http=await micrositeHttp(new Request('https://trantergrey.com/api/admin/microsites',{method:'POST',headers:{cookie:'tg_admin=image-admin',origin:'https://trantergrey.com'},body:JSON.stringify({action:'publish',title:'HTTP image fixture',slug:'http-image-fixture',files,approved:true,requestId:crypto.randomUUID()})}),f.env,true);assert.equal(http.status,400);assert.match((await http.json()).error.message,/Image review/);
 });

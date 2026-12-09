@@ -1,3 +1,4 @@
+import { pitchImageGuidance } from './pitch-image-guidance';
 export type PitchTemplate = {
   id: 'microsite' | 'slides' | 'timeline' | 'wiki';
   name: string;
@@ -30,6 +31,7 @@ export const pitchTemplates: readonly PitchTemplate[] = [
 
 // Shared by every copied starter prompt so these decisions travel with the brief.
 export const pitchTemplateDesignRules = [
+  pitchImageGuidance,
   'Preserve all approved wording and data. Change presentation without silently shortening or dropping content. Use only the new client’s supplied or approved branding and assets; sample content and colors are design references, not a new brief.',
   'Vary the composition deliberately. Mix regular image-led sections with selected two-to-four-image thumbnail strips, galleries or asymmetric mosaics in the MAIN flow, plus occasional oversized title-only moments with an eyebrow or supporting text. Do not repeat the same text column plus single image throughout.',
   'Keep galleries compact and contained. Specify responsive columns, gaps and image sizes; constrain media to its parent’s available width and height. Expanded supporting images must fit inside the padded content area instead of spilling out or rendering at their natural oversized dimensions.',
