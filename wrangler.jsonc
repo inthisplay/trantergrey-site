@@ -60,6 +60,7 @@
         }
       ],
       "services": [
+        { "binding": "CONTACT_EMAIL", "service": "trantergrey-contact-email" },
         {
           "binding": "MEDIA_OPTIMIZER",
           "service": "trantergrey-media-optimizer"
@@ -71,6 +72,7 @@
     }
   },
   "services": [
+    { "binding": "CONTACT_EMAIL", "service": "trantergrey-contact-email" },
     {
       "binding": "MEDIA_OPTIMIZER",
       "service": "trantergrey-media-optimizer"

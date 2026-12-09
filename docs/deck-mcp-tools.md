@@ -703,3 +703,11 @@ Pitch Page video rendering uses the shared cross-origin sandbox policy documente
 in `docs/microsites.md`. Public, admin and MCP previews preserve the dedicated
 content origin for Safari playback and delegate media/fullscreen permissions.
 This is a presentation fix with no endpoint, tool schema, scope or visibility change.
+
+### Contact notification boundary
+
+Public website contact submissions now queue email to `hello@trantergrey.com`.
+This automatic intake side effect uses a private email Worker and does not add an
+MCP tool or broaden a grant. Inquiry review remains admin-session-only; OAuth/MCP
+inquiry listing and management remain a capability gap. Existing tool inventory,
+metadata and connections are unchanged. See [notification delivery and deployment](internal-api.md#public-contact-email-notifications).

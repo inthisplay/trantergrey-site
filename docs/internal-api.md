@@ -992,3 +992,42 @@ Pitch Page video rendering uses the shared cross-origin sandbox policy documente
 in `docs/microsites.md`. Public, admin and MCP previews preserve the dedicated
 content origin for Safari playback and delegate media/fullscreen permissions.
 This is a presentation fix with no endpoint, tool schema, scope or visibility change.
+
+## Public contact email notifications
+
+`POST /api/contact` remains a public, rate-limited website intake endpoint (six
+requests/minute/IP), outside internal OAuth scopes. Valid submissions atomically
+save the inquiry and one outbox record in TG_DATA. The inquiry UUID is the durable
+notification identity; this existing public create endpoint is non-idempotent
+across separate submissions. Validation failures and honeypot submissions never
+queue email. The local Next.js file-backed development route remains save-only;
+use Pages development to exercise email queueing.
+
+New submissions notify `hello@trantergrey.com` from
+`website@notifications.trantergrey.com`, with the submitter as Reply-To, all form
+fields, and an admin contact-notes link. Recipient and sender are server-owned;
+form input cannot choose delivery destinations. HTML is escaped and header fields
+are flattened. No automatic acknowledgement is sent to the submitter, and older
+inquiries are not backfilled.
+
+Pages invokes the private `trantergrey-contact-email` Worker over `CONTACT_EMAIL`.
+A five-minute cron retries durable pending notifications, with exponential backoff
+capped at 24 hours. Atomic ten-minute leases prevent concurrent dispatch. Delivery
+is at least once: a crash after provider acceptance but before persisting the
+message ID can result in a duplicate; every email includes the inquiry UUID.
+`contact_email_outbox` retains attempts, retry time, accepted time and provider ID
+as its delivery audit. Email failure does not turn a saved inquiry into a failed
+form submission. Dispatch/delivery failures report only fixed operation labels
+and status in owner-only Connection health, never content or provider errors.
+
+Apply only `0071_contact_email_outbox.sql`, deploy the contact-email Worker, then
+Pages with its service binding. The dedicated sending subdomain has Cloudflare
+Email Sending DNS; existing root-domain mailbox routing is unchanged. Preview
+shares the existing TG_DATA binding and email service: do not submit real preview
+tests without intending to send a notification. Use isolated local fixtures for
+mutation tests (`node scripts/test-contact-email.mjs`).
+
+This is automatic website intake infrastructure, with admin-session-only review;
+no new internal API/MCP capability or OAuth scope is added. Reading/managing
+inquiries through OAuth remains a separate capability gap. No plugin metadata
+refresh or reconnect is required.

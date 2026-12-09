@@ -1,14 +1,10 @@
-type Database = {
-  prepare(query: string): {
-    bind(...values: unknown[]): {
-      run(): Promise<unknown>;
-    };
-  };
-};
+import type { AdminEnvironment } from '../_lib/admin';
+import { recordIntegrationEvent } from '../_lib/integration-health';
 
 type Context = {
   request: Request;
-  env: { TG_DATA: Database };
+  env: AdminEnvironment & { CONTACT_EMAIL?: { fetch(request: Request): Promise<Response> } };
+  waitUntil?: (promise: Promise<unknown>) => void;
 };
 
 type Inquiry = {
@@ -45,7 +41,7 @@ function validInquiry(value: unknown): Inquiry | null {
   return inquiry;
 }
 
-export async function onRequestPost({ request, env }: Context): Promise<Response> {
+export async function onRequestPost({ request, env, waitUntil }: Context): Promise<Response> {
   try {
     const body: unknown = await request.json();
     const inquiry = validInquiry(body);
@@ -54,12 +50,13 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
     // Silently acknowledge the hidden honeypot field without storing spam.
     if (!inquiry.name) return Response.json({ ok: true });
 
-    await env.TG_DATA.prepare(
+    const id = crypto.randomUUID(), receivedAt = new Date().toISOString();
+    await env.TG_DATA.batch([env.TG_DATA.prepare(
       `INSERT INTO contact_inquiries (id, received_at, name, email, business, focus, timeline, availability_dates, availability_time, message)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).bind(
-      crypto.randomUUID(),
-      new Date().toISOString(),
+      id,
+      receivedAt,
       inquiry.name,
       inquiry.email,
       inquiry.business,
@@ -68,7 +65,19 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
       JSON.stringify(inquiry.availabilityDates),
       inquiry.availabilityTime,
       inquiry.message,
-    ).run();
+    ), env.TG_DATA.prepare('INSERT INTO contact_email_outbox(inquiry_id,created_at,retry_at) VALUES(?,?,?)').bind(id, receivedAt, receivedAt)]);
+
+    const dispatch = async () => {
+      try {
+        if (!env.CONTACT_EMAIL) throw new Error('Email service unavailable');
+        const response = await env.CONTACT_EMAIL.fetch(new Request(`https://contact-email/${id}`, { method: 'POST' }));
+        if (!response.ok) throw new Error('Email dispatch failed');
+      } catch {
+        await recordIntegrationEvent(env, 'api', 'contact/email-dispatch', 'server_error', 502);
+      }
+    };
+    if (waitUntil) waitUntil(dispatch());
+    else await dispatch();
 
     return Response.json({ ok: true }, { status: 201 });
   } catch {
