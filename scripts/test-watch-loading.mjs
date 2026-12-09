@@ -48,6 +48,33 @@ test('saved policy and replacement edits are read immediately without caching pr
  f.saveAsset({...f.asset,id:'replacement',playbackId:'newPlayback'});f.project.variants=[{assetId:'replacement',label:'Horiz'}];f.project.title='Replacement';f.saveProject();
  const updated=await publicWatchData(f.env,'film');assert.equal(updated.title,'Replacement');assert.equal(updated.variants[0].playbackId,'newPlayback');assert.equal(f.calls(),0);
 });
+test('unbranded project, collection and direct-asset previews use their saved names and unbranded URLs',async t=>{
+ const f=fixture(t);
+ f.project.title='Client film & review';f.project.legacySlugs=['old-film'];f.saveProject();
+ for(const path of ['/watch-u?slug=film','/watch-u.html?slug=old-film']) {
+  const preview=await watchPreview(f.env,new URL('https://example.com'+path));
+  assert.equal(preview.title,'Client film & review');assert.equal(preview.documentTitle,preview.title);
+  assert.equal(preview.siteName,null);assert.equal(preview.url,'https://example.com/watch/u/film');
+  assert.equal(preview.image,f.asset.thumbnailUrl);assert.equal(preview.description,'Watch this video.');
+ }
+ const collection=await watchPreview(f.env,new URL('https://example.com/watch-u?collection=set'));
+ assert.equal(collection.title,'Set');assert.equal(collection.documentTitle,'Set');assert.equal(collection.url,'https://example.com/watch/u/collection/set');
+ f.db.prepare('INSERT INTO mux_asset_metadata(asset_id,title) VALUES(?,?)').run('asset','Saved asset name');
+ assert.equal((await watchPreview(f.env,new URL('https://example.com/watch-u?slug=asset'))).title,'Saved asset name');
+ const branded=await watchPreview(f.env,new URL('https://example.com/watch?slug=film'));
+ assert.equal(branded.documentTitle,'Client film & review — TranterGrey');assert.equal(branded.siteName,'TranterGrey');
+ assert.equal(f.calls(),0);
+});
+test('a private first variant cannot mask public group previews or leak an entirely private collection title',async t=>{
+ const f=fixture(t);
+ f.saveAsset({...f.asset,id:'private',playbackId:'signedPlayback',playbackPolicy:'signed'});
+ f.project.variants=[{assetId:'private',label:'Private'},{assetId:'asset',label:'Public'}];f.saveProject();
+ assert.equal((await watchPreview(f.env,new URL('https://example.com/watch-u?slug=film'))).image,f.asset.thumbnailUrl);
+ assert.equal((await watchPreview(f.env,new URL('https://example.com/watch-u?collection=set'))).title,'Set');
+ f.project.variants=[{assetId:'private',label:'Private'}];f.saveProject();
+ assert.equal(await watchPreview(f.env,new URL('https://example.com/watch-u?slug=film')),null);
+ assert.equal(await watchPreview(f.env,new URL('https://example.com/watch-u?collection=set')),null);
+});
 test('signed and deleted assets never escape through cached public pages or previews',async t=>{
  const f=fixture(t);f.saveAsset({...f.asset,playbackPolicy:'signed'});
  assert.equal(await publicWatchData(f.env,'film'),null);assert.equal(await watchPreview(f.env,new URL('https://example.com/watch?slug=film')),null);

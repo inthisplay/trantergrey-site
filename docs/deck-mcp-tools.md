@@ -1,5 +1,12 @@
 # TranterGrey personal MCP — 42 conversation tools and 4 widget tools
 
+Existing public/unbranded watch links now render saved video/group/collection
+names in their initial HTML link-preview metadata. Unbranded previews remain
+unbranded. This is a Pages-only presentation change; `get_video_share_link`
+contracts, tools, scopes and playback permissions are unchanged, with no Worker
+deployment or metadata refresh needed. See
+[link-preview behavior](internal-api.md#public-video-link-preview-titles).
+
 The website Mux library defaults to a Visible filter combining published and
 unpublished videos and excluding hidden ones during ordinary browsing. Text
 searches or a specific client filter also show matching hidden assets in a faded

@@ -1,5 +1,19 @@
 # Internal API v1
 
+## Public video link-preview titles
+
+Branded and unbranded watch HTML shells (`/watch`, `/watch-u` and their HTML
+aliases) render saved project/collection titles into the document title and
+Open Graph metadata before delivery. Friendly unbranded `/watch/u/:slug` and
+`/watch/u/collection/:slug` routes retain those tags through their shell fetch.
+Unbranded metadata has no TG title suffix, site name or fallback brand image;
+the canonical preview URL stays unbranded. Preview images come only from public
+playback, selecting a public variant even when the first variant is private.
+Entirely private/deleted groups do not expose their titles or images. Rewritten
+responses drop static ETags and retain existing noindex headers. This is public
+HTML presentation only: no player layout, URL, visibility, API/MCP scope/tool or
+database change. Existing message-app preview caches may retain older cards.
+
 Pitch Pages is the admin name for microsites. MCP onboarding and discovery tool
 descriptions also recognize pitch and proposal pages. This terminology update
 keeps existing endpoints, tool names, schemas and scopes; no migration or

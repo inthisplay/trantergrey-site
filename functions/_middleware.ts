@@ -38,7 +38,7 @@ export async function onRequest({ request, env, next }: Context) {
 
   const headers = new Headers(response.headers);
   headers.set('X-Robots-Tag', unlistedRobots);
-  const preview = pathname === '/watch' && response.ok && headers.get('Content-Type')?.includes('text/html')
+  const preview = /^\/watch(?:-u)?(?:\.html)?\/?$/.test(pathname) && response.ok && headers.get('Content-Type')?.includes('text/html')
     ? await watchPreview(env, url).catch(() => null)
     : null;
   if (preview) headers.delete('ETag');
@@ -48,14 +48,14 @@ export async function onRequest({ request, env, next }: Context) {
 
   const tags = [
     ['og:type', 'website'],
-    ['og:site_name', 'TranterGrey'],
+    ...(preview.siteName ? [['og:site_name', preview.siteName]] : []),
     ['og:title', preview.title],
     ['og:description', preview.description],
-    ['og:image', preview.image],
+    ...(preview.image ? [['og:image', preview.image]] : []),
     ['og:url', preview.url],
   ];
   return new HTMLRewriter()
-    .on('title', { element: (element) => element.setInnerContent(`${preview.title} — TranterGrey`) })
+    .on('title', { element: (element) => element.setInnerContent(preview.documentTitle) })
     .on('head', { element: (element) => {
       element.append(tags.map(([key, value]) => `<meta property="${key}" content="${escapeAttribute(value)}">`).join(''), { html: true });
     } })
