@@ -234,7 +234,8 @@ test('continuations skip five facet reads and keep the same linked assets and cu
   const compact = await request('&continuation=1');
   assert.ok(full.data.facets);
   assert.ok(full.data.projects);
-  const { facets, projects, collections, ...rest } = full.data;
+  const rest = { ...full.data };
+  for (const key of ["facets", "projects", "collections"]) delete rest[key];
   assert.deepEqual(compact.data, rest);
   const isFacet = sql => /SELECT (client, COUNT|name FROM client_directory|library_status, COUNT|SUM\(CASE|DISTINCT CAST)/.test(sql);
   assert.equal(full.sql.filter(isFacet).length, 5);
