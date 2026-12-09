@@ -1,5 +1,6 @@
 import type { AdminEnvironment } from './admin';
 import { enforceRateLimit, peer } from './integration-health';
+import { MICROSITE_BODY_LIMIT } from './microsites/source-storage';
 
 // Binary upload handlers and signed webhooks enforce their own streaming limits.
 const binary = /^\/api\/admin\/(?:client-logo|rolodex\/upload|client-hq-drive|production-board\/[^/]+\/(?:gallery|attachments))$/;
@@ -17,8 +18,12 @@ export async function requestSafety(request: Request, env: AdminEnvironment): Pr
     // Older upload tabs send an empty refresh POST, which can arrive as a body stream.
     const acceptsEmptyBody = path === '/api/admin/mux-refresh' && request.method === 'POST';
     if (!isJson && !acceptsEmptyBody) return error('Send JSON.', 415);
-    const limit = path === '/api/admin/production-board/import' ? 32 * 1024 * 1024 : 1024 * 1024;
+    const micrositePost = request.method === 'POST' && /^\/api\/(?:admin|internal\/v1)\/microsites\/?$/.test(path);
+    const limit = micrositePost ? MICROSITE_BODY_LIMIT : path === '/api/admin/production-board/import' ? 32 * 1024 * 1024 : 1024 * 1024;
     if (Number(request.headers.get('content-length')) > limit) return error('This request is too large.', 413);
+    // The authenticated microsite handler enforces the same streaming ceiling.
+    // Do not buffer a second copy, or read large unauthenticated request bodies here.
+    if (micrositePost) return null;
     const reader = request.clone().body!.getReader();
     let bytes = 0;
     try {

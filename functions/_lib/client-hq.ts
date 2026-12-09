@@ -21,9 +21,11 @@ export async function clientHQResponse({ request, env }: Context, actor?: ApiAct
       const cardsOffset=pageOffset('cardsOffset'),videosOffset=pageOffset('videosOffset');
       const [cards,videos]=await Promise.all([
         env.TG_DATA.prepare(`SELECT p.id,COALESCE(o.title,p.title) title FROM production_cards p JOIN production_card_overrides o ON o.card_source_id=p.source_id WHERE o.deleted_at IS NULL AND o.client=? COLLATE NOCASE ORDER BY p.id LIMIT 6 OFFSET ?`).bind(client.name,cardsOffset).all(),
-        env.TG_DATA.prepare(`SELECT asset_id id,COALESCE(title,asset_id) title FROM mux_asset_metadata WHERE client=? COLLATE NOCASE
+        env.TG_DATA.prepare(`SELECT m.asset_id id,COALESCE(m.title,m.asset_id) title FROM mux_asset_metadata m WHERE m.client=? COLLATE NOCASE
+          AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=m.asset_id)
           UNION ALL SELECT b.asset_id id,b.title FROM mux_library_browse_assets b LEFT JOIN mux_asset_metadata m ON m.asset_id=b.asset_id
           WHERE b.refresh_id=(SELECT refresh_id FROM mux_library_browse_state WHERE id='library') AND b.client=? COLLATE NOCASE AND m.client IS NULL
+          AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=b.asset_id)
           ORDER BY id LIMIT 6 OFFSET ?`).bind(client.name,client.name,videosOffset).all(),
       ]);
       return Response.json({cards:cards.results.slice(0,5),videos:videos.results.slice(0,5),cardsOffset,videosOffset,cardsNext:cards.results.length>5,videosNext:videos.results.length>5},{headers});
