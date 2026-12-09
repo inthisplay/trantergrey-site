@@ -75,6 +75,22 @@ test('a private first variant cannot mask public group previews or leak an entir
  assert.equal(await watchPreview(f.env,new URL('https://example.com/watch-u?slug=film')),null);
  assert.equal(await watchPreview(f.env,new URL('https://example.com/watch-u?collection=set')),null);
 });
+test('share previews use the library 16:9 cover preference, its saved frame, and a public fallback',async t=>{
+ const f=fixture(t);
+ const portrait={...f.asset,id:'portrait',aspectRatio:'9:16',playbackId:'portraitPlayback',thumbnailUrl:'https://image.mux.com/portraitPlayback/thumbnail.jpg'};
+ f.saveAsset(portrait);f.project.variants=[{assetId:'portrait',label:'Vertical'},{assetId:'asset',label:'Wide'}];f.saveProject();
+ f.db.prepare('INSERT INTO mux_asset_metadata(asset_id,thumbnail_time) VALUES(?,?)').run('asset',4.5);
+ for(const route of ['/watch?slug=film','/watch-u?slug=film','/watch-u?collection=set']) {
+  const preview=await watchPreview(f.env,new URL('https://example.com'+route));
+  assert.match(preview.image,/publicPlayback/);assert.match(preview.image,/time=4\.5/);
+ }
+ f.saveAsset({...f.asset,playbackPolicy:'signed'});
+ assert.equal((await watchPreview(f.env,new URL('https://example.com/watch-u?slug=film'))).image,portrait.thumbnailUrl,'private 16:9 must not displace a public portrait');
+ f.project.variants=[{assetId:'portrait',label:'Vertical'}];f.saveProject();
+ assert.equal((await watchPreview(f.env,new URL('https://example.com/watch-u?collection=set'))).image,portrait.thumbnailUrl,'groups without a landscape use their first public asset');
+ assert.equal((await watchPreview(f.env,new URL('https://example.com/watch-u?slug=portrait'))).image,portrait.thumbnailUrl,'exact-asset links keep the exact asset');
+ assert.equal(f.calls(),0);
+});
 test('signed and deleted assets never escape through cached public pages or previews',async t=>{
  const f=fixture(t);f.saveAsset({...f.asset,playbackPolicy:'signed'});
  assert.equal(await publicWatchData(f.env,'film'),null);assert.equal(await watchPreview(f.env,new URL('https://example.com/watch?slug=film')),null);

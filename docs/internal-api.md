@@ -8,7 +8,9 @@ Open Graph metadata before delivery. Friendly unbranded `/watch/u/:slug` and
 `/watch/u/collection/:slug` routes retain those tags through their shell fetch.
 Unbranded metadata has no TG title suffix, site name or fallback brand image;
 the canonical preview URL stays unbranded. Preview images come only from public
-playback, selecting a public variant even when the first variant is private.
+playback, using the library's shared cover preference: a public 16:9 variant
+first, otherwise the first public variant. The selected asset's saved thumbnail
+frame is preserved. Exact-asset links keep that asset's thumbnail.
 Entirely private/deleted groups do not expose their titles or images. Rewritten
 responses drop static ETags and retain existing noindex headers. This is public
 HTML presentation only: no player layout, URL, visibility, API/MCP scope/tool or

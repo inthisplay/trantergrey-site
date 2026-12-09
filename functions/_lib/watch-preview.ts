@@ -1,6 +1,7 @@
 import type { AdminEnvironment } from './admin';
 import { getMuxWatchAsset, muxThumbnailUrl } from './mux';
 import { readMuxMetadata, readVideoProjectStore } from './mux-state';
+import { preferredVideoCover } from '../../lib/video-projects-shared';
 
 const logo = '/assets/tg-logo-white-red.png';
 
@@ -23,7 +24,8 @@ export async function watchPreview(env: AdminEnvironment, url: URL) {
     Promise.all(assetIds.map(id => getMuxWatchAsset(env, id).catch(() => null))),
     readMuxMetadata(env).catch(() => null),
   ]);
-  const asset = assets.find(item => item?.playbackPolicy === 'public' && item.playbackId);
+  const publicAssets = assets.filter((item): item is NonNullable<typeof item> => Boolean(item?.playbackPolicy === 'public' && item.playbackId));
+  const asset = preferredVideoCover(publicAssets);
   if (!asset) return null;
   const assetId = asset.id;
   const saved = metadata?.[assetId];
