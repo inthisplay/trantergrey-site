@@ -1,3 +1,4 @@
+import { preparePitchLinks } from './links';
 import { PITCH_MEDIA_ALLOW, PITCH_CONTENT_SANDBOX, isolatedPitchOrigin } from '../../../lib/pitch-sandbox';
 import { page, validPath, type Storage } from './commands';
 import { micrositeFrameAncestors } from './frame-ancestors';
@@ -27,7 +28,7 @@ export async function publicResponse(request: Request, env: Storage, wrapperOrig
   const file = v && (JSON.parse(v.manifest) as { path: string; type: string }[]).find(f => f.path === path);
   if (!file) return missing();
   const object = await env.MICROSITE_FILES.get(`${p.id}/${p.version}/${path}`); if (!object) return missing();
-  return new Response(request.method === 'HEAD' ? null : object.body, { headers: { ...common, 'Content-Type': file.type,
+  return new Response(request.method === 'HEAD' ? null : file.type.split(';')[0].trim() === 'text/html' ? preparePitchLinks(await new Response(object.body).text(), url.href) : object.body, { headers: { ...common, 'Content-Type': file.type,
     'Access-Control-Allow-Origin': '*', // Public proof assets only; no credentials are exposed.
     'Content-Security-Policy': `sandbox ${PITCH_CONTENT_SANDBOX}; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://image.mux.com; font-src 'self'; media-src 'self'; frame-src https://player.mux.com https://www.youtube-nocookie.com; connect-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors ${micrositeFrameAncestors(wrapperOrigin)}`,
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' } });

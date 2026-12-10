@@ -12,7 +12,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { readyPublicPreview } from './lib/video-preview-smoke.mjs';
 
 const temp = await mkdtemp(join(tmpdir(), 'tg-deck-mcp-'));
-await build({ entryPoints: ['functions/admin/pitch-preview.ts','functions/_lib/microsites/preview-document.ts','lib/pitch-templates.ts','functions/_lib/microsites/image-review.ts','functions/_lib/microsites/render.ts','functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
+await build({ entryPoints: ['functions/_lib/microsites/links.ts','functions/admin/pitch-preview.ts','functions/_lib/microsites/preview-document.ts','lib/pitch-templates.ts','functions/_lib/microsites/image-review.ts','functions/_lib/microsites/render.ts','functions/_lib/microsites/drafts.ts','functions/_lib/microsites/http.ts','workers/microsite-content/index.ts','functions/_lib/video-comment-body.ts','functions/api/internal/v1/cards/[id]/videos.ts','functions/_lib/notifications.ts','functions/api/admin/inbox.ts','functions/api/internal/v1/notifications.ts','workers/deck-mcp/index.ts', 'functions/api/internal/v1/cards.ts', 'functions/api/admin/mcp-connections.ts', 'functions/api/internal/v1/client-hq.ts', 'functions/api/admin/client-hq.ts', 'functions/_lib/integration-request.ts', 'functions/_lib/integration-health.ts', 'functions/_lib/mcp-events.ts', 'functions/api/webhooks/mux.ts', 'functions/api/admin/integration-health.ts', 'functions/api/internal/v1/cards/[id]/comments.ts'], bundle: true, platform: 'node', format: 'esm', outbase: '.', outdir: temp, outExtension: { '.js': '.mjs' } });
 const {reviewImages,imageDimensions}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/image-review.mjs')));
 const {publicResponse}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/render.mjs')));
 const {micrositeHttp}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/http.mjs')));
@@ -1079,17 +1079,17 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  for(const version of ['v2','v3','v4','v5']) {
    const resource=await a.client.readResource({uri:'ui://trantergrey/microsite-workbench-'+version+'.html'});
    const markup=resource.contents[0].text;
-   assert.ok(markup.includes("setAttribute('sandbox','allow-scripts allow-same-origin')"),version+' retains the content origin for nested players');
+   assert.ok(markup.includes("setAttribute('sandbox','allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox')"),version+' retains the content origin for nested players');
    assert.ok(markup.includes("setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen')"),version+' delegates media permissions');
  }
- const input={title:'Release fixture',slug:'release-fixture',files:[{path:'index.html',content:'<h1>Private draft</h1><iframe src="https://player.mux.com/publicVideo"></iframe>'}],requestId:crypto.randomUUID()};
+ const input={title:'Release fixture',slug:'release-fixture',files:[{path:'index.html',content:'<h1>Private draft</h1><a href="https://example.com/proof">Proof</a><a href="#local">Local</a><iframe src="https://player.mux.com/publicVideo"></iframe>'}],requestId:crypto.randomUUID()};
  const saved=await a.call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved));const draft=saved.structuredContent.draft;
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
  const previewEnv={MICROSITE_DATA:f.env.MICROSITE_DATA,MICROSITE_FILES:f.env.MICROSITE_FILES,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
  const securePreview=await contentWorker.fetch(new Request(saved._meta.preview.url),previewEnv);assert.equal(securePreview.status,200);assert.match(securePreview.headers.get('Permissions-Policy'),/microphone=\(\)/);
  const previewPolicy=securePreview.headers.get('Content-Security-Policy');
  assert.match(previewPolicy,/frame-ancestors https:\/\/trantergrey\.com https:\/\/www\.trantergrey\.com https:\/\/chatgpt\.com/);
- assert.ok(previewPolicy.includes('sandbox allow-scripts allow-same-origin;'));assert.ok(!previewPolicy.includes('allow-top-navigation'));
+ assert.ok(previewPolicy.includes('sandbox allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox;'));assert.ok(!previewPolicy.includes('allow-top-navigation'));
  const pub={draftId:draft.id,expectedRevision:draft.revision,requestId:crypto.randomUUID(),approved:true};
  f.micro.exec("CREATE TRIGGER fail_publish BEFORE INSERT ON microsite_audit WHEN NEW.action='publish' BEGIN SELECT RAISE(ABORT,'fixture');END");
  assert.equal((await a.call('publish_page_draft',pub)).isError,true);assert.equal(f.micro.prepare('SELECT page_id FROM microsite_drafts').get().page_id,null);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
@@ -1097,14 +1097,15 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  const retry=await a.call('publish_page_draft',pub);assert.equal(JSON.parse(retry.content[0].text).id,page.id);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,1);
  const publishedContent=await contentWorker.fetch(new Request('https://content.test/s/release-fixture/index.html'),previewEnv);
  assert.equal(publishedContent.status,200);
+ const publishedHtml=await publishedContent.text();assert.match(publishedHtml, /href="https:\/\/example.com\/proof" target="_blank" rel="noopener noreferrer"/);assert.match(publishedHtml, /<a href="#local">/);
  assert.match(publishedContent.headers.get('Content-Security-Policy'),/frame-ancestors https:\/\/trantergrey\.com https:\/\/www\.trantergrey\.com$/);
- assert.ok(publishedContent.headers.get('Content-Security-Policy').includes('sandbox allow-scripts allow-same-origin;'));
+ assert.ok(publishedContent.headers.get('Content-Security-Policy').includes('sandbox allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox;'));
  for(const origin of ['https://trantergrey.com','https://www.trantergrey.com']) {
    const wrapper=await publicResponse(new Request(origin+'/p/release-fixture/'),previewEnv,origin,previewEnv.CONTENT_ORIGIN);
    assert.equal(wrapper.status,200);
    assert.match(wrapper.headers.get('Content-Security-Policy'),/frame-ancestors https:\/\/trantergrey\.com https:\/\/www\.trantergrey\.com;/);
    assert.ok(!wrapper.headers.get('Content-Security-Policy').includes('*.trantergrey.com'));
-   assert.match(await wrapper.text(),/sandbox="allow-scripts allow-same-origin"/);
+   assert.match(await wrapper.text(),/sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"/);
  }
  // Origin retention must never permit generated HTML on the authenticated website.
  for(const content of ['https://trantergrey.com','https://www.trantergrey.com','data:text/html,unsafe','https://user:pass@content.test']) {
@@ -1385,7 +1386,7 @@ test('full draft preview requires website login, isolates source, renews latest 
  const session={headers:{cookie:'tg_admin=full-preview-admin'}};
  response=await call(address,{...session,method:'HEAD'});assert.equal(response.status,200);assert.equal(await response.text(),'');assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_tickets').get().n,0);
  response=await call(address,session);assert.equal(response.status,200);assert.match(response.headers.get('Content-Security-Policy'),/frame-src https:\/\/content.test/);assert.match(response.headers.get('Content-Security-Policy'),/frame-ancestors 'none'/);assert.match(response.headers.get('X-Robots-Tag'),/noindex/);assert.equal(response.headers.get('Referrer-Policy'),'no-referrer');
- const html=await response.text();assert.ok(html.includes('Private &lt;img'));assert.ok(!html.includes('window.attack'));assert.match(html,/sandbox="allow-scripts allow-same-origin"/);assert.ok(!html.includes('allow-top-navigation'));assert.match(html,/100dvh/);assert.match(html,/Reload latest/);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_versions').get().n,1);
+ const html=await response.text();assert.ok(html.includes('Private &lt;img'));assert.ok(!html.includes('window.attack'));assert.match(html,/sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"/);assert.ok(!html.includes('allow-top-navigation'));assert.match(html,/100dvh/);assert.match(html,/Reload latest/);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_versions').get().n,1);
  const firstTicket=f.micro.prepare('SELECT revision FROM microsite_draft_tickets').get();assert.equal(firstTicket.revision,draft.revision);
  draft=await saveDraft(f.env,actor,{title:source.title,slug:source.slug,draftId:draft.id,expectedRevision:draft.revision,edits:[{path:'index.html',content:'<h1>Updated private source</h1>'}],requestId:crypto.randomUUID()});
  response=await call(address,session);assert.equal(response.status,200);assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_draft_tickets WHERE revision=?').get(draft.revision).n,1);
@@ -1403,4 +1404,26 @@ test('private previews preserve same-page and cross-file section anchors',async(
  const {compileDraft}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/preview-document.mjs')));
  const html=compileDraft([{path:'index.html',encoding:'utf8',content:'<a href="#section">Section</a><a href="details.html#more">Details</a><h1 id="section">Hello</h1>'},{path:'details.html',encoding:'utf8',content:'<h1 id="more">More</h1>'}],'index.html','fixture','https://content.test/draft-preview?ticket=fixture&path=index.html');
  assert.match(html,/href="#section"/);assert.match(html,/path=details.html#more/);
+});
+
+test('Pitch links escape embedding safely while local pages and fragments stay local', async () => {
+ const {preparePitchLinks,externalPitchLink}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/links.mjs')));
+ const {compileDraft}=await import(pathToFileURL(join(temp,'functions/_lib/microsites/preview-document.mjs')));
+ const base='https://content.test/s/zoo/index.html';
+ for(const href of ['https://trantergrey.com/watch/u/example','//drive.google.com/drive/folders/example','mailto:hello@example.com','tel:+15555555555']) assert.equal(externalPitchLink(href,base),true,href);
+ for(const href of ['#section','details.html#more','assets/proof.pdf','https://content.test/s/zoo/index.html#section','javascript:void(0)','data:text/html,test']) assert.equal(externalPitchLink(href,base),false,href);
+ const source='<body><a href="#section">Section</a><a href="details.html#more">Details</a><a href="https://example.com" target="_self" rel="nofollow">External</a><a href="mailto:hello@example.com">Email</a></body>';
+ const html=preparePitchLinks(source,base);
+ assert.match(html,/<a href="#section">/);assert.match(html,/<a href="details.html#more">/);
+ assert.match(html,/target="_blank" rel="nofollow noopener noreferrer"/);
+ assert.match(html,/<a href="mailto:hello@example.com" target="_blank" rel="noopener noreferrer">/);
+ const compiled=compileDraft([{path:'index.html',encoding:'utf8',content:source},{path:'details.html',encoding:'utf8',content:'<h1>More</h1>'}],'index.html','fixture','https://content.test/draft-preview?ticket=fixture');
+ assert.match(compiled,/path=details.html#more/);assert.match(compiled,/target="_blank" rel="nofollow noopener noreferrer"/);
+ // Execute the actual injected code, including the serialized classifier, to
+ // catch bundling/serialization errors and exercise dynamically added links.
+ const {runInNewContext}=await import('node:vm');let handler;
+ runInNewContext(html.match(/<script data-tg-pitch-links(?:="")?>([\s\S]*?)<\/script>/)[1],{URL,location:{href:base},document:{addEventListener(type,fn,capture){assert.equal(type,'click');assert.equal(capture,true);handler=fn;}}});
+ let rel=[];const dynamic={target:'_self',getAttribute:()=> 'https://example.com/new',relList:{add(...values){rel=values;}}};
+ handler({target:{closest:()=>dynamic}});assert.equal(dynamic.target,'_blank');assert.deepEqual(rel,['noopener','noreferrer']);
+ const local={target:'_self',getAttribute:()=> '#section',relList:{add(){throw Error('Must preserve local navigation');}}};handler({target:{closest:()=>local}});assert.equal(local.target,'_self');
 });

@@ -124,12 +124,12 @@ The primary MCP has **46 tools** (42 conversation, 4 app-only): its previous 27 
 Published URLs are `https://trantergrey.com/p/<slug>/`. Pages Functions serves
 only a trusted wrapper; generated content runs on
 `https://trantergrey-microsite-content.t-jackson.workers.dev` in an iframe with
-`sandbox="allow-scripts allow-same-origin"` and a restrictive CSP.
+`sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"` and a restrictive CSP.
 The real **content** origin is retained so Safari can play nested Mux videos; it
 does not grant access to the website origin. Both renderers fail closed if the
 content origin is configured on either production website hostname (or equals
 the wrapper origin). Content remains uncredentialed, with no admin/OAuth bindings,
-no fetch connections, no forms/popups/top navigation and disabled device access.
+no fetch connections, no forms/top navigation and disabled device access.
 Published wrappers, generated content and private draft previews allow framing
 from the exact two production website origins, `https://trantergrey.com` and
 `https://www.trantergrey.com`. Both hostnames serve the admin; allowing only the
@@ -660,3 +660,20 @@ published page and confirm its timer advances; poster/HTTP checks are insufficie
 Also test Chromium, full draft preview, fullscreen and responsive containment.
 Host-imposed ChatGPT App sandbox restrictions remain outside our control; the
 website full preview is the supported fallback if a host restricts playback.
+
+## Outbound proposal links
+
+Published HTML and private draft previews use the same link preparation. External
+HTTP(S), mailto and tel anchors open a separate context with `noopener noreferrer`;
+local files and section fragments retain their navigation. Links inserted by page
+scripts receive the same treatment on activation. Both iframe and response CSP
+sandboxes permit popups and allow their destinations to escape the proposal's
+sandbox: otherwise watch pages, Drive, PDF viewers and email handlers can fail.
+Top navigation, forms and network connections in generated content remain blocked.
+This presentation behavior applies when serving all retained/published source,
+without rewriting stored versions or requiring individual republication.
+
+Deploy Pages, the content Worker and the primary MCP Worker together because each
+can emit a sandboxed frame. No endpoints, tools, scopes or grants change; no plugin
+refresh or reconnect is required. Regression checks cover sandbox parity, published
+and preview link preparation, dynamic anchors and preserved local navigation.

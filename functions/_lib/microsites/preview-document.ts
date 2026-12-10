@@ -1,3 +1,4 @@
+import { preparePitchLinks } from './links';
 import { imagePreviewCheck } from './image-preview-check';
 import {previewInteraction} from './preview-interaction';
 import { parseDocument, DomUtils } from 'htmlparser2';
@@ -66,5 +67,5 @@ export function compileDraft(files: DraftFile[], path: string, channel: string, 
   // than HTML-escaping JavaScript operators or CSS data URLs.
   const parents = (nodes: AnyNode[]) => { for (const node of nodes) if ('children' in node) { for (const child of node.children) child.parent = node; parents(node.children); } };
   parents(document.children);
-  return DomUtils.getOuterHTML(document);
+  return preparePitchLinks(DomUtils.getOuterHTML(document), previewUrl);
 }
