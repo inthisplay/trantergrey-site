@@ -1,3 +1,4 @@
+import { cleanupMuxDownloads } from '../../functions/_lib/mux-download-retention';
 import { registerMicrositeTools } from '../../functions/_lib/microsites/mcp';
 import { micrositeEnvironment } from '../../functions/_lib/microsites/environment';
 import { createMuxLibraryProvider } from '../../functions/_lib/microsites/mux-picker';
@@ -137,6 +138,9 @@ export default {
     await deliverEvents(env,20);
     await deliverNotificationPush(env);
     if(event.cron === '* * * * *') return;
+    // Download-provider failures must not prevent event delivery or auth cleanup.
+    let downloadMaintenanceFailed = false;
+    try { await cleanupMuxDownloads(env); } catch { downloadMaintenanceFailed = true; }
     await cleanupIntegrationHealth(env);
     await cleanupCatalogSnapshots(env, 10000);
     await env.MCP_AUTH.prepare('DELETE FROM oauth_records WHERE expires_at <= ?').bind(Math.floor(Date.now() / 1000)).run();
@@ -144,6 +148,7 @@ export default {
     if(env.MICROSITE_DATA)await env.MICROSITE_DATA.prepare('DELETE FROM microsite_draft_tickets WHERE expires_at<=?').bind(Math.floor(Date.now()/1000)).run();
     await cleanupUnusedOAuthClients(env);
     await cleanupUnusedLogos(env);
+    if (downloadMaintenanceFailed) throw new Error('Download maintenance needs retry.');
     } catch { await recordIntegrationEvent(env, 'mcp', 'scheduled_cleanup', 'server_error', 500); throw new Error('Integration cleanup failed'); }
   },
 };

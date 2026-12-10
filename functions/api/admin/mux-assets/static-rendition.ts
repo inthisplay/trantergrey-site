@@ -1,9 +1,9 @@
+import { prepareRetainedMuxDownload } from '../../../_lib/mux-download-retention';
 import { adminResponse, adminSession, type AdminEnvironment } from '../../../_lib/admin';
 import { prepareMuxEmbedLinks, readMuxEmbedLinks } from '../../../_lib/mux-embed-links';
-import { createMuxStaticRendition, getMuxLibraryAsset } from '../../../_lib/mux';
+import { getMuxLibraryAsset } from '../../../_lib/mux';
 
 import { selectDownloadRendition } from '../../../../lib/watch-download';
-import { enforceRateLimit } from '../../../_lib/integration-health';
 
 type Context = { request: Request; env: AdminEnvironment };
 export async function onRequestGet({ request, env }: Context) {
@@ -34,8 +34,7 @@ export async function onRequestPost({ request, env }: Context) {
     const { target, rendition, legacy } = selectDownloadRendition(asset, 'highest');
     if (rendition && ['ready', 'preparing', 'processing'].includes(rendition.status)) return Response.json({ ok: true });
     if (legacy) return Response.json({ error: 'The existing MP4 download is unavailable for this video.' }, { status: 409 });
-    const pending = await enforceRateLimit(env, 'api', 'rendition_create', `${asset.id}:${target}`, 1, false);
-    if (!pending) await createMuxStaticRendition(env, asset.id, target);
+    await prepareRetainedMuxDownload(env,asset.id,target,'admin-download');
     return Response.json({ ok: true });
   }
   catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'Could not prepare the MP4 download.' }, { status: 400 }); }

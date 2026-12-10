@@ -30,7 +30,7 @@ const { onRequestGet: readComments } = await import(pathToFileURL(join(temp, 'fu
 const { onRequestPost: linkVideoApi } = await import(pathToFileURL(join(temp, 'functions/api/internal/v1/cards/[id]/videos.mjs')));
 const { videoCommentBody } = await import(pathToFileURL(join(temp, 'functions/_lib/video-comment-body.mjs')));
 after(() => rm(temp, { recursive: true, force: true }));
-const schemas = await Promise.all(['0008_production_board', '0009_production_card_overrides', '0010_production_card_work_fields', '0011_production_card_sort_order', '0012_production_column_controls', '0013_production_comment_blocks', '0015_production_comment_authors', '0051_comment_questions','0059_comment_retries', '0050_production_card_signals', '0035_card_media_gallery', '0017_internal_api_foundation', '0025_production_card_deletions', '0052_card_creation_requests', '0053_mcp_item_requests','0054_integration_health','0055_notifications','0056_client_drive_trash_requests','0057_client_deletion','0018_mux_library_snapshot'].map(name => readFile(`migrations/${name}.sql`, 'utf8')));
+const schemas = await Promise.all(['0008_production_board', '0009_production_card_overrides', '0010_production_card_work_fields', '0011_production_card_sort_order', '0012_production_column_controls', '0013_production_comment_blocks', '0015_production_comment_authors', '0051_comment_questions','0059_comment_retries', '0050_production_card_signals', '0035_card_media_gallery', '0017_internal_api_foundation', '0025_production_card_deletions', '0052_card_creation_requests', '0053_mcp_item_requests','0054_integration_health','0055_notifications','0056_client_drive_trash_requests','0057_client_deletion','0018_mux_library_snapshot','0072_mux_download_retention'].map(name => readFile(`migrations/${name}.sql`, 'utf8')));
 const authSchema = await readFile('workers/deck-mcp/auth-schema.sql', 'utf8') + await readFile('workers/deck-mcp/events-schema.sql','utf8');
 const {enqueueMuxReady,deliverEvents,liveSession,pruneSubscriptions}=await import(pathToFileURL(join(temp,'functions/_lib/mcp-events.mjs')));
 const {onRequestPost:muxWebhook}=await import(pathToFileURL(join(temp,'functions/api/webhooks/mux.mjs')));
@@ -55,6 +55,9 @@ function fixture(t) {
   const micro=new DatabaseSync(':memory:');micro.exec(micrositeSchema);
   const db = new DatabaseSync(':memory:'); const auth = new DatabaseSync(':memory:');
   for (const schema of schemas) db.exec(schema);
+  // Retention has separate provider-backed fixtures; unrelated OAuth/event tests
+  // run with the automatic policy disabled and no live Mux credentials.
+  db.exec('DELETE FROM mux_download_policy');
   db.exec(replacementLedgerSchema);
   auth.exec(authSchema);
   db.exec(`CREATE TABLE client_directory(name TEXT PRIMARY KEY,created_at TEXT,id TEXT UNIQUE,archived INTEGER DEFAULT 0,drive_folder_id TEXT);

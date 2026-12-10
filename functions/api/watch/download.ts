@@ -1,7 +1,7 @@
+import { prepareRetainedMuxDownload } from '../../_lib/mux-download-retention';
 import type { AdminEnvironment } from '../../_lib/admin';
-import { createMuxStaticRendition, getMuxLibraryAsset } from '../../_lib/mux';
+import { getMuxLibraryAsset } from '../../_lib/mux';
 import { readMuxMetadata } from '../../_lib/mux-state';
-import { enforceRateLimit } from '../../_lib/integration-health';
 
 import { availableDownloadQualities, downloadQualities, selectDownloadRendition, type DownloadQuality as Quality } from '../../../lib/watch-download';
 
@@ -49,8 +49,7 @@ export async function onRequestPost({ request, env }: Context) {
     if (!existing || !['ready', 'preparing', 'processing'].includes(existing.status)) {
       if (legacy) return Response.json({ error: 'The existing MP4 download is unavailable for this video.' }, { status: 409 });
       // Atomic across instances: simultaneous viewers must not all create the same rendition.
-      const pending = await enforceRateLimit(env, 'api', 'rendition_create', `${body.assetId}:${target}`, 1, false);
-      if (!pending) await createMuxStaticRendition(env, body.assetId, target);
+      await prepareRetainedMuxDownload(env,body.assetId,target,'public-download');
     }
     return Response.json({ ok: true, quality });
   } catch (error) { return Response.json({ error: error instanceof Error ? error.message : 'Could not prepare the download.' }, { status: 400 }); }

@@ -107,7 +107,7 @@ test('new direct uploads request 4K while preserving Plus quality, playback poli
     assert.equal(init.method, 'POST');
     assert.deepEqual(JSON.parse(init.body), {
       cors_origin: 'https://test',
-      new_asset_settings: { playback_policies: ['public'], video_quality: 'plus', max_resolution_tier: '2160p', meta: { title: '4K timing test' } },
+      new_asset_settings: { playback_policies: ['public'], video_quality: 'plus', max_resolution_tier: '2160p', static_renditions: [{ resolution: 'highest', passthrough: 'tg-download-180d-v1' }], meta: { title: '4K timing test' } },
     });
     return Response.json({ data: { id: 'upload4K', url: 'https://upload.example.test/fixture' } });
   });

@@ -16,8 +16,10 @@ async function fixture(t){
   t.after(()=>db.close());
   db.exec("CREATE TABLE admin_sessions(id TEXT,user_name TEXT,user_email TEXT,expires_at TEXT); INSERT INTO admin_sessions VALUES('fixture','Fixture','fixture@trantergrey.com','9999'); CREATE TABLE mux_asset_deletions(asset_id TEXT);");
   db.exec(await readFile('migrations/0054_integration_health.sql','utf8'));
+  db.exec('CREATE TABLE mux_library_snapshot_state(id TEXT,refreshed_at TEXT); CREATE TABLE mux_catalog_control(id TEXT,revision INTEGER); CREATE TABLE mux_library_browse_state(id TEXT,refreshed_at TEXT);');
+  db.exec(await readFile('migrations/0072_mux_download_retention.sql','utf8'));
   db.exec(await readFile('migrations/0067_mux_embed_rendition_requests.sql','utf8'));
-  const env={GOOGLE_CLIENT_ID:'fixture',GOOGLE_CLIENT_SECRET:'fixture',MUX_TOKEN_ID:'fixture',MUX_TOKEN_SECRET:'fixture',TG_DATA:{prepare(sql){let values=[];return {bind(...params){values=params;return this;},async first(){return db.prepare(sql).get(...values)||null;},async all(){return {results:db.prepare(sql).all(...values)};},async run(){return db.prepare(sql).run(...values);}};}}};
+  const env={GOOGLE_CLIENT_ID:'fixture',GOOGLE_CLIENT_SECRET:'fixture',MUX_TOKEN_ID:'fixture',MUX_TOKEN_SECRET:'fixture',TG_DATA:{prepare(sql){let values=[];return {bind(...params){values=params;return this;},async first(){return db.prepare(sql).get(...values)||null;},async all(){return {results:db.prepare(sql).all(...values)};},async run(){return db.prepare(sql).run(...values);}};},async batch(statements){return Promise.all(statements.map(s=>s.run()));}}};
   const asset={id:'asset',status:'ready',resolution_tier:'2160p',playback_ids:[{id:'public',policy:'public'}],static_renditions:{files:[]}};
   const writes=[];let uncertain=false;
   t.mock.method(globalThis,'fetch',async(url,init={})=>{
@@ -113,5 +115,5 @@ test('errored renditions stay unresolved and old uncertain intents require revie
 test('the existing Download operation still requests highest available quality',async t=>{
   const f=await fixture(t);
   assert.equal((await f.post({body:{purpose:undefined}})).status,200);
-  assert.equal(f.writes[0].resolution,'2160p');
+  assert.equal(f.writes[0].resolution,'highest');
 });

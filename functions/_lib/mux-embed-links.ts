@@ -1,3 +1,4 @@
+import { pinMuxDownloadForEmbed } from './mux-download-retention';
 import type { AdminEnvironment } from './admin';
 import { createMuxStaticRendition, getMuxLibraryAsset } from './mux';
 import { getMuxEmbedLinks, selectEmbedRendition, type MuxEmbedLinks } from '../../lib/mux-embed-links';
@@ -18,8 +19,10 @@ export async function readMuxEmbedLinks(env: AdminEnvironment, assetId: string):
 export async function prepareMuxEmbedLinks(env: AdminEnvironment, assetId: string, actor: string): Promise<MuxEmbedLinks> {
   const asset = await getMuxLibraryAsset(env, assetId);
   const links = getMuxEmbedLinks(asset);
-  if (links.mp4Status !== 'missing' || !links.iframeUrl) return links;
+  if (!links.iframeUrl) return links;
   const {target} = selectEmbedRendition(asset);
+  await pinMuxDownloadForEmbed(env,assetId,target);
+  if (links.mp4Status !== 'missing') return links;
   const inserted = await env.TG_DATA.prepare(`INSERT INTO mux_embed_rendition_requests(asset_id,resolution,request_id,requested_by,requested_at)
     VALUES(?,?,?,?,?) ON CONFLICT(asset_id,resolution) DO NOTHING RETURNING request_id`)
     .bind(assetId,target,crypto.randomUUID(),actor,new Date().toISOString()).first<{request_id: string}>();

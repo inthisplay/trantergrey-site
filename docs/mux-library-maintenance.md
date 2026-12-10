@@ -1,5 +1,53 @@
 # Mux library refresh and webhooks
 
+## Automatic download MP4s and 180-day retention
+
+New website uploads request one standard `highest` MP4 alongside streaming.
+Verified Mux asset-ready webhooks prepare/track the same download for new assets
+uploaded through other paths. Migration `0072_mux_download_retention.sql` enables
+the policy from its application time; earlier assets and existing unowned MP4s
+are not backfilled or adopted. The daily maintenance pass also reconciles missed
+webhooks using paginated live inventory, stopping at the policy boundary.
+
+Only download renditions recorded by the shared `mux-download-retention` command
+are eligible for expiration. Each generation has a durable request ID, exact Mux
+rendition ID, preparation timestamp, 180-day expiration, audit records and an
+atomic lease. Retries reconcile the provider's rendition passthrough before
+creating another file. New Highest preparations use the free standard `highest`
+option; existing maximum-resolution MP4s remain reusable. Explicit resolution
+requests retain their existing meanings and may incur Mux preparation charges.
+Admin and public watch download adapters share this command, existing playback
+and downloads-enabled checks, ingress limits and provider-create rate limits.
+Regenerating an expired MP4 starts a new 180-day window; merely downloading an
+existing copy does not extend it. Processing time still applies to regeneration.
+
+The MCP Worker's existing daily `17 5 * * *` maintenance trigger (05:17 UTC)
+removes at most 100 expired renditions per pass. It deletes only the recorded
+static rendition ID, never the asset or playback IDs. Atomic claims prevent
+concurrent cleanup or embed pinning; provider failures retain intent for the
+next daily retry and 404 is already absent. Expiration therefore happens on the
+first successful daily pass at/after the deadline. The minute event-delivery
+trigger does not run this cleanup. Preparation/cleanup errors use privacy-safe
+Connection health records. Old generations remain in the audit ledger.
+
+Opening Manage's Embed video dialog uses the existing explicit, same-origin
+admin preparation command to pin its selected rendition, even when already
+ready. Pinned resolutions are excluded from expiration. Existing untracked
+embed renditions are also untouched. Copying a temporary download URL elsewhere
+does not pin it; permanent MP4 embeds should use the Embed video dialog.
+
+This is an owner-authorized backend retention policy, not a new user-facing
+API/MCP write capability. Upload, MP4 preparation, embed pinning and destructive
+retention administration remain intentionally outside existing integration
+grants; no scopes, tools or schemas are added. Scoped API/MCP video reads still
+reflect current rendition availability and never prepare or pin files. No
+reconnection or plugin metadata refresh is needed. Deploy Pages and the MCP
+Worker, applying only migration 0072 to TG_DATA first. Validate with
+`node scripts/test-mux-download-retention.mjs` plus the existing download, embed,
+upload, MCP, type and Cloudflare release checks. No live record mutations are
+needed for validation.
+
+
 ## WordPress embed links
 
 Each video's Manage page offers **Embed links**, opening a dialog with a direct MP4 URL for background/video-file fields and a Mux player URL for iframe fields. Opening the dialog prepares a missing MP4 through the existing authenticated static-rendition endpoint. Preparation prefers 1080p, respects lower source resolutions, follows skipped resolutions downward, and reuses ready/preparing renditions and existing legacy/standard MP4 families. The direct URL uses Mux's actual returned filename and has no download query string. The dialog shows readiness, reported dimensions, errors and lower-resolution notices. Copying is enabled only for available links. Closing stops browser polling while Mux continues encoding. Public playback is required and is checked on the server.

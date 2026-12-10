@@ -1,3 +1,4 @@
+import { prepareAutomaticMuxDownload } from '../../_lib/mux-download-retention';
 import { recordMuxDeletion } from '../../_lib/mux-catalog-control';
 import { enqueueMuxReady, deliverEvents } from '../../_lib/mcp-events';
 import { recordIntegrationEvent } from '../../_lib/integration-health';
@@ -54,6 +55,7 @@ export async function onRequestPost({ request, env, waitUntil }: Context) {
   try {
     if (event.type === 'video.asset.deleted') await recordMuxDeletion(env, event.data!.id!);
     if(event.type==='video.asset.ready') {
+      await prepareAutomaticMuxDownload(env,event.data!.id!);
       if(!env.MCP_AUTH)throw new Error();
       const eventEnv={...env,MCP_AUTH:env.MCP_AUTH};
       await enqueueMuxReady(eventEnv,event as {id:string;created_at:string;data:{id:string}});

@@ -1,5 +1,16 @@
 # TranterGrey personal MCP — 42 conversation tools and 4 widget tools
 
+## Automatic download MP4s and 180-day retention
+
+New uploads automatically prepare a standard highest-resolution MP4. Tracked
+download copies expire after 180 days; on-demand regeneration starts a fresh
+window. Explicit Manage embed preparation pins its rendition against cleanup.
+The MCP Worker's daily maintenance runs the backend policy. This intentionally
+adds no API/MCP upload, preparation or destructive management permission;
+existing video reads remain read-only and scopes/tools are unchanged. See
+[retention, retries, migration and deployment](mux-library-maintenance.md#automatic-download-mp4s-and-180-day-retention).
+
+
 Existing public/unbranded watch links now render saved video/group/collection
 names in their initial HTML link-preview metadata. Unbranded previews remain
 unbranded. This is a Pages-only presentation change; `get_video_share_link`

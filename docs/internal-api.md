@@ -1,5 +1,16 @@
 # Internal API v1
 
+## Automatic download MP4s and 180-day retention
+
+New uploads automatically prepare a standard highest-resolution MP4. Tracked
+download copies expire after 180 days; on-demand regeneration starts a fresh
+window. Explicit Manage embed preparation pins its rendition against cleanup.
+The MCP Worker's daily maintenance runs the backend policy. This intentionally
+adds no API/MCP upload, preparation or destructive management permission;
+existing video reads remain read-only and scopes/tools are unchanged. See
+[retention, retries, migration and deployment](mux-library-maintenance.md#automatic-download-mp4s-and-180-day-retention).
+
+
 ## Public video link-preview titles
 
 Branded and unbranded watch HTML shells (`/watch`, `/watch-u` and their HTML

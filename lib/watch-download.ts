@@ -30,7 +30,12 @@ export function selectDownloadRendition(asset: Pick<MuxLibraryAsset, 'maxResolut
     return { target: 'highest' as const, rendition: highest, highestOnly: true, legacy: !standard };
   }
 
-  const target = requested === 'highest' ? availableDownloadQualities(asset.maxResolution)[1] ?? 'highest' : requested;
+  // Reuse an existing maximum-resolution advanced MP4, but create new highest
+  // downloads with the standard option (free preparation).
+  const maximum = availableDownloadQualities(asset.maxResolution)[1];
+  const reusable = requested === 'highest' && maximum ? asset.staticRenditions.find(item => (item.resolution === maximum || item.name === `${maximum}.mp4`) && ['ready','preparing','processing'].includes(item.status)) : undefined;
+  if (reusable) return { target: maximum!, rendition: reusable, highestOnly: false, legacy: false };
+  const target = requested;
   const rendition = asset.staticRenditions.find((item) => !legacy.includes(item) && (item.resolution === target || item.name === `${target}.mp4`));
   return { target, rendition, highestOnly: Boolean(highest), legacy: false };
 }
