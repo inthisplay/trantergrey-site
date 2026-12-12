@@ -9,6 +9,8 @@ import { MuxProcessingProgress } from './MuxProcessingProgress';
 import type { ProcessingProgress } from '@/lib/mux-upload-status';
 
 import { PlaybackIcon } from './PlaybackIcon';
+import { Scale } from 'pixelarticons/react';
+import startStyles from './VideoStartControls.module.css';
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import '@videojs/react/video/skin.css';
@@ -36,7 +38,8 @@ export function MuxVideoPlayer(props: Parameters<typeof ReadyMuxVideoPlayer>[0] 
   return <ReadyMuxVideoPlayer {...props} />;
 }
 
-function ReadyMuxVideoPlayer({ assetId, playbackId, poster, title, muted = false, autoPlay = false, keyboardShortcuts = true, onVideoElement }: { assetId: string; playbackId: string; poster: string | null; title: string; muted?: boolean; autoPlay?: boolean; keyboardShortcuts?: boolean; onVideoElement?: (assetId: string, video: HTMLVideoElement | null) => void }) {
+function ReadyMuxVideoPlayer({ assetId, playbackId, poster, title, muted = false, autoPlay: requestedAutoPlay = false, keyboardShortcuts = true, splitPlayControls = true, onVideoElement }: { assetId: string; playbackId: string; poster: string | null; title: string; muted?: boolean; autoPlay?: boolean; keyboardShortcuts?: boolean; splitPlayControls?: boolean; onVideoElement?: (assetId: string, video: HTMLVideoElement | null) => void }) {
+  const autoPlay = requestedAutoPlay && !splitPlayControls;
   const rootRef = useRef<HTMLDivElement>(null);
   const seekRef = useRef<HTMLInputElement>(null);
   const [started, setStarted] = useState(false);
@@ -117,6 +120,14 @@ function ReadyMuxVideoPlayer({ assetId, playbackId, poster, title, muted = false
     if (rootWithWebkit?.webkitRequestFullscreen) { void rootWithWebkit.webkitRequestFullscreen().catch(() => undefined); return; }
     videoWithWebkit?.webkitEnterFullscreen?.();
   };
+  const playFullscreen = () => {
+    const element = video();
+    if (!element) return;
+    // Keep both requests inside the click gesture; awaiting play can lose
+    // transient activation before the browser receives the fullscreen request.
+    void element.play().catch(() => undefined);
+    enterFullscreen();
+  };
   useEffect(() => {
     if (!keyboardShortcuts) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -165,6 +176,7 @@ function ReadyMuxVideoPlayer({ assetId, playbackId, poster, title, muted = false
   };
   const toggleFromSurface = (event: MouseEvent<HTMLDivElement>) => {
     if ((event.target as HTMLElement).closest('button,input,.tg-player-volume')) return;
+    if (splitPlayControls && !started) return;
     togglePlayback();
   };
   const setVolumeFromPointer = (event: MouseEvent<HTMLDivElement>) => {
@@ -177,14 +189,17 @@ function ReadyMuxVideoPlayer({ assetId, playbackId, poster, title, muted = false
     setVolume(next);
   };
 
-  return <div ref={rootRef} className="solo-videojs-player">
+  return <div ref={rootRef} className={`solo-videojs-player${splitPlayControls ? ` ${startStyles.enabled}` : ''}`}>
     <VideoPlayer poster={poster ?? undefined}>
       <VideoSkin className="solo-videojs-skin">
         <MuxVideo source={{ playbackId }} playsInline crossOrigin="anonymous" autoPlay={autoPlay} />
         <MuxData metadata={{ video_id: assetId, video_title: title }} />
       </VideoSkin>
     <div className={`tg-player-interface${started ? ' started' : ''}${controlsVisible ? '' : ' controls-hidden'}`} onClick={toggleFromSurface} onMouseMove={(event) => { wakeControls(); previewAtPointer(event); }} onMouseLeave={() => setHoverPreview(null)}>
-      <div className="tg-player-transport"><button className="tg-player-play" type="button" aria-keyshortcuts="Space k" aria-label={playing ? `Pause ${title}` : `Play ${title}`} onClick={togglePlayback}><PlaybackIcon playing={playing} /></button></div>
+      {splitPlayControls && !started ? <div className={startStyles.split} role="group" aria-label={`Play ${title}`}>
+        <button className={startStyles.action} type="button" aria-keyshortcuts="Space k" aria-label={`Play ${title}`} onClick={togglePlayback}><PlaybackIcon /><span>Play video</span></button>
+        <button className={startStyles.action} type="button" aria-label={`Play ${title} in fullscreen`} onClick={playFullscreen}><Scale aria-hidden="true" width={32} height={32} /><span>Fullscreen</span></button>
+      </div> : <div className="tg-player-transport"><button className="tg-player-play" type="button" aria-keyshortcuts="Space k" aria-label={playing ? `Pause ${title}` : `Play ${title}`} onClick={togglePlayback}><PlaybackIcon playing={playing} /></button></div>}
 <div className="tg-player-bottom" style={{ '--player-progress': `${progress}%` } as CSSProperties}>{/* Keep the thumbnail mounted so Mux's storyboard loads before the first hover. */}
       <div className="tg-player-scrub-preview" aria-hidden="true" data-visible={Boolean(hoverPreview)} style={{ left: `clamp(min(71px, 50%), ${hoverPreview?.percent ?? 0}%, max(calc(100% - 71px), 50%))` }}>
         <Thumbnail.Root key={playbackId} className="tg-player-storyboard" time={hoverPreview?.time ?? 0}>
@@ -229,7 +244,7 @@ function variantFromRatioParam(variants: SoloVideoVariant[], value: string | nul
   })?.assetId ?? null;
 }
 
-export function SoloVideoPlayer({ title, variants, standaloneHref, unbranded = false, compact = false, headerActions = false, alignActionsToVideo = false, onFrameWidthChange }: { title: string; variants: SoloVideoVariant[]; standaloneHref?: string; unbranded?: boolean; compact?: boolean; headerActions?: boolean; alignActionsToVideo?: boolean; onFrameWidthChange?: (width: number) => void }) {
+export function SoloVideoPlayer({ title, variants, standaloneHref, unbranded = false, compact = false, headerActions = false, alignActionsToVideo = false, splitPlayControls = true, onFrameWidthChange }: { title: string; variants: SoloVideoVariant[]; standaloneHref?: string; unbranded?: boolean; compact?: boolean; headerActions?: boolean; alignActionsToVideo?: boolean; splitPlayControls?: boolean; onFrameWidthChange?: (width: number) => void }) {
   const [selectedId, setSelectedId] = useState(variants.length > 1 ? 'all' : variants[0]?.assetId ?? '');
   const [downloadState, setDownloadState] = useState<'idle' | 'preparing'>('idle');
   const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
@@ -437,8 +452,8 @@ export function SoloVideoPlayer({ title, variants, standaloneHref, unbranded = f
     </div>}
     <div className="solo-video-media-region" ref={mediaRegionRef}>{showingAll ? <div className="ratio-group-canvas" ref={ratioGroupRef} style={{ width: `${ratioGroupLayout.width}px`, height: `${ratioGroupLayout.height}px` }}>{variants.map((variant, index) => {
       const tile = ratioGroupLayout.tiles[index];
-      return <Fragment key={variant.assetId}><div className={`solo-video-stage ratio-group-tile ratio-group-tile-${selectorLabel(variant).toLowerCase()}${variant.assetId === audioVariantId ? ' ratio-group-tile-primary' : ''}${cssAspectRatio(variant.aspectRatio) === '9 / 16' ? ' portrait' : ''}`} style={tile ? { left: `${tile.left}px`, top: `${tile.top}px`, width: `${tile.width}px`, height: `${tile.height}px` } : undefined}><div style={{ aspectRatio: cssAspectRatio(variant.aspectRatio) }}><MuxVideoPlayer status={variant.status} processing={variant.processing} assetId={variant.assetId} playbackId={variant.playbackId} poster={variant.thumbnailUrl} title={`${title} — ${selectorLabel(variant)}`} muted={variant.assetId !== audioVariantId} keyboardShortcuts={variant.assetId === audioVariantId} onVideoElement={registerSyncedVideo} /></div></div></Fragment>;
-    })}</div> : <div className={`solo-video-stage${isPortrait ? ' portrait' : ''}`} style={{width:soloSize.width,height:soloSize.height}}><div><MuxVideoPlayer status={selected.status} processing={selected.processing} key={selected.playbackId} assetId={selected.assetId} playbackId={selected.playbackId} poster={selected.thumbnailUrl} title={`${title} — ${selectorLabel(selected)}`} autoPlay={Boolean(standaloneHref && variants.length === 1)} /></div></div>}</div>
+      return <Fragment key={variant.assetId}><div className={`solo-video-stage ratio-group-tile ratio-group-tile-${selectorLabel(variant).toLowerCase()}${variant.assetId === audioVariantId ? ' ratio-group-tile-primary' : ''}${cssAspectRatio(variant.aspectRatio) === '9 / 16' ? ' portrait' : ''}`} style={tile ? { left: `${tile.left}px`, top: `${tile.top}px`, width: `${tile.width}px`, height: `${tile.height}px` } : undefined}><div style={{ aspectRatio: cssAspectRatio(variant.aspectRatio) }}><MuxVideoPlayer status={variant.status} processing={variant.processing} assetId={variant.assetId} playbackId={variant.playbackId} poster={variant.thumbnailUrl} title={`${title} — ${selectorLabel(variant)}`} splitPlayControls={false} muted={variant.assetId !== audioVariantId} keyboardShortcuts={variant.assetId === audioVariantId} onVideoElement={registerSyncedVideo} /></div></div></Fragment>;
+    })}</div> : <div className={`solo-video-stage${isPortrait ? ' portrait' : ''}`} style={{width:soloSize.width,height:soloSize.height}}><div><MuxVideoPlayer status={selected.status} processing={selected.processing} key={selected.playbackId} assetId={selected.assetId} playbackId={selected.playbackId} poster={selected.thumbnailUrl} title={`${title} — ${selectorLabel(selected)}`} splitPlayControls={splitPlayControls && variants.length === 1} autoPlay={Boolean(standaloneHref && variants.length === 1 && !splitPlayControls)} /></div></div>}</div>
     <WatchHeaderActions enabled={headerActions}><div ref={actionsRef} className="solo-video-actions" style={alignActionsToVideo && frameWidth > 0 ? { width: frameWidth, right: '50%', transform: 'translateX(50%)' } : unbranded && soloSize.width > 0 ? { width: soloSize.width } : undefined}>
       <div className="solo-video-action-buttons">
         <button type="button" disabled={downloadState === 'preparing'} onClick={copyUrl}>

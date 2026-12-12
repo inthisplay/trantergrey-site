@@ -43,7 +43,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     }
   }
   const [error, setError] = useState('');
-  const [preview, setPreview] = useState<(ModalVideo & { variants: SoloVideoVariant[]; href: string; previewAssetId?: string }) | null>(null);
+  const [preview, setPreview] = useState<(ModalVideo & { variants: SoloVideoVariant[]; href: string; previewAssetId?: string; hasRatioGroup: boolean }) | null>(null);
   const [previewError, setPreviewError] = useState('');
   const [loadingSlug, setLoadingSlug] = useState('');
   const previewRequest = useRef<AbortController | null>(null);
@@ -72,7 +72,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
       const variant = variants?.[0];
       if (!response.ok || !video || !variant) throw new Error('Video unavailable');
       if (!controller.signal.aborted) {
-        setPreview({ id: variant.assetId, title: video.title, client: video.client || project.client || (unbranded ? '' : 'TranterGrey'), thumbnail: variant.thumbnailUrl || project.thumbnailUrl || '', muxPlaybackId: variant.playbackId, variants: variants!, previewAssetId, href: `${linkBase}/${project.slug}` });
+        setPreview({ id: variant.assetId, title: video.title, client: video.client || project.client || (unbranded ? '' : 'TranterGrey'), thumbnail: variant.thumbnailUrl || project.thumbnailUrl || '', muxPlaybackId: variant.playbackId, variants: variants!, previewAssetId, hasRatioGroup: video.variants.length > 1, href: `${linkBase}/${project.slug}` });
       }
     } catch {
       if (!controller.signal.aborted) setPreviewError(`Could not open “${project.title}.” Try again or open its video page.`);
@@ -187,7 +187,7 @@ export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlay
     })}</div> : <p className="solo-video-unavailable">No videos have been added to this collection yet.</p>}
     <VideoModal video={preview} onClose={closePreview}>
       {preview && <div className="video-ratio-preview">
-        <SoloVideoPlayer key={`${preview.href}:${preview.previewAssetId ?? 'all'}`} title={preview.title} variants={preview.variants} standaloneHref={preview.href} compact={compactPlayer} />
+        <SoloVideoPlayer key={`${preview.href}:${preview.previewAssetId ?? 'all'}`} title={preview.title} variants={preview.variants} splitPlayControls={!preview.hasRatioGroup} standaloneHref={preview.href} compact={compactPlayer} />
       </div>}
     </VideoModal>
   </section>;

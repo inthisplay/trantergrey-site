@@ -44,6 +44,20 @@ These rules apply to solo videos, all ratio groups, and collection pages/preview
 
 ## Validation before release
 
+All shared single-video players, including marketing/case-study pages,
+branded/unbranded watch pages, collection previews, showcases and admin
+previews, use the split initial play control: pixel Play
+and Scale icons above “Play video” and “Fullscreen,” separated by a vertical
+line. Desktop uses a centered 272×112px control; at viewport widths ≤620px,
+the two buttons each cover half the thumbnail. Fullscreen starts playback
+and requests fullscreen in the same user gesture, retaining the native iOS
+video fallback. If fullscreen is unavailable, playback can continue inline.
+Initial controls have square corners and disappear after playback starts;
+the existing playback controls then take over, with a square transport button.
+Single-video players wait for the viewer's choice instead of autoplaying. This overlay must never alter fitted video dimensions or page
+coordinates. Ratio-group projects retain their existing controls even when
+one ratio is selected or previewed. This is presentation-only; no API/MCP changes.
+
 Check desktop, phone and short landscape viewports, with/without a client logo,
 on initial load, resize and All/individual-ratio switching. Compare branded and
 unbranded media dimensions at the same viewport for solo and all four groups.
