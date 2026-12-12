@@ -44,6 +44,16 @@ These rules apply to solo videos, all ratio groups, and collection pages/preview
 
 ## Validation before release
 
+Marketing gallery modals frame only the video. Their title and square, unframed
+Close control sit above it directly on the backdrop; the outer shell has no
+border, fill or padding. Fit the media frame to the source's intrinsic ratio
+once metadata loads, using 16:9 while it is unknown. Preserve the 1400px width
+and 900px/viewport-height modal caps, accounting for the measured toolbar height
+and its 12px gap. The player fills the frame with no added padding. Collection
+and admin ratio-preview dialogs retain their separate layout. Check desktop,
+phone and short landscape sizes, metadata load and resize, and dismissal by
+Close, Escape and the backdrop. This is a presentation-only change.
+
 All shared single-video players, including marketing/case-study pages,
 branded/unbranded watch pages, collection previews, showcases and admin
 previews, use the split initial play control: pixel Play

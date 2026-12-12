@@ -27,16 +27,16 @@
 }
 
 /* The homepage reel can run bright at the top edge. Give its navigation a
-   restrained fade without changing the headers used anywhere else. */
+   restrained fade without moving the shared logo, navigation or admin menu.
+   Extend only the decorative fade, not the header's layout height. */
 .hero > .site-header {
-  height: 172px;
   isolation: isolate;
 }
 
 .hero > .site-header::before {
   position: absolute;
   z-index: 0;
-  inset: 0;
+  inset: 0 0 -80px;
   background: linear-gradient(180deg, rgba(0, 0, 0, .46) 0%, rgba(0, 0, 0, .28) 36%, rgba(0, 0, 0, .1) 70%, transparent 100%);
   content: '';
   pointer-events: none;
@@ -48,7 +48,7 @@
 }
 
 @media (max-width: 720px) {
-  .hero > .site-header { height: 142px; }
+  .hero > .site-header::before { bottom: -70px; }
 
   .site-header .wordmark,
   .site-header .wordmark img { width: 142px; }
