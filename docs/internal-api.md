@@ -1076,3 +1076,9 @@ the authenticated tools. Deploy the MCP Worker for editor-only releases.
 Existing personal installations should refresh tools once and reopen their draft
 to adopt the launcher. Later editor-only releases take effect on the next open.
 Changes to tool definitions or launcher permissions may require another refresh.
+
+## TG plugin refresh announcements
+
+Refresh announcements are MCP chat presentation. The Worker adds the notice to a tool result
+and records delivery in MCP_AUTH. The admin website and scoped HTTP API require no changes.
+See [team refresh announcements](deck-mcp-tools.md#team-refresh-announcements) for the release procedure.

@@ -50,9 +50,11 @@ try {
   assert.equal(initialized.status,200);assert.deepEqual((await initialized.json()).result.capabilities.events,{});
   const events=await client.request({method:'events/list',params:{}},z.object({events:z.array(z.object({name:z.string()}))}));
   assert.deepEqual(events.events.map(e=>e.name),['mux.asset.ready']);console.log('Authenticated event capability and discovery: passed');
-  async function call(name,args={}) { const r=await client.callTool({name,arguments:args});assert.ok(!r.isError,`${name} failed`);console.log(`${name}: passed`);return r.structuredContent; }
+  // Automated checks must leave the owner's chat announcement pending.
+  const smokeTool = params => client.callTool({...params, _meta:{'tg/suppressReleaseNotice':true}});
+  async function call(name,args={}) { const r=await smokeTool({name,arguments:args});assert.ok(!r.isError,`${name} failed`);console.log(`${name}: passed`);return r.structuredContent; }
   if(!process.argv.includes('--microsites')) {
-    const denied=await client.callTool({name:'check_page_slug',arguments:{slug:'readonly-permission-check'}});
+    const denied=await smokeTool({name:'check_page_slug',arguments:{slug:'readonly-permission-check'}});
     assert.equal(denied.isError,true);const challenge=denied._meta?.['mcp/www_authenticate']?.[0];
     assert.match(challenge,/error="insufficient_scope"/);assert.match(challenge,/error_description="[^"]+"/);assert.match(challenge,/scope="tg:personal microsites:manage"/);
     assert.ok(challenge.includes(origin+'/.well-known/oauth-protected-resource'));
@@ -63,9 +65,9 @@ try {
     const templates=await call('list_pitch_templates');assert.equal(templates.total,4);
     const template=await call('get_pitch_template',{templateId:'timeline'});assert.ok(template.template.prompt.includes('DESIGN RULE LIST'));assert.ok(template.template.formatRules.some(rule=>rule.includes('ABOVE the timeline')));
     const templateUri=tools.find(t=>t.name==='list_pitch_templates')._meta.ui.resourceUri;assert.equal((await client.readResource({uri:templateUri})).contents[0].mimeType,'text/html;profile=mcp-app');
-    const references=await client.callTool({name:'get_design_options',arguments:{}});assert.ok(!references.isError);assert.equal(references.content.filter(x=>x.type==='image').length,5);
+    const references=await smokeTool({name:'get_design_options',arguments:{}});assert.ok(!references.isError);assert.equal(references.content.filter(x=>x.type==='image').length,5);
     const galleryUri=tools.find(t=>t.name==='get_design_options')._meta.ui.resourceUri;assert.equal((await client.readResource({uri:galleryUri})).contents[0].mimeType,'text/html;profile=mcp-app');
-    const check=await client.callTool({name:'check_page_slug',arguments:{slug:'readonly-check-'+crypto.randomUUID().slice(0,8)}});assert.ok(!check.isError);assert.match(JSON.parse(check.content[0].text).url,/^https:\/\/trantergrey.com\/p\//);
+    const check=await smokeTool({name:'check_page_slug',arguments:{slug:'readonly-check-'+crypto.randomUUID().slice(0,8)}});assert.ok(!check.isError);assert.match(JSON.parse(check.content[0].text).url,/^https:\/\/trantergrey.com\/p\//);
     const picker=await call('search_microsite_videos',{limit:3});assert.equal(picker.enabled,true);
     const video=picker.videos.find(v=>v.selectable);if(video)await call('get_microsite_video',{assetId:video.assetId});
     console.log('Microsite listing, original gallery, production URL checks and live Mux picker passed without business writes.');
@@ -82,7 +84,7 @@ try {
   await call('get_video_workspace');
   if(videos.data.some(v=>v.playbackPolicy==='public'&&v.playbackId)) {
     const {video:publicVideo,result:preview}=await readyPublicPreview(videos.data,
-      assetId=>client.callTool({name:'load_video_preview',arguments:{assetId}}),console.log);
+      assetId=>smokeTool({name:'load_video_preview',arguments:{assetId}}),console.log);
     await call('get_video_share_link',{assetIdOrSlug:publicVideo.id});
     const url=new URL(preview._meta.preview.url);
     assert.equal(url.origin,'https://player.mux.com');assert.equal(url.search,'');

@@ -31,6 +31,7 @@ const { onRequestPost: linkVideoApi } = await import(pathToFileURL(join(temp, 'f
 const { videoCommentBody } = await import(pathToFileURL(join(temp, 'functions/_lib/video-comment-body.mjs')));
 after(() => rm(temp, { recursive: true, force: true }));
 const schemas = await Promise.all(['0008_production_board', '0009_production_card_overrides', '0010_production_card_work_fields', '0011_production_card_sort_order', '0012_production_column_controls', '0013_production_comment_blocks', '0015_production_comment_authors', '0051_comment_questions','0059_comment_retries', '0050_production_card_signals', '0035_card_media_gallery', '0017_internal_api_foundation', '0025_production_card_deletions', '0052_card_creation_requests', '0053_mcp_item_requests','0054_integration_health','0055_notifications','0056_client_drive_trash_requests','0057_client_deletion','0018_mux_library_snapshot','0072_mux_download_retention'].map(name => readFile(`migrations/${name}.sql`, 'utf8')));
+const refreshNoticeSchema = await readFile('workers/deck-mcp/refresh-notices-schema.sql','utf8');
 const authSchema = await readFile('workers/deck-mcp/auth-schema.sql', 'utf8') + await readFile('workers/deck-mcp/events-schema.sql','utf8');
 const {enqueueMuxReady,deliverEvents,liveSession,pruneSubscriptions}=await import(pathToFileURL(join(temp,'functions/_lib/mcp-events.mjs')));
 const {onRequestPost:muxWebhook}=await import(pathToFileURL(join(temp,'functions/api/webhooks/mux.mjs')));
@@ -60,6 +61,7 @@ function fixture(t) {
   db.exec('DELETE FROM mux_download_policy');
   db.exec(replacementLedgerSchema);
   auth.exec(authSchema);
+  auth.exec(refreshNoticeSchema);
   db.exec(`CREATE TABLE client_directory(name TEXT PRIMARY KEY,created_at TEXT,id TEXT UNIQUE,archived INTEGER DEFAULT 0,drive_folder_id TEXT);
     CREATE TABLE client_workspace_items(id TEXT PRIMARY KEY,workspace_id TEXT,kind TEXT,title TEXT,body TEXT,body_format TEXT,body_json TEXT,completed INTEGER,due_on TEXT,assignee TEXT,updated_at TEXT,completed_at TEXT);
     CREATE TABLE admin_team_directory(nickname TEXT,email TEXT);
@@ -561,6 +563,39 @@ test('latest teammate invitation survives history truncation and equal creation 
   const after=await (await api()).json();
   assert.equal(after.latestInvitations.find(row=>row.email==='taylor@trantergrey.com').id,replacement.invitation.id);
   assert.equal(f.auth.prepare('SELECT revoked_at FROM mcp_invitations WHERE id=?').get(first.invitation.id).revoked_at,null);
+});
+
+test('TG refresh notice follows each authenticated teammate across tools and sessions', async t => {
+  const f = fixture(t);
+  async function connect(token) {
+    const client = new Client({name:'notice-fixture',version:'1'});
+    await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'), {
+      requestInit:{headers:{Authorization:'Bearer '+token.access}}, fetch:(url,opts)=>f.fetch(url,opts)
+    }));
+    t.after(()=>client.close());
+    return client;
+  }
+  const owner = await connect(await f.token());
+  const invitation = await (await management(f)({action:'invite',email:'taylor@trantergrey.com',requestId:crypto.randomUUID()})).json();
+  const member = await connect(await f.token(invitation.code));
+  const columns = {name:'list_deck_columns',arguments:{}};
+  const notices = result => result.content.filter(block=>block.text?.includes('[Open ChatGPT Plugins](https://chatgpt.com/plugins), then click **Manage → TG → Refresh tools**'));
+  await member.listTools();
+  for (const meta of [{'tg/suppressReleaseNotice':true},{'openai/widgetSessionId':'test-widget'}]) {
+    assert.equal(notices(await member.callTool({...columns,_meta:meta})).length,0);
+  }
+  assert.equal(f.auth.prepare('SELECT COUNT(*) n FROM mcp_refresh_notice_receipts').get().n,0);
+  const results = await Promise.all([member.callTool(columns),member.callTool({name:'list_clients',arguments:{}})]);
+  assert.equal(results.flatMap(notices).length,1);
+  assert.equal(results[0].structuredContent.columns[0].id,'ideas');
+  assert.equal(notices(await member.callTool(columns)).length,0);
+  assert.equal(notices(await owner.callTool(columns)).length,1);
+  const otherOwnerSession = await connect(await f.token());
+  assert.equal(notices(await otherOwnerSession.callTool(columns)).length,0);
+  f.auth.exec("UPDATE mcp_refresh_notice_receipts SET release_id='previous-release'");
+  assert.equal(notices(await member.callTool(columns)).length,1);
+  f.auth.exec('DROP TABLE mcp_refresh_notice_receipts');
+  assert.equal((await owner.callTool(columns)).structuredContent.columns[0].id,'ideas');
 });
 
 test('teammate code is single-use, grants survive renewal, actions identify teammate, owner revokes independently',async t=>{

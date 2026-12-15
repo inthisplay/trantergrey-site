@@ -766,3 +766,19 @@ the authenticated tools. Deploy the MCP Worker for editor-only releases.
 Existing personal installations should refresh tools once and reopen their draft
 to adopt the launcher. Later editor-only releases take effect on the next open.
 Changes to tool definitions or launcher permissions may require another refresh.
+
+## Team refresh announcements
+
+For a release requiring a manual plugin refresh, set a new immutable release ID and notice in
+`workers/deck-mcp/refresh-notice.ts`. Keep both values for routine releases. Deploy the MCP
+Worker. The next authenticated conversation tool result carries the notice as an additional
+text block with the ChatGPT Plugins link and **Manage → TG → Refresh tools**. The original tool
+result stays first. ChatGPT controls the final reply. The receipt records that TG returned
+the notice, not that a teammate read it or refreshed. Discovery, widget-only tools, calls
+tagged with a widget session, and noninteractive checks using `_meta["tg/suppressReleaseNotice"]`
+leave the notice pending.
+
+Apply `workers/deck-mcp/refresh-notices-schema.sql` once to MCP_AUTH. A unique receipt per
+authenticated actor and release prevents duplicate announcements across chats, token renewals
+and simultaneous calls. The owner and each teammate invitation have independent identities.
+A storage failure preserves the tool result and is reported in Connection health.

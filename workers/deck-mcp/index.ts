@@ -1,3 +1,4 @@
+import { isConversationTool, withRefreshNotice } from './refresh-notice';
 import { draftEditorModule, draftEditorPath } from '../../functions/_lib/microsites/workbench-widget';
 import { cleanupMuxDownloads } from '../../functions/_lib/mux-download-retention';
 import { registerMicrositeTools } from '../../functions/_lib/microsites/mcp';
@@ -119,8 +120,10 @@ export default {
       }
       if (url.pathname !== '/mcp') return json({ name: 'TranterGrey personal MCP', endpoint: '/mcp' }, url.pathname === '/' ? 200 : 404);
       // Log only an allowlisted protocol method, never request data or callback credentials.
+      let conversationTool = false;
       if(request.method === 'POST') {
         const rpc=await request.clone().json().catch(()=>null) as {method?:unknown}|null;
+        conversationTool = isConversationTool(rpc);
         const method=typeof rpc?.method==='string' && ['initialize','server/discover','events/list','events/subscribe','events/unsubscribe'].includes(rpc.method) ? rpc.method : 'other';
         console.info(JSON.stringify({diagnostic:'mcp_events',stage:'transport_received',method}));
       }
@@ -132,7 +135,8 @@ export default {
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true, maxRequestBodySize: 12*1024*1024 });
       await server.connect(transport);
       try {
-        const response = await transport.handleRequest(request);
+        const result = await transport.handleRequest(request);
+        const response = conversationTool ? await withRefreshNotice(result, env, actor.id) : result;
         const headers = new Headers(response.headers);
         headers.set('Cache-Control', 'no-store');
         return new Response(response.body, { status: response.status, headers });
