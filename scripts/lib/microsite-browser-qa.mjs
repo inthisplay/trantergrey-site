@@ -2,7 +2,7 @@
 // TG_PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node scripts/test-deck-mcp.mjs
 import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
-export async function micrositeBrowserQA(t,{client,call,tools,contentFetch,pageCount}) {
+export async function micrositeBrowserQA(t,{client,call,tools,editorFetch,contentFetch,pageCount}) {
  const {chromium}=await import(process.env.TG_PLAYWRIGHT_MODULE);
  const browser=await chromium.launch({channel:'chrome',headless:true});t.after(()=>browser.close());
  const context=await browser.newContext();const errors=[];const calls=[];const messages=[];
@@ -15,7 +15,14 @@ export async function micrositeBrowserQA(t,{client,call,tools,contentFetch,pageC
  let draft=saved.structuredContent.draft;assert.equal(pageCount(),0);
  const opened=await call('open_page_draft',{draftId:draft.id});
  const markup=(await client.readResource({uri:tools.find(x=>x.name==='open_page_draft')._meta.ui.resourceUri})).contents[0].text;
- async function host({mode='rpc',result=saved,brokenPreview=false,stallInit=false}={}) {
+ const launches=new Set();
+ let failNextEditorLoad=true;
+ await context.route('https://mcp.test/assets/draft-editor.mjs*',async route=>{
+  const url=route.request().url();assert.ok(new URL(url).searchParams.get('open'));assert.ok(!launches.has(url));launches.add(url);
+  if(failNextEditorLoad){failNextEditorLoad=false;await route.fulfill({status:503,body:'Temporarily unavailable'});return}
+  const response=await editorFetch(url);await route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()});
+ });
+ async function host({mode='rpc',result=saved,brokenPreview=false,stallInit=false,retryModule=false}={}) {
   const page=await context.newPage();await page.clock.install();let failPreview=brokenPreview;
   await page.exposeFunction('__call',async(name,args)=>{calls.push(name);return call(name,args)});
   await page.exposeFunction('__followup',async prompt=>{messages.push(prompt);return {}});
@@ -37,9 +44,11 @@ export async function micrositeBrowserQA(t,{client,call,tools,contentFetch,pageC
    if(m.method==='ui/message')reply(await window.__followup(m.params.content[0].text));
   });</script><iframe title="Microsite editor" src="https://widgets.web-sandbox.oaiusercontent.com/editor" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`}));
   await page.goto('https://chatgpt.com/');const ui=page.frameLocator('iframe[title="Microsite editor"]');
+  if(retryModule)await ui.getByRole('button',{name:'Retry loading editor'}).click();
+  await ui.locator('#view').waitFor({state:'attached'});
   return {page,ui,repair:()=>{failPreview=false},widget:()=>page.frames().find(f=>f.url()==='https://widgets.web-sandbox.oaiusercontent.com/editor')};
  }
- const h=await host();await h.ui.getByRole('heading',{name:'Browser workflow',exact:true}).waitFor();
+ const h=await host({result:opened,retryModule:true});await h.ui.getByRole('heading',{name:'Browser workflow',exact:true}).waitFor();
  async function checkControlPositions(){
   const preview=await h.ui.locator('iframe.preview').boundingBox();
   const toolbar=await h.ui.locator('.draft-heading .draft-controls').boundingBox();

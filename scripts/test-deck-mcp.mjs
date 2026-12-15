@@ -1077,7 +1077,7 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_drafts').get().n,0);
  assert.equal((await old.call('list_deck_columns')).isError,undefined);
  const stored=f.auth.prepare("SELECT data FROM oauth_records WHERE kind='session'").get();assert.equal(JSON.parse(stored.data).scope,'tg:personal');
- const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,47);for(const name of ['get_page_draft','save_page_draft']){const tool=tools.find(x=>x.name===name);assert.equal(tool._meta.ui,undefined);assert.equal(tool._meta['openai/outputTemplate'],undefined);}assert.match(tools.find(x=>x.name==='open_page_draft')._meta.ui.resourceUri,/v13/);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
+ const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,47);for(const name of ['get_page_draft','save_page_draft']){const tool=tools.find(x=>x.name===name);assert.equal(tool._meta.ui,undefined);assert.equal(tool._meta['openai/outputTemplate'],undefined);}assert.equal(tools.find(x=>x.name==='open_page_draft')._meta.ui.resourceUri,'ui://trantergrey/draft-editor.html');assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
  for(const name of ['check_page_slug','get_design_options','publish_page','list_pages','list_page_drafts','save_page_draft']) { const description=tools.find(tool=>tool.name===name).description; for(const term of ['Pitch Pages','pitch','proposal','microsite']) assert.ok(description.includes(term),name+' exposes '+term+' terminology'); }
  for(const version of ['v2','v3','v4','v5','v6','v7','v8','v9','v10','v11','v12','v13']) {
    const resource=await a.client.readResource({uri:'ui://trantergrey/microsite-workbench-'+version+'.html'});
@@ -1085,6 +1085,12 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
    assert.ok(markup.includes("setAttribute('sandbox','allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox')"),version+' retains the content origin for nested players');
    assert.ok(markup.includes("setAttribute('allow','autoplay; encrypted-media; picture-in-picture; fullscreen')"),version+' delegates media permissions');
  }
+ const launcher=(await a.client.readResource({uri:'ui://trantergrey/draft-editor.html'})).contents[0];
+ assert.ok(launcher._meta.ui.csp.resourceDomains.includes(f.env.MCP_ORIGIN));
+ assert.ok(launcher.text.includes(f.env.MCP_ORIGIN+'/assets/draft-editor.mjs'));
+ const editor=await f.fetch(f.env.MCP_ORIGIN+'/assets/draft-editor.mjs?open=test',{headers:{Origin:'https://widgets.web-sandbox.oaiusercontent.com'}});
+ assert.equal(editor.status,200);assert.equal(editor.headers.get('Cache-Control'),'no-store');
+ assert.equal(editor.headers.get('Access-Control-Allow-Origin'),'*');assert.match(await editor.text(),/Find a Mux video/);
  const input={title:'Release fixture',slug:'release-fixture',files:[{path:'index.html',content:'<h1>Private draft</h1><a href="https://example.com/proof">Proof</a><a href="#local">Local</a><iframe src="https://player.mux.com/publicVideo"></iframe>'}],requestId:crypto.randomUUID()};
  const saved=await a.call('save_page_draft',input);assert.ok(!saved.isError,JSON.stringify(saved));const draft=saved.structuredContent.draft;
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
@@ -1463,5 +1469,5 @@ test('microsite browser workflow keeps one tab through edits, globals delivery, 
  f.db.prepare('INSERT INTO mux_library_assets(asset_id,refresh_id,value,refreshed_at) VALUES(?,?,?,?)').run(clip.id,'browser',JSON.stringify(clip),'now');
  const {micrositeBrowserQA}=await import('./lib/microsite-browser-qa.mjs');
  const environment={MICROSITE_DATA:f.env.MICROSITE_DATA,MICROSITE_FILES:f.env.MICROSITE_FILES,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
- await micrositeBrowserQA(t,{client,call,tools,contentFetch:request=>contentWorker.fetch(request,environment),pageCount:()=>f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n});
+ await micrositeBrowserQA(t,{client,call,tools,editorFetch:url=>f.fetch(url,{}),contentFetch:request=>contentWorker.fetch(request,environment),pageCount:()=>f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n});
 });

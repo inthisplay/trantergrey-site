@@ -5,7 +5,38 @@ import { legacyWorkbenchHtml } from './workbench-legacy';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 export const workbenchUri = 'ui://trantergrey/microsite-workbench-v13.html';
-export function registerWorkbench(server: McpServer, contentOrigin: string) {
+export const draftEditorUri = 'ui://trantergrey/draft-editor.html';
+export const draftEditorPath = '/assets/draft-editor.mjs';
+
+export function registerWorkbench(server: McpServer, contentOrigin: string, mcpOrigin: string) {
+  const moduleUrl = new URL(draftEditorPath, mcpOrigin).href;
+  const launcher = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TranterGrey draft editor</title>
+<body><p role="status">Opening draft editor…</p><button hidden>Retry loading editor</button>
+<script type="module">
+const retry = document.querySelector('button');
+async function openEditor() {
+  retry.hidden = true;
+  try {
+    await import(${JSON.stringify(moduleUrl)} + '?open=' + crypto.randomUUID());
+  } catch {
+    document.querySelector('[role="status"]').textContent = 'The draft editor could not load.';
+    retry.hidden = false;
+  }
+}
+retry.onclick = openEditor;
+openEditor();
+</script></body></html>`;
+  server.registerResource('Private draft editor launcher', draftEditorUri, {}, async () => ({contents: [{
+    uri: draftEditorUri, mimeType: 'text/html;profile=mcp-app', text: launcher,
+    _meta: {
+      ui: {prefersBorder: true, permissions: {microphone: {}}, csp: {
+        frameDomains: [contentOrigin, 'https://player.mux.com'],
+        resourceDomains: [mcpOrigin, 'https://image.mux.com'], connectDomains: []
+      }},
+      'openai/ui': {availableDisplayModes: ['inline', 'fullscreen']},
+      'openai/widgetDescription': 'Private TG draft editor with queued element changes.'
+    }
+  }]}));
   for (const resource of [
     {name:'Microsite draft preview and selectors',uri:workbenchUri,html:workbenchHtml},
     {name:'Microsite v12 preview compatibility',uri:'ui://trantergrey/microsite-workbench-v12.html',html:workbenchHtml},
@@ -27,8 +58,7 @@ export function registerWorkbench(server: McpServer, contentOrigin: string) {
   }]}));
 }
 
-export const workbenchHtml = String.raw`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TranterGrey microsites</title>
-<style>
+const editorBody = String.raw`<style>
 :root{font:15px/1.45 system-ui,sans-serif;color-scheme:light dark;--border:color-mix(in srgb,CanvasText 18%,Canvas);--muted:color-mix(in srgb,CanvasText 65%,Canvas);--soft:color-mix(in srgb,CanvasText 4%,Canvas)}*{box-sizing:border-box}body{margin:0;color:CanvasText;background:Canvas}main{padding:20px}h1{font-size:1.4rem;line-height:1.2;margin:0 0 8px}h2{font-size:1rem;line-height:1.3;margin:0 0 5px}h3{font-size:1rem;margin:0}p{margin:7px 0}button,input,textarea{font:inherit;color:CanvasText;background:Canvas;border:1px solid var(--border);border-radius:8px;padding:10px 12px;min-height:42px}button{cursor:pointer;font-weight:550}button:hover:not(:disabled){background:var(--soft)}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid CanvasText;outline-offset:3px}input,textarea{width:100%;min-width:0}textarea{min-height:84px;resize:vertical}label{display:grid;gap:6px;font-size:.9rem;font-weight:550;margin:12px 0 6px}.primary{background:#111;color:#fff;border-color:#111;min-height:46px;font-weight:650}.primary:hover:not(:disabled){background:#333}.primary.full{width:100%}.secondary{background:var(--soft)}.quiet{border-color:transparent;background:transparent;padding:5px 8px;min-height:32px;font-size:.9rem}.muted{color:var(--muted);font-size:.9rem}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.search-form{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) auto;gap:10px;align-items:end;margin:16px 0}.search-form label{margin:0}.search-form button{height:43px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}.card{min-width:0;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:Canvas}.card.selected{border:2px solid CanvasText}.card .card-body{padding:12px}.card img{display:block;width:100%;height:200px;object-fit:contain;background:var(--soft)}.card img.video{height:auto;aspect-ratio:16/9;object-fit:cover}.card .placeholder{aspect-ratio:16/9;background:var(--soft);display:grid;place-items:center;color:var(--muted)}.card h2{overflow-wrap:anywhere}.card .row{margin-top:10px}.card .row button{flex:1;min-width:0;padding:8px}.badge{font-size:.8rem;background:var(--soft);border-radius:4px;padding:3px 6px;display:inline-block;margin-top:8px}.pagination{margin:14px 0;text-align:center}.picker-footer{border-top:1px solid var(--border);margin-top:20px;padding-top:16px}.selected-list{display:grid;gap:8px;margin:12px 0;max-height:230px;overflow:auto}.picked{display:grid;grid-template-columns:54px minmax(0,1fr) auto;gap:10px;align-items:center;border:1px solid var(--border);border-radius:8px;padding:8px}.picked img{width:54px;height:34px;object-fit:cover;border-radius:4px}.picked strong{display:block;font-size:.9rem;overflow-wrap:anywhere}.picked .remove{font-size:1.2rem;line-height:1;border:0;background:transparent;min-width:34px;min-height:34px;padding:4px}.picker-footer .primary{margin-top:12px}.preview{display:block;width:100%;height:440px;border:1px solid var(--border);border-radius:8px;margin:14px 0;background:#fff}.player{width:100%;aspect-ratio:16/9;border:0;margin-top:12px}.preview-panel{margin-top:14px;padding:12px;background:var(--soft);border-radius:8px}.notice{padding:10px 12px;background:var(--soft);border-radius:8px;margin:12px 0;font-size:.9rem}.selection-label{border-left:3px solid CanvasText;padding-left:10px;margin-top:14px}.queue{margin:18px 0 0;padding:0;list-style:none;display:grid;gap:8px}.queue-item{border:1px solid var(--border);border-radius:8px;padding:12px}.queue-item strong{display:block;font-size:.9rem}.queue-item p{font-size:.95rem;white-space:pre-wrap;overflow-wrap:anywhere}.queue-item .row{justify-content:flex-end}.queue-footer{border-top:1px solid var(--border);padding-top:14px;margin-top:18px}.queue-header{display:flex;gap:10px;justify-content:space-between;align-items:center;margin-top:18px}#status:empty,#fallback:empty{display:none}#status{font-size:.9rem;color:var(--muted);margin-top:14px}#copy-prompt{white-space:pre-wrap;max-height:220px;overflow:auto;font:13px/1.5 ui-monospace,monospace}.reference{padding:12px}.reference img{margin-bottom:12px}.reference button{margin:8px 6px 0 0}@media(prefers-color-scheme:dark){.primary{background:#f2f2f2;border-color:#f2f2f2;color:#111}.primary:hover:not(:disabled){background:#ddd}}@media(max-width:540px){main{padding:14px}.search-form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.search-form button{grid-column:1/-1}.grid{grid-template-columns:1fr}.preview{height:360px}.row>button{flex:1}.queue-header{align-items:flex-start}.picked{grid-template-columns:42px minmax(0,1fr) auto}.picked img{width:42px;height:30px}}
 
 .draft-heading{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:8px}.draft-title{display:contents}.draft-heading .draft-controls{padding:0;max-width:100%}.draft-heading h1{font-size:1.1rem;margin:0}.draft-hint{font-size:.85rem;color:var(--muted);margin:4px 0 10px}.draft-workspace{position:relative;min-width:0}.draft-view .preview{height:clamp(360px,66vh,680px);margin:0}.draft-view.is-tall .preview{height:900px}.draft-view.is-fullscreen .preview{height:max(230px,calc(100dvh - 160px))}.draft-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0}.draft-controls button{font-size:.85rem;min-height:36px;padding:7px 12px}.draft-controls .primary{margin-left:auto;background:#1959bc;border-color:#1959bc;color:white}.draft-controls .primary:hover:not(:disabled){background:#134793}.editor-panel{position:absolute;z-index:2;background:Canvas;border:1px solid var(--border);border-radius:12px;padding:12px;box-shadow:0 6px 26px #0003;width:min(328px,calc(100% - 16px));max-height:calc(100% - 16px);overflow:auto;overscroll-behavior:contain}.editor-panel label{margin-top:4px}.editor-panel .selection-label{margin:0;font-size:.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.editor-panel textarea{min-height:64px}.editor-panel .row button{min-height:32px;font-size:.82rem}.draft-view details summary{cursor:pointer}.draft-view [hidden]{display:none!important}@media(max-width:600px){.draft-controls{gap:4px}.draft-controls button{padding:6px 8px}.draft-view.is-fullscreen .preview{height:max(220px,calc(100dvh - 225px))}}
@@ -39,7 +69,8 @@ export const workbenchHtml = String.raw`<!doctype html><html lang="en"><meta cha
 .attachment-options select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media(prefers-color-scheme:dark){.attachment-options{--accent:#a8caff;--tint:#202f45}}
 </style><main><div id="view"><p>Opening microsite tools…</p></div><p id="status" role="status" aria-live="polite"></p><div id="fallback"></div></main>
-<script type="module">
+`;
+const editorCode = String.raw`
 const view=document.querySelector('#view'),status=document.querySelector('#status'),fallback=document.querySelector('#fallback');
 let pending=new Map(),nextId=0,hostOrigin='*',draft=null,frame=null,channel=null,selection=null,edit=false,selectedVideos=new Map(),videoPlacement='',videoSent=false,draftStates=new Map(),refreshControls=()=>{},selectionChanged=()=>{},refreshLayout=()=>{},hostContext={displayMode:'inline',availableDisplayModes:[]},cleanupVoice=()=>{},spaceHeld=false,previewSpaceHeld=false;
 let anchorChanged=()=>{},cleanupDraft=()=>{};
@@ -430,4 +461,7 @@ async function initialize(){if(initializing)return;initializing=true;armLoading(
 addEventListener('openai:set_globals',event=>{const globals=event.detail?.globals;if(globals?.displayMode)hostContext.displayMode=globals.displayMode;refreshLayout();receive(globalsResult(globals));});
 new ResizeObserver(()=>post({method:'ui/notifications/size-changed',params:{height:Math.ceil(document.querySelector('main').getBoundingClientRect().height)}})).observe(document.querySelector('main'));
 receive(globalsResult());initialize();
-</script></html>`;
+`;
+
+export const draftEditorModule = `document.body.innerHTML = ${JSON.stringify(editorBody)};\n${editorCode}`;
+export const workbenchHtml = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TranterGrey microsites</title>${editorBody}<script type="module">${editorCode}</script></html>`;

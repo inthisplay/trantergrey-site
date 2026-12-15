@@ -1066,3 +1066,13 @@ The private draft editor reveals a Mux library search when an element change con
 ## Draft editor file drops
 
 POST to the microsite dispatcher with action request-page-changes to submit the same revision-checked attachment queue as the editor. On GET supply draftId, attachmentRequestId, attachmentPath and optional sourceOffset to read a private base64 chunk from the submitting actor’s receipt. Follow nextOffset. On save-draft, attachmentRequestId imports the requested display assets. Document references for section updates and non-PDF conversion sources stay private. Release the Pages app and both MCP and microsite-content Workers together. No migration is required.
+
+## Draft editor updates
+
+`open_page_draft` uses a stable MCP launcher. On every open it loads the current
+editor module from the TG MCP Worker with a fresh URL and a no-store response.
+The public module contains presentation code only. Private data and changes use
+the authenticated tools. Deploy the MCP Worker for editor-only releases.
+Existing personal installations should refresh tools once and reopen their draft
+to adopt the launcher. Later editor-only releases take effect on the next open.
+Changes to tool definitions or launcher permissions may require another refresh.

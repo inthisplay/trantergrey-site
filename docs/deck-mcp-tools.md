@@ -756,3 +756,13 @@ The private draft editor reveals a Mux library search when an element change con
 ## Draft editor file drops
 
 The draft workbench supports anchored file drops. request_page_changes accepts optional drop objects with a choice and files containing name and base64 content. The returned receipt contains compact file references. get_page_draft accepts attachmentRequestId, attachmentPath and sourceOffset to read original file chunks. save_page_draft accepts attachmentRequestId to import eligible receipt files together with edits. Converted PDFs can be supplied through assetEdits. These inputs use the existing scopes. Refresh plugin metadata and reopen the editor to load the file-drop workbench.
+
+## Draft editor updates
+
+`open_page_draft` uses a stable MCP launcher. On every open it loads the current
+editor module from the TG MCP Worker with a fresh URL and a no-store response.
+The public module contains presentation code only. Private data and changes use
+the authenticated tools. Deploy the MCP Worker for editor-only releases.
+Existing personal installations should refresh tools once and reopen their draft
+to adopt the launcher. Later editor-only releases take effect on the next open.
+Changes to tool definitions or launcher permissions may require another refresh.

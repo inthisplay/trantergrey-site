@@ -1,3 +1,4 @@
+import { draftEditorModule, draftEditorPath } from '../../functions/_lib/microsites/workbench-widget';
 import { cleanupMuxDownloads } from '../../functions/_lib/mux-download-retention';
 import { registerMicrositeTools } from '../../functions/_lib/microsites/mcp';
 import { micrositeEnvironment } from '../../functions/_lib/microsites/environment';
@@ -70,6 +71,16 @@ export default {
     if (!authenticationEnabled(env)) { await recordIntegrationEvent(env, 'mcp', 'configuration', 'server_error', 503); return json({ error: 'authentication_not_configured' }, 503); }
     const url = new URL(request.url);
     if (url.origin !== env.MCP_ORIGIN) return json({ error: 'invalid_host' }, 403);
+    // Public executable UI only. Drafts and preview tickets use the authenticated MCP bridge.
+    if (url.pathname === draftEditorPath && request.method === 'GET') {
+      return new Response(draftEditorModule, {headers: {
+        'Content-Type': 'text/javascript; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+        'X-Content-Type-Options': 'nosniff'
+      }});
+    }
     const origin = request.headers.get('origin');
     if (origin && origin !== env.MCP_ORIGIN && origin !== 'https://chatgpt.com') return json({ error: 'invalid_origin' }, 403);
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': origin || 'https://chatgpt.com', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, MCP-Protocol-Version', 'Access-Control-Expose-Headers': 'WWW-Authenticate', Vary: 'Origin' } });
