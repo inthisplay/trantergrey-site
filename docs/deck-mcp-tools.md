@@ -1,4 +1,4 @@
-# TranterGrey personal MCP — 42 conversation tools and 4 widget tools
+# TranterGrey personal MCP — 43 conversation tools and 4 widget tools
 
 ## Automatic download MP4s and 180-day retention
 
@@ -56,7 +56,7 @@ meeting history/transcript/summary tools. A future adapter needs a dedicated
 scope and explicit consent; tool inventory and current scopes are unchanged.
 See [meeting archive contract](internal-api.md#private-meeting-archive-session-only).
 
-The primary MCP now includes 19 microsite tools, bringing its inventory to 46.
+The primary MCP now includes 20 microsite tools, bringing its inventory to 47.
 See [the complete microsite inventory, setup and contracts](microsites.md).
 Explicit `microsites:manage` consent enables page read/publish scopes; existing
 grants retain their previous capabilities and persistent renewal. Reconnect,
@@ -737,3 +737,22 @@ a metadata refresh or reconnect for this result-handling fix.
 The read-only live smoke check prefers older public assets and tries another
 candidate only for these explicit availability codes. It still fails on access or
 backend errors, or when no candidate's live playback can be verified.
+
+## Quiet draft editing and recoverable loading
+
+`get_page_draft` and `save_page_draft` run quietly. Additive `open_page_draft`
+opens the editor once; Workbench v6 checks for saved revisions and refreshes in
+place. Initial host data and preview readiness now have watchdogs and Retry
+controls. The inventory is 47 tools (43 conversation, 4 app-only).
+
+Deploy the MCP Worker, refresh plugin metadata and start a new chat. Existing
+publishing grants need no reconnection. HTTP and website contracts are unchanged.
+See [the complete behavior and browser regression](microsites.md#quiet-draft-editing-and-recoverable-loading-december-14-2026).
+
+The v7 Pitch Page editor anchors floating change prompts and numbered queue markers to selected elements. The current editor puts preview controls in the header and Submit changes at the bottom right. See [private draft editor controls](microsites.md#floating-prompts-in-the-v7-private-draft-editor).
+
+The private draft editor reveals a Mux library search when an element change contains the word `mux` (case-insensitive). It calls `search_microsite_videos` and verifies the selected asset with `get_microsite_video` before adding its title, exact asset ID and public embed URL to the editable change request. Preview opens a single inline Mux player beneath the result. Choose verifies the asset again and adds it to the change. This editor shortcut uses the existing scoped video reads and change-list contract.
+
+## Draft editor file drops
+
+The draft workbench supports anchored file drops. request_page_changes accepts optional drop objects with a choice and files containing name and base64 content. The returned receipt contains compact file references. get_page_draft accepts attachmentRequestId, attachmentPath and sourceOffset to read original file chunks. save_page_draft accepts attachmentRequestId to import eligible receipt files together with edits. Converted PDFs can be supplied through assetEdits. These inputs use the existing scopes. Refresh plugin metadata and reopen the editor to load the file-drop workbench.

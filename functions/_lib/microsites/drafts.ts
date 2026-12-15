@@ -1,3 +1,4 @@
+import {dropSchema,prepareDrop,receiptFiles,type StoredDrop} from './drop-files';
 import { reviewImages } from './image-review';
 import {storeSourceJson,readSourceJson} from './source-storage';
 import { z } from 'zod';
@@ -8,8 +9,8 @@ import { elementsForFile } from './preview-document';
 export type DraftEnvironment = Storage & { CONTENT_ORIGIN?: string; PREVIEW_SESSION_ID?: string };
 export type DraftFile = z.infer<typeof fileSchema>;
 export type Draft = { id: string; owner: string; title: string; slug: string; revision: string; created_at: string; updated_at: string; page_id: string | null };
-export const draftSchema = publishSchema.omit({ approved: true }).extend({ files:publishSchema.shape.files.optional(), assetEdits:z.array(fileSchema.extend({ path: z.string().max(160).regex(/\.(?:jpg|jpeg|png|webp)$/i), encoding:z.literal('base64') })).min(1).max(64).optional(), edits:z.array(fileSchema.extend({encoding:z.literal('utf8').default('utf8')})).min(1).max(64).optional(), pageId: z.string().uuid().optional(), pageVersion: z.string().uuid().optional(), draftId: z.string().uuid().optional(), expectedRevision: z.string().uuid().optional() }).strict();
-export const changeItemSchema = z.object({path:z.string().min(1).max(160),elementId:z.string().regex(/^e[0-9]{1,5}$/),change:z.string().trim().min(1).max(2000)}).strict();
+export const draftSchema = publishSchema.omit({ approved: true }).extend({ attachmentRequestId:z.string().uuid().optional(), files:publishSchema.shape.files.optional(), assetEdits:z.array(fileSchema.extend({ path: z.string().max(160).regex(/\.(?:jpg|jpeg|png|webp|pdf)$/i), encoding:z.literal('base64') })).min(1).max(64).optional(), edits:z.array(fileSchema.extend({encoding:z.literal('utf8').default('utf8')})).min(1).max(64).optional(), pageId: z.string().uuid().optional(), pageVersion: z.string().uuid().optional(), draftId: z.string().uuid().optional(), expectedRevision: z.string().uuid().optional() }).strict();
+export const changeItemSchema = z.object({path:z.string().min(1).max(160),elementId:z.string().regex(/^e[0-9]{1,5}$/),change:z.string().trim().min(1).max(2000),drop:dropSchema.optional()} ).strict();
 export const changesSchema = z.object({draftId:z.string().uuid(),expectedRevision:z.string().uuid(),changes:z.array(changeItemSchema).min(1).max(10),requestId:z.string().uuid()}).strict().refine(input=>input.changes.reduce((n,item)=>n+item.change.length,0)<=8000,'Keep the batch under 8,000 characters.');
 export const changeSchema = z.object({ draftId: z.string().uuid(), expectedRevision: z.string().uuid(), path: z.string().min(1).max(160), elementId: z.string().regex(/^e[0-9]{1,5}$/), change: z.string().trim().min(1).max(2000), requestId: z.string().uuid() }).strict();
 export function permitDraft(actor: ApiActor, write = false) { if (!actor.scopes.has(write ? 'pages:publish' : 'pages:read')) throw new MicrositeError('Permission denied.'); }
@@ -34,6 +35,7 @@ export async function saveDraft(env: Storage, actor: ApiActor, raw: unknown) {
   permitDraft(actor, true); permitDraft(actor);
   const parsed = draftSchema.safeParse(raw); if (!parsed.success) throw new MicrositeError('Invalid draft input. Use a name, slug, complete file set, UUID requestId and current revision for edits.');
   const input = parsed.data;
+  if(input.attachmentRequestId&&(!input.draftId||!input.edits))throw new MicrositeError('Import submitted files together with edits to the same draft.');
   if(input.files&&(input.edits||input.assetEdits))throw new MicrositeError('Use files for complete replacement or edits for partial text changes, not both.');
   if(input.assetEdits&&!input.draftId)throw new MicrositeError('Image edits require an existing draft and current revision.');
   if(input.edits&&!input.draftId)throw new MicrositeError('Text edits require an existing draft and current revision.');
@@ -54,6 +56,15 @@ export async function saveDraft(env: Storage, actor: ApiActor, raw: unknown) {
   if(input.assetEdits&&current){const paths=new Set<string>();for(const edit of input.assetEdits){if(paths.has(edit.path)||input.edits?.some(file=>file.path===edit.path))throw new MicrositeError('Duplicate edit path.');paths.add(edit.path);}files=[...(files??current.files).filter(file=>!paths.has(file.path)),...input.assetEdits];}
   if(!files&&pageId&&!current)files=(await get(env,actor,pageId,0,input.pageVersion)).files;
   if(!files)throw new MicrositeError('Supply a complete file set, text edits for an existing draft, or pageId to copy a page.');
+  if(input.attachmentRequestId&&current){
+    const attachments=await receiptFiles(env,actor,current.id,current.revision,input.attachmentRequestId);
+    for(const attachment of attachments){
+      if(attachment.choice==='Update this section from document'||attachment.choice==='Convert to PDF'&&!attachment.path.endsWith('.pdf')||attachment.choice==='Preview and print'&&!attachment.path.endsWith('.pdf'))continue;
+      const stored=files.find(file=>file.path===attachment.path);
+      if(stored&&stored.content!==attachment.content)throw new MicrositeError('Attachment path conflicts with existing source.');
+      if(!stored)files.push({path:attachment.path,encoding:'base64',content:attachment.content});
+    }
+  }
   validateFiles(files);
   const id = current?.id ?? crypto.randomUUID(), revision = crypto.randomUUID(), now = new Date().toISOString();
   const statements = [];
@@ -124,25 +135,30 @@ export async function requestChanges(env:Storage,actor:ApiActor,raw:unknown){
   permitDraft(actor,true);
   const parsed=changesSchema.safeParse(raw);if(!parsed.success)throw new MicrositeError('Queue 1–10 element changes, at most 8,000 characters in total.');
   const input=parsed.data,digest=await hash(JSON.stringify({action:'draft_changes',input}));
-  const previous=await replay(env,actor,input.requestId,digest);if(previous)return previous;
+  const previous=await replay(env,actor,input.requestId,digest);if(previous){const {privateFiles:_,...receipt}=previous;return receipt;}
   const draft=await readDraft(env,actor,input.draftId);
   if(draft.revision!==input.expectedRevision)throw new MicrositeError('This preview is out of date. Refresh it before sending the change list.',409);
   const indexed=new Map<string,ReturnType<typeof elementsForFile>>();
-  const changes=input.changes.map(item=>{
+  if(input.changes.reduce((n,item)=>n+(item.drop?.files.reduce((sum,file)=>sum+file.content.length,0)??0),0)>11184816)throw new MicrositeError('Attachments exceed the 8 MiB change-list limit.');
+  const privateFiles:StoredDrop[]=[];
+  const changes=[];
+  for(const [index,item] of input.changes.entries()){
     const file=draft.files.find(file=>file.path===item.path&&file.encoding==='utf8'&&file.path.endsWith('.html'));
     if(!file)throw new MicrositeError('An element is not in this saved draft. Refresh the preview and select again.');
     let elements=indexed.get(file.path);if(!elements){elements=elementsForFile(file.content);indexed.set(file.path,elements);}
     const element=elements.find(element=>element.id===item.elementId);
     if(!element)throw new MicrositeError('An element is not in this saved draft. Refresh the preview and select again.');
-    return {path:item.path,element,change:item.change};
-  });
+    const files=item.drop?await prepareDrop(item.drop,index):[];
+    privateFiles.push(...files);
+    changes.push({path:item.path,element,change:item.change,...(item.drop?{choice:item.drop.choice,attachments:files.map(({content:_,choice:__,...meta})=>meta)}:{})});
+  }
   const result={changeRequestId:input.requestId,draftId:draft.id,expectedRevision:draft.revision,changes,publishApproved:false};
   try{await env.MICROSITE_DATA.batch([
     env.MICROSITE_DATA.prepare('INSERT INTO microsite_guards VALUES(?,(SELECT COUNT(*) FROM microsite_drafts d WHERE id=? AND revision=? AND NOT EXISTS (SELECT 1 FROM microsite_draft_trash t WHERE t.draft_id=d.id)))').bind(input.requestId,draft.id,draft.revision),
-    env.MICROSITE_DATA.prepare('INSERT INTO microsite_requests VALUES(?,?,?,?)').bind(actor.id,input.requestId,digest,JSON.stringify(result)),
+    env.MICROSITE_DATA.prepare('INSERT INTO microsite_requests VALUES(?,?,?,?)').bind(actor.id,input.requestId,digest,await storeSourceJson(env,privateFiles.length?{...result,privateFiles}:result)),
     env.MICROSITE_DATA.prepare('INSERT INTO microsite_audit VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),actor.id,'draft_changes',draft.id,new Date().toISOString()),
     env.MICROSITE_DATA.prepare('DELETE FROM microsite_guards WHERE id=?').bind(input.requestId),
-  ]);}catch(error){const retry=await replay(env,actor,input.requestId,digest);if(retry)return retry;throw storageFailure(error,'Draft changed while submitting. Refresh before trying again.');}
+  ]);}catch(error){const retry=await replay(env,actor,input.requestId,digest);if(retry){const {privateFiles:_,...receipt}=retry;return receipt;}throw storageFailure(error,'Draft changed while submitting. Refresh before trying again.');}
   return result;
 }
 export const draftLifecycleSchema=z.object({draftId:z.string().uuid(),expectedRevision:z.string().uuid(),requestId:z.string().uuid(),approved:z.literal(true)}).strict();

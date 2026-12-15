@@ -13,7 +13,7 @@ export const detailsSchema = manageSchema.extend({title:publishSchema.shape.titl
 type Page = { id: string; slug: string; title: string; creator: string; created_at: string; updated_at: string; revision: string; version: string; published: number };
 type File = z.infer<typeof fileSchema>;
 type Manifest = { path: string; type: string; encoding: File['encoding'] }[];
-const types: Record<string, string> = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
+const types: Record<string, string> = { pdf:'application/pdf',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
 export class MicrositeError extends Error { constructor(message:string,public status=400){super(message);} }
 export function storageFailure(error:unknown,message:string){const constraint=error instanceof Error && /(?:UNIQUE|CHECK) constraint failed/i.test(error.message);return new MicrositeError(message,constraint?409:503);}
 function fail(message: string, status=400): never { throw new MicrositeError(message,status); }

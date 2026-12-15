@@ -1,10 +1,11 @@
+import {readDropChunk} from './drop-files';
 import { listPitchTemplates, getPitchTemplate } from './templates';
 import {readMicrositeBody} from './source-storage';
 import type { AdminEnvironment } from '../admin';
 import { apiActor, apiData, apiError } from '../internal-api';
 import { get, list, mutate, MicrositeError } from './commands';
 import { micrositeEnvironment } from './environment';
-import { listDrafts, readDraft, saveDraft, previewTicket, publishDraft, manageDraft } from './drafts';
+import { listDrafts, readDraft, saveDraft, previewTicket, publishDraft, manageDraft,requestChanges } from './drafts';
 import { checkSlug } from './onboarding';
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 function offset(value:string|null){const n=Number(value??0);if(!Number.isInteger(n)||n<0||n>100000)throw new MicrositeError('Invalid pagination offset.');return n;}
@@ -23,7 +24,7 @@ export async function micrositeHttp(request:Request,environment:AdminEnvironment
       if(url.searchParams.has('slug'))return apiData(await checkSlug(env,actor,url.searchParams.get('slug')!));
       const id=url.searchParams.get('id'),draftId=url.searchParams.get('draftId');
       if(id){if(!uuid.test(id))throw new MicrositeError('Invalid page ID.');const version=url.searchParams.get('version');if(version&&!uuid.test(version))throw new MicrositeError('Invalid version ID.');return apiData(await get(env,actor,id,offset(url.searchParams.get('versionsOffset')),version??undefined));}
-      if(draftId){if(!uuid.test(draftId))throw new MicrositeError('Invalid draft ID.');return apiData({draft:await readDraft(env,actor,draftId),preview:await previewTicket(env,actor,draftId)});}
+      if(draftId){if(!uuid.test(draftId))throw new MicrositeError('Invalid draft ID.');const draft=await readDraft(env,actor,draftId);if(url.searchParams.has('attachmentRequestId'))return apiData(await readDropChunk(env,actor,draft,url.searchParams.get('attachmentRequestId')!,url.searchParams.get('attachmentPath')??'',Number(url.searchParams.get('sourceOffset')??0)));return apiData({draft,preview:await previewTicket(env,actor,draftId)});}
       const start=offset(url.searchParams.get('offset'));
       const kind=url.searchParams.get('kind');
       return apiData(kind==='drafts'||kind==='trash'?await listDrafts(env,actor,start,20,kind==='trash'):await list(env,actor,start,20));
@@ -35,6 +36,7 @@ export async function micrositeHttp(request:Request,environment:AdminEnvironment
     if(!body||typeof body!=='object'||Array.isArray(body))return apiError('invalid_json','Send a JSON object.',400);
     const {action,...input}=body;
     if(action==='trash-draft'||action==='restore-draft')return apiData(await manageDraft(env,actor,action==='trash-draft'?'trash':'restore',input));
+    if(action==='request-page-changes')return apiData(await requestChanges(env,actor,input));
     if(action==='save-draft')return apiData(await saveDraft(env,actor,input));
     if(action==='publish-draft')return apiData(await publishDraft(env,actor,input));
     if(action==='draft-from-page'){

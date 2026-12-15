@@ -100,7 +100,7 @@ Admin lifecycle actions `trash-draft` / `restore-draft` take `draftId`,
 preview revocation, audit and retry receipt commit atomically. Identical retries
 return the same receipt; conflicting IDs/revisions return 409.
 
-The primary MCP has **46 tools** (42 conversation, 4 app-only): its previous 27 plus these 19:
+The primary MCP has **47 tools** (43 conversation, 4 app-only): its previous 27 plus these 20:
 
 | Tool | Behavior |
 | --- | --- |
@@ -111,7 +111,8 @@ The primary MCP has **46 tools** (42 conversation, 4 app-only): its previous 27 
 | `publish_page` / `update_page` | Publish approved complete source |
 | `update_page_details` | Change an approved title/path; preserve source and status |
 | `unpublish_page` / `restore_page` | Disable or publish a retained version |
-| `save_page_draft` / `get_page_draft` | Private source and clickable preview |
+| `save_page_draft` / `get_page_draft` | Quiet private save / revision and bounded source reads |
+| `open_page_draft` | Explicitly open the private editor once; subsequent saves refresh it in place |
 | `list_page_drafts` | Paginated accessible drafts |
 | `publish_page_draft` | Publish the exact saved draft atomically |
 | `request_page_change` | Legacy app-only canonical element change request |
@@ -677,3 +678,73 @@ Deploy Pages, the content Worker and the primary MCP Worker together because eac
 can emit a sandboxed frame. No endpoints, tools, scopes or grants change; no plugin
 refresh or reconnect is required. Regression checks cover sandbox parity, published
 and preview link preparation, dynamic anchors and preserved local navigation.
+
+## Quiet draft editing and recoverable loading (December 14, 2026)
+
+`get_page_draft` and `save_page_draft` retain their names, inputs, revision checks,
+partial edits, retry receipts and result shape, including private preview metadata,
+but no longer advertise a UI resource/output template. Background reads, source
+chunks and saves therefore do not request new app tabs. `open_page_draft` is the
+additive, read-only editor-opening tool with the same microsite consent. Call it
+once after the first save, or on an explicit request to reopen a closed editor.
+Never call it for background reads or after each save.
+
+Workbench v6 checks the current draft every ten seconds while visible, using the
+quiet read tool, and renders a changed revision inside the existing editor. It
+preserves unsent change lists and detects stale selections. Closing the editor
+stops checks. Preview readiness and initial host data have 15-second watchdogs;
+missing data or a failed preview provides an in-place Retry control. Host calls
+time out after 25 seconds, including the OpenAI bridge. Both standard MCP
+notifications and OpenAI `toolOutput` / `toolResponseMetadata` globals, including
+late `openai:set_globals` delivery, are supported. Duplicate initial results
+do not clear queued edits. v4/v5 resource aliases serve the repaired editor;
+v2/v3 remain legacy compatibility views.
+
+Release the MCP Worker; no database migration, Pages/content Worker deployment
+or OAuth scope change is required. Refresh plugin tool metadata and start a
+new chat: an existing chat may retain the old preview-opening tool definitions.
+Existing publishing grants do not need reconnection. Automatic reuse of tabs
+opened explicitly by the host remains host-controlled; this fix removes UI
+requests from background work rather than attempting to close user tabs.
+
+Browser regression: install Playwright in an external temporary directory, then
+run `TG_PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.mjs node scripts/test-deck-mcp.mjs`.
+This opt-in Chromium test uses the production MCP/content handlers with isolated
+in-memory databases and object storage. It covers format/slug lookup, draft
+creation, three queued edit/save/refresh rounds in one tab, fixture publication
+and unpublication, both host data interfaces, missing/late data, stalled initialization and tool/follow-up calls, and preview
+retry. Chat-host routing and model generation are simulated; actual teammate
+chat acceptance remains a distinct check. The regular suite always asserts quiet
+tool metadata, scopes, revision conflicts and source preservation.
+
+December 14 release verification: primary MCP Worker version
+`d0923f09-5d55-4c09-a406-36da2b0a1ae4` (server 0.17.0) includes this fix.
+All 72 production regressions, including the opt-in real Chromium fixture
+workflow, passed; TypeScript, Worker dry-run and diff checks passed. The browser
+kept one tab through three change/save cycles and recovered in place from missing
+or late data, a stalled handshake, stalled read/follow-up requests, tool errors
+and a failed content preview. Publication/unpublication were tested only against
+isolated in-memory fixtures. Actual teammate-host tab management and generated
+page content still need acceptance in a fresh chat after metadata refresh.
+Read-only production smoke also passed: 47-tool discovery, quiet draft metadata,
+v6 recovery resource, microsite/template/gallery/Mux reads, OAuth refresh rotation
+and revocation. The smoke connection was revoked; no production business records
+were changed.
+
+## Floating prompts in the v7 private draft editor
+
+Select a page element to open a prompt at the clicked position. The prompt follows
+the element during scrolling and resizing. Add the entry to queue more changes,
+or submit the current entry directly. Select a queued element again to revise
+its prompt. Selecting another element keeps the current instruction in the queue. The ordered queue is available below the preview. The toolbar above the preview includes edit mode, Hide/Show prompts, refresh and preview controls. Submit changes sits beneath the preview at the right edge. Hold Space over the preview for temporary interaction or switch edit
+mode off for longer navigation. Closing the preview collapses it and requests
+inline mode when expanded. Submitting sends one private change request through
+the existing MCP flow. No permission or publication changes are involved.
+
+The private draft editor reveals a Mux library search when an element change contains the word `mux` (case-insensitive). It calls `search_microsite_videos` and verifies the selected asset with `get_microsite_video` before adding its title, exact asset ID and public embed URL to the editable change request. Preview opens a single inline Mux player beneath the result. Choose verifies the asset again and adds it to the change. This editor shortcut uses the existing scoped video reads and change-list contract.
+
+## Draft editor file drops
+
+In edit mode, drop files on an element, choose their presentation, optionally describe the change, and submit the queue. One photo offers text wrapping, placement above or below, and a thumbnail popup. Multiple photos offer a thumbnail popup gallery, captioned medium images, a full-width carousel or a custom layout. A document offers a section update, download button, preview and print, or conversion to PDF. The editor accepts JPEG, PNG and WebP photos and one PDF, DOCX or TXT document per drop. The existing bundle limits apply (1 MiB per prepared file, 8 MiB total). Larger photos are resized in the browser. Files stay in the editor until submission. The assistant uses the original document for content or conversion, or imports the requested display assets with the revision-checked save. Public image review still applies.
+
+The anchored prompt also accepts drops directly and includes **Choose files…**. The picker uses the same placement and queue as a page drop. The prompt identifies unsupported files or a drop with no readable files.

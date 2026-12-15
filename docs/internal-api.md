@@ -1050,3 +1050,19 @@ cached search playback metadata. Expected availability errors include widget-onl
 `previewError.code` metadata (see [preview readiness errors](deck-mcp-tools.md#preview-readiness-errors)).
 REST metadata, public website playback, authorization and visibility are unchanged;
 no additional HTTP endpoint or scope is introduced.
+
+## Quiet MCP microsite editing
+
+MCP draft reads/saves no longer request a UI tab; additive `open_page_draft` opens
+the editor explicitly. This changes MCP presentation only. Website and scoped
+HTTP draft read/save/preview endpoints continue to use the same shared commands,
+permissions, partial edits and revision/retry checks. No HTTP endpoint, scope,
+database migration or Pages deployment is required. See
+[quiet editing and loading recovery](microsites.md#quiet-draft-editing-and-recoverable-loading-december-14-2026)
+for the host behavior, test coverage and metadata refresh requirement.
+
+The private draft editor reveals a Mux library search when an element change contains the word `mux` (case-insensitive). It calls `search_microsite_videos` and verifies the selected asset with `get_microsite_video` before adding its title, exact asset ID and public embed URL to the editable change request. Preview opens a single inline Mux player beneath the result. Choose verifies the asset again and adds it to the change. This editor shortcut uses the existing scoped video reads and change-list contract.
+
+## Draft editor file drops
+
+POST to the microsite dispatcher with action request-page-changes to submit the same revision-checked attachment queue as the editor. On GET supply draftId, attachmentRequestId, attachmentPath and optional sourceOffset to read a private base64 chunk from the submitting actor’s receipt. Follow nextOffset. On save-draft, attachmentRequestId imports the requested display assets. Document references for section updates and non-PDF conversion sources stay private. Release the Pages app and both MCP and microsite-content Workers together. No migration is required.

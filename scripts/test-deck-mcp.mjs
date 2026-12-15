@@ -140,13 +140,13 @@ test('separate consent tabs survive retries and clear only their own cookie', as
   assert.equal((await submit(first, first.cookie)).status, 400);
 });
 
-test('real MCP client discovers 46 tools and creates one audited card across retries', async t => {
+test('real MCP client discovers 47 tools and creates one audited card across retries', async t => {
   const f = fixture(t); const { access } = await f.token();
   const client = new Client({ name: 'deck-test', version: '1.0' });
   const transport = new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${access}` } }, fetch: (url, options) => f.fetch(url, options) });
   await client.connect(transport);
   try {
-    const tools = await client.listTools(); assert.equal(tools.tools.length, 46); assert.equal(new Set(tools.tools.map(x => x.name)).size, 46); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
+    const tools = await client.listTools(); assert.equal(tools.tools.length, 47); assert.equal(new Set(tools.tools.map(x => x.name)).size, 47); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
     const widgetUri = tools.tools.find(tool => tool.name === 'get_deck_card')._meta.ui.resourceUri;
     assert.equal(tools.tools.find(tool => tool.name === 'get_video')._meta.ui.resourceUri, widgetUri);
     assert.deepEqual(tools.tools.find(tool => tool.name === 'load_video_preview')._meta.ui.visibility, ['app']);
@@ -1072,14 +1072,14 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  const f=fixture(t);
  const connect=async(scope)=>{const tokens=await f.token(undefined,scope);const client=new Client({name:'microsite-release',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());return {client,tokens,call:async(name,args={})=>client.callTool({name,arguments:args})};};
  const old=await connect('tg:personal');
- const deniedTools=[['list_pitch_templates',{}],['get_pitch_template',{templateId:'timeline'}],['check_page_slug',{slug:'tg-grey-test'}],['get_design_options',{}],['list_pages',{}],['search_microsite_videos',{}],['save_page_draft',{title:'Denied',slug:'denied',files:[{path:'index.html',content:'<h1>No consent</h1>'}],requestId:crypto.randomUUID()}]];
+ const deniedTools=[['list_pitch_templates',{}],['get_pitch_template',{templateId:'timeline'}],['get_page_draft',{draftId:crypto.randomUUID()}],['open_page_draft',{draftId:crypto.randomUUID()}],['check_page_slug',{slug:'tg-grey-test'}],['get_design_options',{}],['list_pages',{}],['search_microsite_videos',{}],['save_page_draft',{title:'Denied',slug:'denied',files:[{path:'index.html',content:'<h1>No consent</h1>'}],requestId:crypto.randomUUID()}]];
  for(const [name,args] of deniedTools){const denied=await old.call(name,args);assert.equal(denied.isError,true);assert.match(denied.content[0].text,/Reconnect TranterGrey/);const challenge=denied._meta['mcp/www_authenticate'][0];assert.match(challenge,/error="insufficient_scope"/);assert.match(challenge,/error_description="[^"]+"/);assert.match(challenge,/scope="tg:personal microsites:manage"/);assert.ok(challenge.includes(f.env.MCP_ORIGIN+'/.well-known/oauth-protected-resource'));}
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_drafts').get().n,0);
  assert.equal((await old.call('list_deck_columns')).isError,undefined);
  const stored=f.auth.prepare("SELECT data FROM oauth_records WHERE kind='session'").get();assert.equal(JSON.parse(stored.data).scope,'tg:personal');
- const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,46);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
+ const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,47);for(const name of ['get_page_draft','save_page_draft']){const tool=tools.find(x=>x.name===name);assert.equal(tool._meta.ui,undefined);assert.equal(tool._meta['openai/outputTemplate'],undefined);}assert.match(tools.find(x=>x.name==='open_page_draft')._meta.ui.resourceUri,/v13/);assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
  for(const name of ['check_page_slug','get_design_options','publish_page','list_pages','list_page_drafts','save_page_draft']) { const description=tools.find(tool=>tool.name===name).description; for(const term of ['Pitch Pages','pitch','proposal','microsite']) assert.ok(description.includes(term),name+' exposes '+term+' terminology'); }
- for(const version of ['v2','v3','v4','v5']) {
+ for(const version of ['v2','v3','v4','v5','v6','v7','v8','v9','v10','v11','v12','v13']) {
    const resource=await a.client.readResource({uri:'ui://trantergrey/microsite-workbench-'+version+'.html'});
    const markup=resource.contents[0].text;
    assert.ok(markup.includes("setAttribute('sandbox','allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox')"),version+' retains the content origin for nested players');
@@ -1141,12 +1141,20 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM production_cards').get().n,0);
 });
 
+function createPitchVideoTables(db){
+ db.exec(`CREATE TABLE mux_asset_metadata(asset_id TEXT,client TEXT,title TEXT,tags TEXT,status TEXT,thumbnail_time REAL,downloads_enabled INTEGER);
+  CREATE TABLE mux_video_projects(value TEXT,updated_at TEXT);
+  CREATE TABLE mux_video_collections(value TEXT,updated_at TEXT);
+  CREATE TABLE archive_imports(asset_id TEXT,vimeo_id TEXT,upload_id TEXT);
+  CREATE TABLE archive_videos(vimeo_id TEXT,title TEXT,created_at TEXT,client TEXT,folder TEXT);`);
+}
+
 test('microsite drafts preserve linked URLs; pagination and private Mux exclusions',async t=>{
  const f=fixture(t);const tok=await f.token(undefined,'tg:personal microsites:manage');
  const client=new Client({name:'microsite-validation',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tok.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());const call=(name,args={})=>client.callTool({name,arguments:args});
- const result=await call('get_design_options');assert.equal(result.content.filter(x=>x.type==='image').length,5);const uri=(await client.listTools()).tools.find(t=>t.name==='get_design_options')._meta.ui.resourceUri;assert.match(uri,/v5/);const permissionResource=await client.readResource({uri});assert.deepEqual(permissionResource.contents[0]._meta.ui.permissions,{microphone:{}});const v4Resource=await client.readResource({uri:'ui://trantergrey/microsite-workbench-v4.html'});assert.deepEqual(v4Resource.contents[0]._meta.ui.permissions,{microphone:{}});const previous=await client.readResource({uri:'ui://trantergrey/microsite-workbench-v3.html'});assert.equal(previous.contents[0]._meta.ui.permissions,undefined);
+ const result=await call('get_design_options');assert.equal(result.content.filter(x=>x.type==='image').length,5);const uri=(await client.listTools()).tools.find(t=>t.name==='get_design_options')._meta.ui.resourceUri;assert.match(uri,/v13/);const permissionResource=await client.readResource({uri});assert.deepEqual(permissionResource.contents[0]._meta.ui.permissions,{microphone:{}});const v4Resource=await client.readResource({uri:'ui://trantergrey/microsite-workbench-v4.html'});assert.deepEqual(v4Resource.contents[0]._meta.ui.permissions,{microphone:{}});const previous=await client.readResource({uri:'ui://trantergrey/microsite-workbench-v3.html'});assert.equal(previous.contents[0]._meta.ui.permissions,undefined);
  const resource=(await client.readResource({uri})).contents[0];assert.ok(resource._meta.ui.csp.frameDomains.includes('https://content.test'));assert.doesNotThrow(()=>new Function(resource.text.split('<script type="module">')[1].split('</script>')[0]));
- f.db.exec(`CREATE TABLE mux_asset_metadata(asset_id TEXT,client TEXT,title TEXT,tags TEXT,status TEXT,thumbnail_time REAL,downloads_enabled INTEGER);CREATE TABLE mux_video_projects(value TEXT,updated_at TEXT);CREATE TABLE mux_video_collections(value TEXT,updated_at TEXT);CREATE TABLE archive_imports(asset_id TEXT,vimeo_id TEXT,upload_id TEXT);CREATE TABLE archive_videos(vimeo_id TEXT,title TEXT,created_at TEXT,client TEXT,folder TEXT);`);
+ createPitchVideoTables(f.db);
  f.db.prepare('INSERT INTO mux_library_snapshot_state VALUES(?,?,?)').run('library','fixture',new Date().toISOString());
  const video=(id,policy)=>({id,title:id,status:'ready',createdAt:'2026-11-01',duration:30,playbackId:'play'+id,playbackPolicy:policy,thumbnailUrl:null,maxResolution:'1080p',staticRenditions:[]});
  for(const [id,policy] of [['publicFixture','public'],['privateFixture','signed']])f.db.prepare('INSERT INTO mux_library_assets(asset_id,refresh_id,value,refreshed_at) VALUES(?,?,?,?)').run(id,'fixture',JSON.stringify(video(id,policy)),'now');
@@ -1192,6 +1200,20 @@ test('queued microsite changes validate all elements atomically and keep one ret
  assert.equal((await call('request_page_changes',{...input,requestId:crypto.randomUUID(),expectedRevision:crypto.randomUUID()})).isError,true);
  assert.equal((await call('request_page_changes',{...input,requestId:crypto.randomUUID(),changes:Array.from({length:9},()=>({...input.changes[0],change:'x'.repeat(1000)}))})).isError,true);
  const source=(await call('get_page_draft',{draftId:draft.id,sourcePath:'index.html'})).structuredContent.draft;assert.equal(source.revision,draft.revision);assert.equal(source.source.content,'<h1>Original headline</h1><p>Original copy</p><button>Original CTA</button>');assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n,0);
+ const conversion={...input,requestId:crypto.randomUUID(),changes:[{...input.changes[0],drop:{choice:'Convert to PDF',files:[{name:'brief.txt',content:Buffer.from('Meeting brief').toString('base64')}]}}]};
+ const conversionReceipt=(await call('request_page_changes',conversion)).structuredContent.request;
+ assert.deepEqual((await call('request_page_changes',conversion)).structuredContent.request,conversionReceipt);
+ assert.equal(conversionReceipt.privateFiles,undefined);
+ const filePath=conversionReceipt.changes[0].attachments[0].path;
+ const original=(await call('get_page_draft',{draftId:draft.id,attachmentRequestId:conversion.requestId,attachmentPath:filePath})).structuredContent.attachment;
+ assert.equal(Buffer.from(original.content,'base64').toString(),'Meeting brief');
+ const pdfBody=process.env.TG_CONVERTED_PDF_FIXTURE?await readFile(process.env.TG_CONVERTED_PDF_FIXTURE):Buffer.from('%PDF-1.4\n% fixture\n%%EOF');
+ const converted=await call('save_page_draft',{draftId:draft.id,expectedRevision:draft.revision,attachmentRequestId:conversion.requestId,title:draft.title,slug:draft.slug,edits:[{path:'index.html',content:'<a href="brief.pdf" target="_blank">Preview and print</a>'}],assetEdits:[{path:'brief.pdf',content:pdfBody.toString('base64'),encoding:'base64'}],requestId:crypto.randomUUID()});
+ assert.ok(!converted.isError);assert.deepEqual(converted.structuredContent.draft.fileManifest.map(file=>file.path).sort(),['brief.pdf','index.html']);
+ const previewUrl=new URL(converted._meta.preview.url);previewUrl.searchParams.set('path','brief.pdf');
+ const env={MICROSITE_DATA:f.env.MICROSITE_DATA,MICROSITE_FILES:f.env.MICROSITE_FILES,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
+ const pdf=await contentWorker.fetch(new Request(previewUrl),env);assert.equal(pdf.status,200);assert.equal(pdf.headers.get('content-type'),'application/pdf');assert.match(pdf.headers.get('content-disposition'),/^inline/);assert.deepEqual(Buffer.from(await pdf.arrayBuffer()),pdfBody);
+ assert.ok((await call('get_page_draft',{draftId:draft.id,attachmentRequestId:conversion.requestId,attachmentPath:filePath})).isError);
  const legacy=await client.readResource({uri:'ui://trantergrey/microsite-workbench-v2.html'});assert.equal(legacy.contents[0].mimeType,'text/html;profile=mcp-app');
 });
 
@@ -1429,4 +1451,17 @@ test('Pitch links escape embedding safely while local pages and fragments stay l
  let rel=[];const dynamic={target:'_self',getAttribute:()=> 'https://example.com/new',relList:{add(...values){rel=values;}}};
  handler({target:{closest:()=>dynamic}});assert.equal(dynamic.target,'_blank');assert.deepEqual(rel,['noopener','noreferrer']);
  const local={target:'_self',getAttribute:()=> '#section',relList:{add(){throw Error('Must preserve local navigation');}}};handler({target:{closest:()=>local}});assert.equal(local.target,'_self');
+});
+
+test('microsite browser workflow keeps one tab through edits, globals delivery, loading failures and retries', {skip:!process.env.TG_PLAYWRIGHT_MODULE}, async t=>{
+ const f=fixture(t),tokens=await f.token(undefined,'tg:personal microsites:manage');
+ const client=new Client({name:'microsite-browser-qa',version:'1'});await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+tokens.access}},fetch:(url,options)=>f.fetch(url,options)}));t.after(()=>client.close());
+ const call=(name,args={})=>client.callTool({name,arguments:args});const tools=(await client.listTools()).tools;
+ createPitchVideoTables(f.db);
+ f.db.prepare('INSERT INTO mux_library_snapshot_state VALUES(?,?,?)').run('library','browser',new Date().toISOString());
+ const clip={id:'browserClip',title:'Browser clip',status:'ready',createdAt:'2026-11-01',playbackId:'playBrowser',playbackPolicy:'public',staticRenditions:[]};
+ f.db.prepare('INSERT INTO mux_library_assets(asset_id,refresh_id,value,refreshed_at) VALUES(?,?,?,?)').run(clip.id,'browser',JSON.stringify(clip),'now');
+ const {micrositeBrowserQA}=await import('./lib/microsite-browser-qa.mjs');
+ const environment={MICROSITE_DATA:f.env.MICROSITE_DATA,MICROSITE_FILES:f.env.MICROSITE_FILES,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
+ await micrositeBrowserQA(t,{client,call,tools,contentFetch:request=>contentWorker.fetch(request,environment),pageCount:()=>f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n});
 });

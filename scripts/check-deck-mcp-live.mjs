@@ -32,7 +32,9 @@ const access_token=renewed.access_token;console.log('Refresh token issued and ro
 const client=new Client({name:'tg-owner-readonly-smoke',version:'0.2.0'});
 try {
   await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${access_token}`}}}));
-  const {tools}=await client.listTools();assert.equal(tools.length,46);console.log('Discovered 46 authenticated tools.');
+  const {tools}=await client.listTools();assert.equal(tools.length,47);console.log('Discovered 47 authenticated tools.');
+  for(const name of ['get_page_draft','save_page_draft']) {const tool=tools.find(t=>t.name===name);assert.equal(tool._meta.ui,undefined);assert.equal(tool._meta['openai/outputTemplate'],undefined);}
+  const editorUri=tools.find(t=>t.name==='open_page_draft')._meta.ui.resourceUri;assert.match(editorUri,/v13/);const editorMarkup=(await client.readResource({uri:editorUri})).contents[0].text;assert.ok(editorMarkup.includes('function globalsResult'));assert.ok(editorMarkup.includes('Retry preview'));assert.ok(editorMarkup.includes('Find a Mux video'));assert.ok(editorMarkup.includes('Close preview of '));assert.ok(editorMarkup.includes('draft-controls draft-submit'));assert.ok(editorMarkup.includes('Convert to PDF'));assert.ok(editorMarkup.includes('Choose files…'));assert.ok(editorMarkup.includes('attachment-options'));console.log('Quiet draft tool metadata and v13 file-drop controls editor resource: passed.');
   for(const name of ['check_page_slug','get_design_options','publish_page','list_pages','list_page_drafts','save_page_draft']) for(const term of ['Pitch Pages','pitch','proposal']) assert.ok(tools.find(tool=>tool.name===name).description.includes(term),name+' exposes '+term+' terminology');
   const widgetUri=tools.find(tool=>tool.name==='get_deck_card')._meta.ui.resourceUri;
   assert.equal(tools.find(tool=>tool.name==='get_video')._meta.ui.resourceUri,widgetUri);
