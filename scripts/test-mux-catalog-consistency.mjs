@@ -13,7 +13,7 @@ const library = await import(pathToFileURL(join(dir, '_lib/mux-library.js')));
 const route = await import(pathToFileURL(join(dir, 'api/mux/library.js')));
 const state = await import(pathToFileURL(join(dir, '_lib/mux-state.js')));
 after(() => rm(dir, { recursive: true, force: true }));
-const migrations = await Promise.all(['0018_mux_library_snapshot', '0019_mux_library_browse_index', '0058_media_safety', '0064_mux_catalog_consistency'].map(name => readFile(`migrations/${name}.sql`, 'utf8')));
+const migrations = await Promise.all(['0018_mux_library_snapshot', '0019_mux_library_browse_index', '0058_media_safety', '0064_mux_catalog_consistency', '0073_mux_short_url_assignments'].map(name => readFile(`migrations/${name}.sql`, 'utf8')));
 function fixture(t) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
@@ -172,6 +172,9 @@ test('a refresh retries when a save invalidates its input revision', async t => 
   });
   const result = await library.refreshMuxLibraryCatalog(f.env);
   assert.equal(result.refreshing, false);
+  const repaired = f.db.prepare('SELECT slug FROM mux_video_projects').get().slug;
+  assert.match(repaired, /^[A-Za-z0-9]{4}$/);
+  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_short_url_assignments').get().n, 1);
   assert.equal(f.calls(), 3, 'one initial scan and two attempts for the racing refresh');
   assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).assets[0].title, 'Saved while refreshing');
 });

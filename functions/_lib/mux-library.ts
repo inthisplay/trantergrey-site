@@ -4,7 +4,7 @@ import { matchMuxAssetsToVimeo, type MatchedMuxLibraryAsset, type VimeoMatchCand
 import { createMuxSearch } from '../../lib/mux-search';
 import type { AdminEnvironment } from './admin';
 import { getMuxLibraryAssets, MuxCatalogChanged, muxThumbnailUrl } from './mux';
-import { readMuxMetadata, readVideoProjectStore } from './mux-state';
+import { assignShortVideoUrls, readMuxMetadata, readVideoProjectStore } from './mux-state';
 import type { VideoProject, VideoProjectCollection } from '../../lib/video-projects-shared';
 import publishedLibrarySeed from '../../lib/published-vimeo-library.json';
 
@@ -229,7 +229,10 @@ export async function refreshMuxLibraryCatalog(env: AdminEnvironment) {
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        await getMuxLibraryAssets(env, { forceRefresh: true, requirePublication: true });
+        const assets = await getMuxLibraryAssets(env, { forceRefresh: true, requirePublication: true });
+        // Repair imported/abandoned-upload pages in the write lifecycle, never
+        // as a side effect of scoped API/MCP catalog reads.
+        await assignShortVideoUrls(env, assets);
         break;
       } catch (error) {
         if (!(error instanceof MuxCatalogChanged) || attempt === 2) throw error;

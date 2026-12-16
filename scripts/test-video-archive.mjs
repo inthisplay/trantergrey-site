@@ -38,9 +38,9 @@ test('saved IDs survive rename; missing links are not silently rematched; explic
 });
 async function fixture() {
  const db=new DatabaseSync(':memory:');
- for(const name of ['0005_mux_library.sql','0018_mux_library_snapshot.sql','0019_mux_library_browse_index.sql','0046_video_archive.sql','0047_archive_clients.sql'])db.exec(await readFile('migrations/'+name,'utf8'));
+ for(const name of ['0005_mux_library.sql','0018_mux_library_snapshot.sql','0019_mux_library_browse_index.sql','0046_video_archive.sql','0047_archive_clients.sql','0073_mux_short_url_assignments.sql'])db.exec(await readFile('migrations/'+name,'utf8'));
  db.exec("CREATE TABLE client_directory(name TEXT); INSERT INTO client_directory VALUES('Client'); CREATE TABLE admin_sessions(id TEXT,user_name TEXT,user_email TEXT,expires_at TEXT); INSERT INTO admin_sessions VALUES('test','Team','team@trantergrey.com','9999'); CREATE TABLE client_drive_connection(id TEXT,refresh_cipher TEXT,account_email TEXT,drive_id TEXT,updated_at TEXT,needs_reconnect INTEGER);");
- for(const name of ['0061_resource_retention.sql','0062_archive_revision.sql'])db.exec(await readFile('migrations/'+name,'utf8'));
+ for(const name of ['0058_media_safety.sql','0061_resource_retention.sql','0062_archive_revision.sql','0064_mux_catalog_consistency.sql'])db.exec(await readFile('migrations/'+name,'utf8'));
  const env={ARCHIVE_WORKER_SECRET:'worker-secret'.repeat(4),ADMIN_PASSWORD:'fixture',MUX_TOKEN_ID:'mux',MUX_TOKEN_SECRET:'mux-secret',GOOGLE_CLIENT_ID:'google',GOOGLE_CLIENT_SECRET:'google-secret',GOOGLE_DRIVE_ENCRYPTION_KEY:'12'.repeat(32),GOOGLE_DRIVE_ID:'shared',TG_DATA:{prepare(sql){let args=[];return {bind(...values){args=values;return this;},async first(){return db.prepare(sql).get(...args)||null;},async all(){return {results:db.prepare(sql).all(...args)};},async run(){return db.prepare(sql).run(...args);}};},async batch(statements){const results=[];db.exec('BEGIN');try{for(const s of statements)results.push(await s.run());db.exec('COMMIT');return results;}catch(e){db.exec('ROLLBACK');throw e;}}}};
  const cipher=await modules.oauth.encryptDriveSecret(env,'refresh');db.prepare('INSERT INTO client_drive_connection VALUES(?,?,?,?,?,0)').run('organization',cipher,'owner@trantergrey.com','shared','now');
  const v=video();db.prepare('INSERT INTO archive_videos(vimeo_id,title,folder,client,created_at,duration,imported_at) VALUES(?,?,?,?,?,?,?)').run(v.vimeo_id,v.title,v.folder,v.client,v.created_at,v.duration,'now');
@@ -64,7 +64,8 @@ async function fixture() {
    if(url.pathname.endsWith('/uploads')&&init.method==='POST'){creates++;cancelled=false;const body=JSON.parse(init.body);assert.deepEqual(body.new_asset_settings.playback_policies,['public']);assert.equal(body.new_asset_settings.meta.external_id,'12345678');return Response.json({data:{id:'upload1',url:'https://storage.googleapis.com/archive-test'}});}
    if(url.pathname.endsWith('/uploads/upload1/cancel')){assert.equal(init.method,'PUT');if(cancelFails)return Response.json({error:{message:'Cancellation unavailable'}},{status:503});cancelled=true;transferred=0;return Response.json({data:{id:'upload1',status:'cancelled'}});}
    if(url.pathname.endsWith('/uploads/upload1')){const complete=transferred===Number(records.get('file').size);return Response.json({data:{id:'upload1',status:complete?'asset_created':cancelled?'cancelled':'waiting',...(complete?{asset_id:'asset1'}:{})}});}
-   if(url.pathname.endsWith('/assets/asset1'))return Response.json({data:{id:'asset1',status:ready?'ready':'preparing',meta:{external_id:'12345678'},playback_ids:[{id:'public1',policy:'public'}]}});
+   if(url.pathname.endsWith('/assets/existing1'))return Response.json({data:existing[0]});
+  if(url.pathname.endsWith('/assets/asset1'))return Response.json({data:{id:'asset1',status:ready?'ready':'preparing',meta:{external_id:'12345678'},playback_ids:[{id:'public1',policy:'public'}]}});
   }
   if(url.hostname==='storage.googleapis.com') {
    const range=init.headers['Content-Range'];
@@ -108,8 +109,10 @@ test('duplicate requests share a job, lost responses reconcile, and ready import
   job=f.db.prepare('SELECT * FROM archive_imports').get();assert.equal(job.state,'processing');assert.equal(f.creates,1);
   f.ready=true;f.db.exec('UPDATE archive_imports SET next_attempt_at=NULL');await modules.core.archiveWorkerStep(f.env);
   job=f.db.prepare('SELECT * FROM archive_imports').get();assert.equal(job.state,'ready');assert.equal(job.upload_cipher,null);
+  assert.match(f.db.prepare('SELECT slug FROM mux_video_projects').get().slug,/^[A-Za-z0-9]{4}$/);
+  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_short_url_assignments').get().n,1);
   const metadata=f.db.prepare('SELECT * FROM mux_asset_metadata').get();assert.equal(metadata.status,'unreviewed');assert.equal(metadata.title,'Chosen title');
-  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_video_projects').get().n,0);
+  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_video_projects').get().n,1);
  }finally{f.restore();}
 });
 test('file version changes stop transfer and existing Mux IDs do not create uploads',async()=>{

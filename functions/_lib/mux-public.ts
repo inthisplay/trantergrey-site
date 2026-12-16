@@ -15,6 +15,7 @@ function publicVariant(asset: Awaited<ReturnType<typeof getMuxWatchAsset>>, labe
 export async function publicWatchData(env: AdminEnvironment, slug: string) {
   const [store, metadata] = await Promise.all([readVideoProjectStore(env), readMuxMetadata(env)]);
   const project = store.projects.find((item) => item.slug === slug || item.legacySlugs?.includes(slug));
+  const shareSlug = project?.slug || store.projects.find(item => item.variants.some(variant => variant.assetId === slug))?.slug || slug;
   if (project) {
     const assets = await Promise.all(project.variants.map((variant) => getMuxWatchAsset(env, variant.assetId).catch(() => null)));
     const variants = assets.flatMap((asset, index) => asset ? [publicVariant(asset, project.variants[index].label, metadata)].filter((item): item is PublicVariant => Boolean(item)) : []);
@@ -23,7 +24,7 @@ export async function publicWatchData(env: AdminEnvironment, slug: string) {
     const client = await publicProjectClient(env, project).catch(() => project.client);
     const unbrandedPublicPage = variants.length > 0 || project.unbrandedPublicPage === true;
     const logoKey = await clientPublicLogo(env, {...project, client, unbrandedPublicPage}).catch(() => null);
-    return { pending: assets.some(asset => asset?.status === 'preparing'), clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(project.slug)}/logo` : null, title: project.title, client, description: project.description, unbrandedPublicPage, variants, collections: store.collections.filter((collection) => project.collectionIds.includes(collection.id)) };
+    return { shareSlug, pending: assets.some(asset => asset?.status === 'preparing'), clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(project.slug)}/logo` : null, title: project.title, client, description: project.description, unbrandedPublicPage, variants, collections: store.collections.filter((collection) => project.collectionIds.includes(collection.id)) };
   }
   if (!/^[A-Za-z0-9]+$/.test(slug)) return null;
   const asset = await getMuxWatchAsset(env, slug).catch(() => null); if (!asset) return null;
@@ -31,7 +32,7 @@ export async function publicWatchData(env: AdminEnvironment, slug: string) {
   if (asset.playbackPolicy !== 'public') return null;
   const client = await publicProjectClient(env, { client: saved?.client || null, variants: [{assetId:asset.id}] }).catch(() => saved?.client || null);
   const logoKey = variant ? await clientPublicLogo(env, { client, unbrandedPublicPage: true }).catch(() => null) : null;
-  return { pending: asset.status === 'preparing', clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(asset.id)}/logo` : null, title: saved?.title || asset.title, client: client || '', description: '', unbrandedPublicPage: Boolean(variant), variants: variant ? [variant] : [], collections: [] };
+  return { shareSlug, pending: asset.status === 'preparing', clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(asset.id)}/logo` : null, title: saved?.title || asset.title, client: client || '', description: '', unbrandedPublicPage: Boolean(variant), variants: variant ? [variant] : [], collections: [] };
 }
 
 export async function publicCollectionData(env: AdminEnvironment, slug: string) {

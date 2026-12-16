@@ -1,6 +1,7 @@
 'use client';
 
 import { excludeDeletedMuxAssets, requestMuxLibraryRefresh, restoreMuxLibraryPages } from '@/lib/mux-library-refresh';
+import { copyMuxShareUrl } from '@/lib/mux-share-url';
 import type { MuxDeckGroup, UploadDeckVideo } from '@/lib/mux-deck-comment';
 import { MuxDeckBadge } from './MuxDeckBadge';
 import { MuxUploadDeckPicker } from './MuxUploadDeckPicker';
@@ -1035,19 +1036,14 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     return `${publicPageBase}/${projectByAssetId.get(asset.id)?.slug ?? asset.id}`;
   }
 
-  function sharePath(asset: MatchedMuxLibraryAsset) {
-    return `/watch/${projectByAssetId.get(asset.id)?.slug ?? asset.id}`;
-  }
-
   async function copyPublicUrl(asset: MatchedMuxLibraryAsset, unbranded = false) {
-    const publicUrl = new URL(unbranded ? sharePath(asset).replace('/watch/', '/watch/u/') : sharePath(asset), window.location.origin).toString();
     try {
-      await navigator.clipboard.writeText(publicUrl);
+      await copyMuxShareUrl(asset.id, projectByAssetId.get(asset.id)?.slug, unbranded);
       setCopiedAssetId(unbranded ? 'unbranded-' + asset.id : asset.id);
       setWorkspaceMessage(`Copied the ${unbranded ? 'unbranded' : 'public'} URL for “${asset.title}.”`);
       window.setTimeout(() => setCopiedAssetId((current) => current === (unbranded ? 'unbranded-' + asset.id : asset.id) ? '' : current), 1800);
-    } catch {
-      setWorkspaceMessage('That URL could not be copied. Open the public page and copy it from the address bar.');
+    } catch (error) {
+      setWorkspaceMessage(error instanceof Error ? error.message : 'That short URL could not be copied. Please retry.');
     }
   }
 

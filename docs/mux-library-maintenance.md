@@ -250,3 +250,43 @@ the public/unbranded, catalog and MCP fixtures, TypeScript, the Worker dry run a
 `check:cloudflare-release`. Compare page and detail-request latency on several
 previously unvisited links before/after release; do not infer playback startup or
 Core Web Vitals from HTTP timings alone.
+
+## Four-character watch links for Drive imports
+
+Every ready public Drive archive import reserves a four-character video project
+slug before its import job becomes ready. This creates a share page only: it
+never publishes the video in Our Work, changes playback policy, or adds it to a
+collection. Existing-asset import recovery follows the same completion command.
+Catalog refresh/reconciliation repairs older public assets missing a page after
+the existing five-minute upload-form grace period. Scoped catalog reads remain
+read-only. Private, processing, deleted and retained replacement assets are excluded.
+
+`assignShortVideoUrls` is shared by import completion, catalog refresh and the
+session-only `POST /api/admin/video-projects/short-urls` repair endpoint. An optional
+`{assetId}` repairs that exact ready public asset immediately and returns
+`{updated,slug}`; an empty body retains the existing bulk `{updated}` contract.
+Current database ownership is checked inside each insert; page and assignment
+audit commit atomically. The asset ID is the durable retry identity for a missing
+solo page. Existing pages are preserved, concurrent edits are not overwritten,
+and shortened named URLs retain their previous slugs as aliases. Issued aliases
+remain reserved in `mux_short_url_assignments`, including after page deletion.
+
+The admin/PWA Copy URL and Unbranded URL actions repair a missing page before
+copying instead of silently using the Mux asset ID. On Safari the clipboard write
+starts during the tap while its text promise waits for repair. The Manage page
+also prepares missing links. Both URL styles use the same case-sensitive slug:
+`/watch/Ab12` and `/watch/u/Ab12`. Public watch resolution still checks playback
+visibility; recipients need no admin login. Old asset-ID links remain valid.
+
+Apply only migration `0073_mux_short_url_assignments.sql` before deploying Pages.
+Deploy the MCP Worker too for canonical short URLs when `get_video_share_link`
+is called with an asset ID or legacy slug; its schema, scopes and read-only
+annotation are unchanged. Existing API video detail reads expose the same
+canonical URL key through `project.slug`; public watch data adds `shareSlug`.
+No plugin metadata refresh or reconnection is needed. Explicit repair remains
+session-only maintenance; scoped API/MCP callers can read links but cannot run a
+bulk repair or create/rename video projects. This preserves read-only grants.
+
+Run `node scripts/test-mux-short-urls.mjs`, the archive and catalog regression
+suites, MCP regressions, TypeScript, and the Cloudflare release check. Verify
+public and unbranded links without cookies after release, plus PWA copy actions.

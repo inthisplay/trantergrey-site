@@ -93,7 +93,7 @@ export function registerTools(server: McpServer, env: TrialEnvironment, actor: A
   tool('get_video_share_link', 'Return a branded or unbranded external watch link for an exact asset ID or project slug when asked for a link or when the inline player is unavailable. For inline viewing, use get_video. Only already-public playback is shareable; this never changes video visibility. For latest VGA video, search_videos first, resolve the client and version, then request the asset link.', { assetIdOrSlug: id, unbranded: z.boolean().default(true) }, async input => {
     const data = await publicWatchData(env, input.assetIdOrSlug);
     if (!data?.variants.length) throw new ToolError('No publicly playable video found. This tool will not make a private video public.');
-    return { title: data.title, url: `${env.DECK_ORIGIN}/watch/${input.unbranded ? 'u/' : ''}${encodeURIComponent(input.assetIdOrSlug)}`, variants: data.variants.map(v => ({ assetId: v.assetId, label: v.label })), public: true };
+    return { title: data.title, url: `${env.DECK_ORIGIN}/watch/${input.unbranded ? 'u/' : ''}${encodeURIComponent(data.shareSlug)}`, variants: data.variants.map(v => ({ assetId: v.assetId, label: v.label })), public: true };
   });
   tool('list_clients', 'List Client HQ clients, IDs, archived state and open to-do counts. Resolve client names before writing; ask when multiple clients match.', {}, () => api(clientHQ, 'client-hq'));
   tool('get_client_workspace', 'Read a client workspace: to-dos, notes, item updated_at values and valid team assignee names.', { clientId: id }, input => api(clientHQ, 'client-hq', { query: { id: input.clientId } }));

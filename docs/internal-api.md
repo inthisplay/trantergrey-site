@@ -1082,3 +1082,17 @@ Changes to tool definitions or launcher permissions may require another refresh.
 Refresh announcements are MCP chat presentation. The Worker adds the notice to a tool result
 and records delivery in MCP_AUTH. The admin website and scoped HTTP API require no changes.
 See [team refresh announcements](deck-mcp-tools.md#team-refresh-announcements) for the release procedure.
+
+## Canonical four-character video share links
+
+Drive import completion and catalog reconciliation now reserve missing short
+watch pages without publishing videos in Our Work or changing playback policy.
+Existing `GET /videos/:assetId` exposes the canonical key in `project.slug`;
+public watch data adds `shareSlug`. Catalog/API reads do not create pages.
+Admin/PWA copy actions can use session-only
+`POST /api/admin/video-projects/short-urls` with `{assetId}` to repair a missing
+page and receive `{updated,slug}`. Empty-body bulk repair remains supported.
+This maintenance operation is intentionally unavailable to scoped read grants.
+Apply migration 0073 and deploy Pages, and deploy MCP for canonical share-link
+selection. Tools/scopes and renewal behavior do not change. See
+[assignment, retry and release details](mux-library-maintenance.md#four-character-watch-links-for-drive-imports).

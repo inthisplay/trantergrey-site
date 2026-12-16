@@ -257,27 +257,52 @@ export async function updateVideoProject(env: AdminEnvironment, rawId: unknown, 
   return project;
 }
 
-export async function assignShortVideoUrls(env: AdminEnvironment, assets: MuxLibraryAsset[]) {
+export async function assignShortVideoUrls(env: AdminEnvironment, assets: MuxLibraryAsset[], options: { actor?: string; includeRecent?: boolean } = {}) {
   const [store, metadata] = await Promise.all([readVideoProjectStore(env), readMuxMetadata(env)]);
-  const used = new Set(store.projects.map((item) => item.slug));
+  const issued = await env.TG_DATA.prepare('SELECT slug FROM mux_short_url_assignments').all<{ slug: string }>();
+  const used = new Set([...store.projects.flatMap((item) => [item.slug, ...(item.legacySlugs ?? [])]), ...issued.results.map(item => item.slug)]);
   const now = new Date().toISOString();
-  const updates: VideoProject[] = [];
+  const updates: Array<{ project: VideoProject; previous?: VideoProject; assetId?: string }> = [];
+  const candidateIds = new Set(assets.map(asset => asset.id));
   const assigned = new Set(store.projects.flatMap((item) => item.variants.map((variant) => variant.assetId)));
   for (const project of store.projects) {
+    if (!project.variants.some(variant => candidateIds.has(variant.assetId))) continue;
     if (/^[A-Za-z0-9]{4}$/.test(project.slug)) continue;
     const slug = shortVideoSlug(used); used.add(slug);
-    updates.push({ ...project, slug, legacySlugs: [...new Set([...(project.legacySlugs ?? []), project.slug])], updatedAt: now });
+    updates.push({ project: { ...project, slug, legacySlugs: [...new Set([...(project.legacySlugs ?? []), project.slug])], updatedAt: now }, previous: project });
   }
   const uploadGracePeriod = Date.now() - 5 * 60 * 1000;
   for (const asset of assets) {
-    if (assigned.has(asset.id) || !asset.playbackId || asset.playbackPolicy !== 'public') continue;
-    if (asset.createdAt && new Date(asset.createdAt).getTime() > uploadGracePeriod) continue;
+    if (assigned.has(asset.id) || asset.status !== 'ready' || !asset.playbackId || asset.playbackPolicy !== 'public') continue;
+    if (!options.includeRecent && asset.createdAt && new Date(asset.createdAt).getTime() > uploadGracePeriod) continue;
     const slug = shortVideoSlug(used); used.add(slug);
     const saved = metadata[asset.id];
-    updates.push({ id: crypto.randomUUID(), title: saved?.title || asset.title, slug, client: saved?.client || null, description: null, unbrandedPublicPage: false, variants: [{ assetId: asset.id, label: ratioLabel(asset.aspectRatio), aspectRatio: asset.aspectRatio, order: 0 }], collectionIds: [], createdAt: now, updatedAt: now });
+    updates.push({ assetId: asset.id, project: { id: crypto.randomUUID(), title: saved?.title || asset.title, slug, client: saved?.client || null, description: null, unbrandedPublicPage: false, variants: [{ assetId: asset.id, label: ratioLabel(asset.aspectRatio), aspectRatio: asset.aspectRatio, order: 0 }], collectionIds: [], createdAt: now, updatedAt: now } });
+    assigned.add(asset.id);
   }
-  for (let index = 0; index < updates.length; index += 20) await Promise.all(updates.slice(index, index + 20).map((project) => saveProject(env, project)));
-  return { updated: updates.length };
+  let updated = 0;
+  for (const { project, previous, assetId: id } of updates) {
+    // The asset ID is the durable retry key. Check current ownership inside the
+    // write, so concurrent imports/repairs cannot create duplicate solo pages.
+    const availableSlug = `NOT EXISTS (SELECT 1 FROM mux_video_projects p, json_each(p.value, '$.legacySlugs') old WHERE old.value=?)
+      AND NOT EXISTS (SELECT 1 FROM mux_short_url_assignments WHERE slug=?)`;
+    const write = previous
+      ? env.TG_DATA.prepare(`UPDATE mux_video_projects SET slug=?,value=?,updated_at=? WHERE id=? AND value=? AND ${availableSlug}`)
+        .bind(project.slug, JSON.stringify(project), now, previous.id, JSON.stringify(previous), project.slug, project.slug)
+      : env.TG_DATA.prepare(`INSERT INTO mux_video_projects(id,slug,value,created_at,updated_at)
+        SELECT ?,?,?,?,? WHERE NOT EXISTS (
+          SELECT 1 FROM mux_video_projects p, json_each(p.value, '$.variants') v WHERE json_extract(v.value,'$.assetId')=?
+        ) AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions WHERE asset_id=?)
+          AND NOT EXISTS (SELECT 1 FROM mux_asset_replacements WHERE asset_id=?) AND ${availableSlug}
+        ON CONFLICT DO NOTHING`)
+        .bind(project.id, project.slug, JSON.stringify(project), now, now, id!, id!, id!, project.slug, project.slug);
+    const audit = env.TG_DATA.prepare(`INSERT INTO mux_short_url_assignments(project_id,asset_id,slug,previous_slug,assigned_by,assigned_at)
+      SELECT id,?,?,?, ?,? FROM mux_video_projects WHERE id=? AND slug=? ON CONFLICT DO NOTHING`)
+      .bind(id ?? null, project.slug, previous?.slug ?? null, options.actor || 'system:mux-catalog', now, project.id, project.slug);
+    const results = await env.TG_DATA.batch([write, audit]) as Array<{ meta?: { changes?: number } }>;
+    updated += results[0]?.meta?.changes ?? 0;
+  }
+  return { updated };
 }
 
 export async function deleteVideoProject(env: AdminEnvironment, rawId: unknown) {

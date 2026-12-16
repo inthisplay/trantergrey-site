@@ -5,6 +5,7 @@ import { useThumbnailPreview } from './useThumbnailPreview';
 import { thumbnailFrameTime } from '@/lib/thumbnail-preview';
 import { MuxProcessingProgress } from './MuxProcessingProgress';
 import { MuxEmbedLinksDialog } from './MuxEmbedLinksDialog';
+import { copyMuxShareUrl, muxShareUrl } from '@/lib/mux-share-url';
 
 import { selectDownloadRendition } from '@/lib/watch-download';
 import type { MuxLibraryAsset } from '@/lib/mux-shared';
@@ -86,6 +87,17 @@ export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, st
   }, [unbrandedPath]);
 
   useEffect(() => {
+    if (projectSlug || !publicPlayback) return;
+    let cancelled = false;
+    void muxShareUrl(assetId, null).then(url => {
+      if (cancelled) return;
+      setPublicUrl(url);
+      setUnbrandedUrl(url.replace('/watch/', '/watch/u/'));
+    }).catch(() => { if (!cancelled) setMessage('Could not prepare the short link. Retry Copy URL.'); });
+    return () => { cancelled = true; };
+  }, [assetId, projectSlug, publicPlayback]);
+
+  useEffect(() => {
     if (!downloadRequested) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -159,7 +171,7 @@ export function MuxAssetActions({ assetId, title, playbackId, playbackPolicy, st
   };
   const copyLink = async (url: string, label: string) => {
     try {
-      await navigator.clipboard.writeText(url);
+      await copyMuxShareUrl(assetId, projectSlug, url.includes('/watch/u/'));
       setMessage(`${label} copied.`);
     } catch {
       setMessage('Select the URL below and copy it.');

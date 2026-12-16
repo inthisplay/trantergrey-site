@@ -782,3 +782,14 @@ Apply `workers/deck-mcp/refresh-notices-schema.sql` once to MCP_AUTH. A unique r
 authenticated actor and release prevents duplicate announcements across chats, token renewals
 and simultaneous calls. The owner and each teammate invitation have independent identities.
 A storage failure preserves the tool result and is reported in Connection health.
+
+## Canonical four-character video links
+
+`get_video_share_link` now prefers the existing project's canonical short slug
+when given an asset ID or legacy slug. Branded and unbranded links use the same
+key. It remains read-only and checks public playback; creating or repairing
+pages is done by import completion, catalog maintenance, or an explicit
+session-authenticated repair in the UI. Tool names, schema, scopes, inventory
+and annotations are unchanged. Apply TG_DATA migration 0073 and deploy Pages
+and MCP separately; no plugin metadata refresh or reconnection is required.
+See [short-link lifecycle and regression coverage](mux-library-maintenance.md#four-character-watch-links-for-drive-imports).

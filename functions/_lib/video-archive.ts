@@ -4,6 +4,7 @@ import { sharedDriveId, encryptDriveSecret, decryptDriveSecret } from './client-
 import { drivePreviewResponse } from './client-drive-preview';
 import { getMuxLibraryAssets, getMuxLibraryAsset, muxFetch, invalidateMuxLibraryCache } from './mux';
 import { invalidateMuxBrowseIndex } from './mux-library';
+import { assignShortVideoUrls } from './mux-state';
 import { matchArchive, type ArchiveVideo, type ArchiveFile, type ArchiveLink, type ArchiveJob, type ArchiveRow } from '../../lib/video-archive';
 
 export const archiveRoot = '16EY5UTL4l5D26IyXHzFaplSkdqVTbUli';
@@ -160,6 +161,7 @@ async function finishImport(env:AdminEnvironment,job:Job,assetId:string) {
   if(asset.status!=='ready'){await env.TG_DATA.prepare("UPDATE archive_imports SET asset_id=?,state='processing',next_attempt_at=? WHERE id=?").bind(assetId,new Date(Date.now()+15000).toISOString(),job.id).run();return;}
   // An explicit unpublished override prevents historical Vimeo publication from exposing this in Our Work.
   if(job.upload_id)await env.TG_DATA.prepare("INSERT INTO mux_asset_metadata(asset_id,title,client,tags,status,updated_at) SELECT ?,?,?,tags,'unreviewed',? FROM archive_videos WHERE vimeo_id=? ON CONFLICT(asset_id) DO NOTHING").bind(assetId,job.title,job.client||null,now(),job.vimeo_id).run();
+  await assignShortVideoUrls(env,[asset],{actor:'system:drive-import',includeRecent:true});
   await invalidateMuxLibraryCache(env);await invalidateMuxBrowseIndex(env);
   await env.TG_DATA.prepare("UPDATE archive_imports SET asset_id=?,state='ready',upload_cipher=NULL,error=NULL,updated_at=?,bytes_done=byte_size WHERE id=?").bind(assetId,now(),job.id).run();
 }
@@ -170,7 +172,7 @@ async function importStep(env:AdminEnvironment,job:Job) {
     const assets=await getMuxLibraryAssets(env,{forceRefresh:true});
     const existing=assets.filter(asset=>asset.vimeoId===job.vimeo_id && asset.status!=='errored');
     if(existing.length>1)throw new Error('More than one Mux asset already has this Vimeo ID. Review the library before importing.');
-    if(existing.length===1){await env.TG_DATA.prepare('UPDATE archive_imports SET asset_id=?,state=?,updated_at=? WHERE id=?').bind(existing[0].id,existing[0].status==='ready'?'ready':'processing',now(),job.id).run();return;}
+    if(existing.length===1){await finishImport(env,job,existing[0].id);return;}
     const {file}=await verifiedFile(env,job.file_id);
     if(sourceChanged(job,file))throw new Error('The Drive file changed after import was requested. Verify the source before retrying.');
     const upload=await muxFetch<Upload>(env,'uploads',{method:'POST',body:JSON.stringify({timeout:604800,new_asset_settings:{playback_policies:['public'],video_quality:'plus',meta:{title:job.title,external_id:job.vimeo_id},passthrough:`archive:${job.id}`}})});

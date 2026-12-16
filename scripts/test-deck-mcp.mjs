@@ -378,6 +378,11 @@ test('video tools search newest uploads, return public links and refuse private 
   globalThis.fetch=async(url,options)=>{ requests.push([String(url),options?.method||'GET']);const id=String(url).split('/').at(-1);return Response.json({data:{id,status:'ready',created_at:'1793491200',duration:30,playback_ids:[{id:'play'+id,policy:id==='privatevideo'?'signed':'public'}],meta:{title:'VGA fall'}}});};
   try {
     const link=await call('get_video_share_link',{assetIdOrSlug:'newvideo'}); assert.equal(link.isError,undefined);assert.equal(link.structuredContent.url,'https://deck.test/watch/u/newvideo');
+    f.db.prepare('INSERT INTO mux_video_projects(value,updated_at) VALUES(?,?)').run(JSON.stringify({id:'share-project',slug:'Ab12',title:'VGA fall',variants:[{assetId:'newvideo',label:'16:9'}],collectionIds:[]}), 'now');
+    for (const unbranded of [true,false]) {
+      const short=await call('get_video_share_link',{assetIdOrSlug:'newvideo',unbranded});
+      assert.equal(short.structuredContent.url,'https://deck.test/watch/'+(unbranded?'u/':'')+'Ab12');
+    }
     assert.equal((await call('get_video_share_link',{assetIdOrSlug:'privatevideo'})).isError,true);
     const card=await call('create_deck_card',{title:'Link fixture',columnSourceId:'ideas',requestId:crypto.randomUUID()});
     const linked=await call('link_video_to_card',{cardId:card.structuredContent.id,assetId:'newvideo'});assert.equal(linked.isError,undefined);assert.equal(linked.structuredContent.data.created,true);
