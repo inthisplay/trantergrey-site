@@ -64,6 +64,14 @@ and requests fullscreen in the same user gesture, retaining the native iOS
 video fallback. If fullscreen is unavailable, playback can continue inline.
 Initial controls have square corners and disappear after playback starts;
 the existing playback controls then take over, with a square transport button.
+The Mux library quick-action preview uses the same controls. Modal chrome styles
+must target the direct Close button (`.mux-player-modal-panel > .mux-player-modal-close`),
+never every nested button: the former blanket grid placement stacked Play video
+and Fullscreen in the same cell. `scripts/test-video-start-controls.mjs` exercises
+the real admin/PWA quick-action path in both themes at desktop, phone and short
+landscape sizes, checking separate hit areas and unchanged video dimensions.
+The PWA solo-preview panel permits visible overflow so its Close button above
+the frame and the video shadow remain visible; clipping stays on the inner player.
 Single-video players wait for the viewer's choice instead of autoplaying. This overlay must never alter fitted video dimensions or page
 coordinates. Ratio-group projects retain their existing controls even when
 one ratio is selected or previewed. This is presentation-only; no API/MCP changes.

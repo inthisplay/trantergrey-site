@@ -8,6 +8,20 @@ const out = path.resolve('out');
 const variant = (id, ratio = '16:9') => ({ assetId: id, label: id, aspectRatio: ratio, playbackId: 'fixture-playback', thumbnailUrl: '/assets/case-studies/bmw-lifestyle.jpg', duration: 60, downloadsEnabled: false, maxResolution: '1080p' });
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/api/mux/library') {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({
+      assets: [{ id: 'single', title: 'Fixture film', client: 'Fixture client', status: 'ready', playbackPolicy: 'public',
+        ...variant('single'), createdAt: '2026-12-01T12:00:00Z', localTags: [], libraryStatus: 'unreviewed',
+        staticRenditions: [], vimeoMatch: null, vimeoSuggestion: null }],
+      projects: [], collections: [], pageAssetIds: ['single'], total: 1, nextCursor: null,
+      facets: { clients: ['All', 'Fixture client'], years: [2026], statusCounts: { all: 1, visible: 1, published: 0, unreviewed: 1, hidden: 0 }, thumbnailCounts: { needsThumbnail: 1, customThumbnail: 0 } },
+    }));
+    return;
+  }
+  if (url.pathname === '/api/admin/session') {
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ name: 'Fixture teammate' })); return;
+  }
   if (url.pathname.startsWith('/api/watch/')) {
     const grouped = url.pathname.includes('group');
     res.setHeader('content-type', 'application/json');
@@ -50,6 +64,42 @@ try {
     await page.waitForFunction(() => document.querySelector('.solo-video-stage')?.getBoundingClientRect().width > 0);
     await page.evaluate(() => document.fonts.ready);
   };
+  // Exercise the actual library quick action, whose modal has its own legacy CSS.
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    for (const shell of ['admin/mux', 'app/mux']) for (const theme of ['light', 'dark']) {
+      await page.goto(`${origin}/${shell}.html`);
+      await page.getByRole('button', { name: 'Open quick actions for Fixture film', exact: true }).waitFor();
+      const workspace = page.locator('.mux-theme-workspace');
+      if (await workspace.getAttribute('data-theme') !== theme) await page.getByRole('switch', { name: /Switch to/ }).click();
+      await page.getByRole('button', { name: 'Open quick actions for Fixture film', exact: true }).click();
+      await page.getByRole('group', { name: 'Actions for Fixture film', exact: true }).getByRole('button', { name: /^(Play|View)$/i }).click();
+      const modal = page.getByRole('dialog', { name: 'Preview Fixture film', exact: true });
+      const group = modal.getByRole('group', { name: 'Play Fixture film', exact: true });
+      await group.waitFor();
+      const buttons = group.getByRole('button');
+      const left = await buttons.first().boundingBox(), right = await buttons.last().boundingBox();
+      const bounds = await modal.locator('.solo-videojs-player').boundingBox();
+      assert(left.x + left.width <= right.x + 1, `Separate modal controls (${shell}, ${theme}, ${viewport.width})`);
+      assert(Math.abs(left.y - right.y) < 1 && Math.abs(left.height - right.height) < 1);
+      assert(Math.abs((left.x + right.x + right.width) / 2 - bounds.x - bounds.width / 2) < 1);
+      for (const button of await buttons.all()) {
+        assert.equal(await button.evaluate(el => getComputedStyle(el).gridColumnStart), 'auto');
+        assert.equal(await button.evaluate(el => getComputedStyle(el).borderBottomWidth), '0px');
+      }
+      if (viewport.width <= 620) {
+        assert(Math.abs(left.width - bounds.width / 2) < 1);
+        assert(Math.abs(left.height - bounds.height) < 1);
+      }
+      assert(Math.abs(bounds.width / bounds.height - 16 / 9) < .01);
+      await buttons.first().click();
+      await group.waitFor({ state: 'detached' });
+      const playingBounds = await modal.locator('.solo-videojs-player').boundingBox();
+      assert(Math.abs(playingBounds.width - bounds.width) < 1 && Math.abs(playingBounds.height - bounds.height) < 1);
+      await modal.getByRole('button', { name: 'Close preview', exact: true }).click();
+      await modal.waitFor({ state: 'detached' });
+    }
+  }
   for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(viewport);
     for (const shell of ['watch', 'watch-u']) for (const slug of ['single', 'single-logo']) {
@@ -118,5 +168,5 @@ try {
   await page.getByRole('button', { name: 'All', exact: true }).click();
   assert.equal(await page.locator('.ratio-group-tile').count(), 2);
   assert.deepEqual(errors, []);
-  console.log('PASS: desktop/phone/short-landscape branded and unbranded pages, client logos, square controls, full mobile hit areas, stable media/page geometry, inline play, fullscreen before play resolves, fullscreen rejection, native iOS method fallback, and unchanged ratio groups.');
+  console.log('PASS: library quick-action modals in admin/PWA and both themes; desktop/phone/short-landscape branded and unbranded pages, client logos, separate square controls, full mobile hit areas, stable media/page geometry, inline play, fullscreen before play resolves, fullscreen rejection, native iOS method fallback, and unchanged ratio groups.');
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
