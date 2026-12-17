@@ -46,6 +46,10 @@ These rules apply to solo videos, all ratio groups, and collection pages/preview
   earliest public Mux upload when no original date is available. Missing dates
   are omitted. This adds copy below the title only, without
   shifting the title, logo, selector or player or changing fitted media dimensions.
+  A completed replacement instead shows its recorded replacement date with an
+  asterisk. Hover, focus or tap reveals the first retained public version's
+  original date (Vimeo, otherwise Mux). The tooltip is positioned outside normal
+  flow, stays within the phone viewport and does not change player geometry.
 - **Canvas parity:** Branding and client logos must not introduce different
   player width/height caps. Match the public canvas on the same viewport, while
   retaining the independent compact/modal limits.

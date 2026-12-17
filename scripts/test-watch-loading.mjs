@@ -88,6 +88,45 @@ test('group original dates exclude private variants and invalid dates retain the
  f.db.exec("UPDATE archive_videos SET created_at='invalid' WHERE vimeo_id='10001'");
  const video=await publicWatchData(f.env,'film');assert.equal(video.originalCreatedAt,null);assert.equal(video.uploadedAt,uploaded);
 });
+test('replacements use the completed swap date and preserve the original Vimeo date through multiple revisions',async t=>{
+ const f=fixture(t);
+ f.saveAsset({...f.asset,id:'original',createdAt:'2020-01-01T00:00:00Z',vimeoId:'10001'});
+ f.saveAsset({...f.asset,id:'middle',createdAt:'2022-01-01T00:00:00Z'});
+ f.saveAsset({...f.asset,createdAt:'2026-12-15T20:00:00Z',vimeoId:'10002'});
+ f.db.exec("INSERT INTO archive_videos(vimeo_id,created_at) VALUES('10001','2019-06-10T14:16:51Z'),('10002','2021-01-01T00:00:00Z'); INSERT INTO mux_asset_replacements VALUES('original','middle','{}','fixture','2022-01-02T20:00:00Z'),('middle','asset','{}','fixture','2026-12-16T23:00:00Z')");
+ for(const slug of ['film','asset']) {
+  const video=await publicWatchData(f.env,slug);
+  assert.equal(video.replacedAt,'2026-12-16T23:00:00.000Z');
+  assert.equal(video.replacementOriginalDate,'2019-06-10T14:16:51.000Z');
+  assert.equal(video.originalCreatedAt,'2021-01-01T00:00:00.000Z','current Vimeo metadata remains separate from the replacement date');
+  assert.equal(video.uploadedAt,'2026-12-15T20:00:00.000Z');
+ }
+ assert.equal(f.calls(),0,'retained originals use the existing snapshot');
+});
+test('replacement tooltip falls back to the original Mux upload and excludes private/deleted originals',async t=>{
+ const f=fixture(t),date='2020-05-01T12:00:00.000Z';
+ f.saveAsset({...f.asset,id:'original',createdAt:date});
+ f.db.exec("INSERT INTO mux_asset_replacements VALUES('original','asset','{}','fixture','2026-12-16T23:00:00Z')");
+ assert.equal((await publicWatchData(f.env,'film')).replacementOriginalDate,date);
+ f.saveAsset({...f.asset,id:'original',createdAt:date,playbackPolicy:'signed'});
+ assert.equal((await publicWatchData(f.env,'film')).replacementOriginalDate,null);
+ f.saveAsset({...f.asset,id:'original',createdAt:date});f.db.exec("INSERT INTO mux_asset_deletions VALUES('original','now')");
+ const video=await publicWatchData(f.env,'film');assert.equal(video.replacementOriginalDate,null);assert.equal(video.replacedAt,'2026-12-16T23:00:00.000Z');
+});
+test('groups show the latest public replacement date while retained originals and unreplaced videos keep their own dates',async t=>{
+ const f=fixture(t);
+ f.saveAsset({...f.asset,id:'original',createdAt:'2020-05-01T12:00:00Z'});f.saveAsset({...f.asset,id:'tall',createdAt:'2026-12-01T12:00:00Z'});f.saveAsset({...f.asset,id:'private',playbackPolicy:'signed'});
+ f.db.exec("INSERT INTO mux_asset_replacements VALUES('original','asset','{}','fixture','2026-12-15T23:00:00Z'),('other','tall','{}','fixture','2026-12-16T23:00:00Z'),('secret','private','{}','fixture','2026-12-20T23:00:00Z')");
+ f.project.variants=[{assetId:'asset'},{assetId:'tall'},{assetId:'private'}];f.saveProject();
+ assert.equal((await publicWatchData(f.env,'film')).replacedAt,'2026-12-16T23:00:00.000Z');
+ assert.equal((await publicWatchData(f.env,'original')).replacedAt,null);
+ f.db.exec('DELETE FROM mux_asset_replacements');assert.equal((await publicWatchData(f.env,'film')).replacedAt,null);
+});
+test('a malformed replacement cycle cannot loop or invent an original date',async t=>{
+ const f=fixture(t);
+ f.db.exec("INSERT INTO mux_asset_replacements VALUES('other','asset','{}','fixture','2026-12-16T23:00:00Z'),('asset','other','{}','fixture','2026-12-15T23:00:00Z')");
+ assert.equal((await publicWatchData(f.env,'film')).replacementOriginalDate,null);
+});
 test('saved policy and replacement edits are read immediately without caching project responses',async t=>{
  const f=fixture(t);await publicWatchData(f.env,'film');
  f.db.prepare('INSERT INTO mux_asset_metadata(asset_id,downloads_enabled) VALUES(?,?)').run('asset',0);

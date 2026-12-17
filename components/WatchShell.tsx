@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { WatchDownloadIcon, WatchShareIcon } from './WatchActionIcons';
 import { WatchHeaderActions } from './WatchHeader';
 import { SoloVideoPlayer, selectorLabel, type SoloVideoVariant } from './SoloVideoPlayer';
@@ -9,16 +9,34 @@ import { CollectionDownloads } from './CollectionDownloads';
 import { VideoModal, type ModalVideo } from './VideoModal';
 import { ratioLabel, type VideoProjectCollection, type VideoProjectVariant } from '@/lib/video-projects-shared';
 
-type VideoData = { originalCreatedAt?: string | null; uploadedAt?: string | null; pending?: boolean; clientLogoUrl?: string | null; title: string; client: string | null; description: string | null; unbrandedPublicPage: boolean; variants: SoloVideoVariant[]; collections: VideoProjectCollection[] };
+type VideoData = { replacedAt?: string | null; replacementOriginalDate?: string | null; originalCreatedAt?: string | null; uploadedAt?: string | null; pending?: boolean; clientLogoUrl?: string | null; title: string; client: string | null; description: string | null; unbrandedPublicPage: boolean; variants: SoloVideoVariant[]; collections: VideoProjectCollection[] };
 type CollectionData = { client?: string | null; clientLogoUrl?: string | null; collection: VideoProjectCollection; downloadAssetIds: string[]; projects: Array<{ id: string; title: string; slug: string; client: string | null; variants: VideoProjectVariant[]; thumbnailUrl: string | null; thumbnailAspectRatio?: string | null }> };
 
 function VideoTitle({ video }: { video: VideoData }) {
-  const dateValue = video.originalCreatedAt || video.uploadedAt;
-  const date = dateValue ? new Date(dateValue) : null;
-  const dateLabel = date && Number.isFinite(date.getTime())
-    ? new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }).format(date)
-    : null;
-  return <div className="solo-video-title"><h1>{video.title}</h1>{dateLabel && <time className="solo-video-uploaded" dateTime={dateValue!}>{dateLabel}</time>}</div>;
+  const [showOriginal, setShowOriginal] = useState(false);
+  const tooltipId = useId();
+  const dateRef = useRef<HTMLDivElement>(null);
+  const formatDate = (value?: string | null) => value && Number.isFinite(Date.parse(value))
+    ? new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }).format(new Date(value)) : null;
+  const dateValue = video.replacedAt || video.originalCreatedAt || video.uploadedAt;
+  const dateLabel = formatDate(dateValue);
+  const originalLabel = video.replacedAt ? formatDate(video.replacementOriginalDate) : null;
+  useEffect(() => {
+    if (!showOriginal) return;
+    const outside = (event: PointerEvent) => { if (event.target instanceof Node && !dateRef.current?.contains(event.target)) setShowOriginal(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setShowOriginal(false); };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
+  }, [showOriginal]);
+  return <div className="solo-video-title"><h1>{video.title}</h1>{dateLabel && <div className="solo-video-uploaded" ref={dateRef}>
+    <time dateTime={dateValue!}>{dateLabel}</time>{originalLabel && <>
+      <button type="button" className="solo-video-date-info" aria-label={`Original date: ${originalLabel}`} aria-describedby={tooltipId} aria-expanded={showOriginal}
+        onPointerEnter={event => { if (event.pointerType === 'mouse') setShowOriginal(true); }} onPointerLeave={event => { if (event.pointerType === 'mouse') setShowOriginal(false); }}
+        onFocus={() => setShowOriginal(true)} onBlur={() => setShowOriginal(false)} onClick={() => setShowOriginal(true)}>*</button>
+      <span className="solo-video-date-tooltip" id={tooltipId} role="tooltip" hidden={!showOriginal}>Original date: {originalLabel}</span>
+    </>}
+  </div>}</div>;
 }
 
 export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlayer = false, headerActions = false }: { unbranded?: boolean; linkBase?: string; compactPlayer?: boolean; headerActions?: boolean }) {

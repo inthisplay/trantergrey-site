@@ -40,6 +40,36 @@ async function originalCreatedAt(env: AdminEnvironment, assets: Array<Awaited<Re
   return dates.length ? new Date(Math.min(...dates)).toISOString() : null;
 }
 
+async function watchDates(env: AdminEnvironment, assets: Array<Awaited<ReturnType<typeof getMuxWatchAsset>> | null>) {
+  const dates = { uploadedAt: uploadedAt(assets), originalCreatedAt: await originalCreatedAt(env, assets), replacedAt: null as string | null, replacementOriginalDate: null as string | null };
+  const publicAssets = assets.filter((asset): asset is NonNullable<typeof asset> => asset?.playbackPolicy === 'public');
+  if (!publicAssets.length) return dates;
+  const rows = await env.TG_DATA.prepare('SELECT asset_id,replacement_asset_id,created_at FROM mux_asset_replacements')
+    .all<{ asset_id: string; replacement_asset_id: string; created_at: string }>();
+  const previous = new Map(rows.results.map(row => [row.replacement_asset_id, row]));
+  const replacements = publicAssets.flatMap(asset => {
+    const value = previous.get(asset.id)?.created_at;
+    return value && Number.isFinite(Date.parse(value)) ? [Date.parse(value)] : [];
+  });
+  if (!replacements.length) return dates;
+  dates.replacedAt = new Date(Math.max(...replacements)).toISOString();
+  const originals = await Promise.all(publicAssets.map(async asset => {
+    let id = asset.id;
+    const seen = new Set<string>();
+    while (previous.has(id)) {
+      if (seen.has(id)) return null;
+      seen.add(id);
+      id = previous.get(id)!.asset_id;
+    }
+    if (id === asset.id) return asset;
+    // The retained original must still pass the shared visibility/deletion check.
+    const original = await getMuxWatchAsset(env, id).catch(() => null);
+    return original?.playbackPolicy === 'public' ? original : null;
+  }));
+  dates.replacementOriginalDate = await originalCreatedAt(env, originals) || uploadedAt(originals);
+  return dates;
+}
+
 export async function publicWatchData(env: AdminEnvironment, slug: string) {
   const [store, metadata] = await Promise.all([readVideoProjectStore(env), readMuxMetadata(env)]);
   const project = store.projects.find((item) => item.slug === slug || item.legacySlugs?.includes(slug));
@@ -52,7 +82,7 @@ export async function publicWatchData(env: AdminEnvironment, slug: string) {
     const client = await publicProjectClient(env, project).catch(() => project.client);
     const unbrandedPublicPage = variants.length > 0 || project.unbrandedPublicPage === true;
     const logoKey = await clientPublicLogo(env, {...project, client, unbrandedPublicPage}).catch(() => null);
-    return { shareSlug, uploadedAt: uploadedAt(assets), originalCreatedAt: await originalCreatedAt(env, assets), pending: assets.some(asset => asset?.status === 'preparing'), clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(project.slug)}/logo` : null, title: videoProjectTitle(project, metadata), client, description: project.description, unbrandedPublicPage, variants, collections: store.collections.filter((collection) => project.collectionIds.includes(collection.id)) };
+    return { shareSlug, ...await watchDates(env, assets), pending: assets.some(asset => asset?.status === 'preparing'), clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(project.slug)}/logo` : null, title: videoProjectTitle(project, metadata), client, description: project.description, unbrandedPublicPage, variants, collections: store.collections.filter((collection) => project.collectionIds.includes(collection.id)) };
   }
   if (!/^[A-Za-z0-9]+$/.test(slug)) return null;
   const asset = await getMuxWatchAsset(env, slug).catch(() => null); if (!asset) return null;
@@ -60,7 +90,7 @@ export async function publicWatchData(env: AdminEnvironment, slug: string) {
   if (asset.playbackPolicy !== 'public') return null;
   const client = await publicProjectClient(env, { client: saved?.client || null, variants: [{assetId:asset.id}] }).catch(() => saved?.client || null);
   const logoKey = variant ? await clientPublicLogo(env, { client, unbrandedPublicPage: true }).catch(() => null) : null;
-  return { shareSlug, uploadedAt: uploadedAt([asset]), originalCreatedAt: await originalCreatedAt(env, [asset]), pending: asset.status === 'preparing', clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(asset.id)}/logo` : null, title: saved?.title || asset.title, client: client || '', description: '', unbrandedPublicPage: Boolean(variant), variants: variant ? [variant] : [], collections: [] };
+  return { shareSlug, ...await watchDates(env, [asset]), pending: asset.status === 'preparing', clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(asset.id)}/logo` : null, title: saved?.title || asset.title, client: client || '', description: '', unbrandedPublicPage: Boolean(variant), variants: variant ? [variant] : [], collections: [] };
 }
 
 export async function publicCollectionData(env: AdminEnvironment, slug: string) {

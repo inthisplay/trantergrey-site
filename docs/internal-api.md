@@ -13,6 +13,20 @@ request or data migration is needed. Scoped API/MCP asset `createdAt` and
 Deploy Pages for the display and MCP for the bundled shared resolver; existing
 tool outputs are unchanged and need no metadata refresh or reconnection.
 
+Replacement-aware watch reads add nullable `replacedAt` and
+`replacementOriginalDate`. A completed replacement takes precedence over the
+Vimeo/Mux date: use its durable replacement ledger timestamp, never an ordinary
+metadata edit or project update time. The date has an asterisk whose tooltip
+shows the original date. Trace exact replacement IDs to the first retained
+version, prefer its Vimeo date, then its Mux upload date. Unavailable, deleted
+or private originals do not expose a tooltip date. Cycles stop resolution.
+Groups show the latest completed replacement among public variants; their
+original tooltip follows the same earliest-original/fallback rule as before.
+Non-replaced videos and retained originals keep the Vimeo-then-Mux rule.
+Tooltip text opens on hover, keyboard focus and tap; Escape or clicking outside
+dismisses it. No scope, mutation, tool schema or migration changes. Deploy Pages
+and MCP for the shared resolver; no plugin metadata refresh is required.
+
 Session-only replacement can now absorb an untouched automatically assigned solo
 page for the received upload, keeping its issued URL as an alias of the original
 page. Managed/concurrently edited pages remain protected; source library defaults
