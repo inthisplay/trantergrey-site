@@ -1,4 +1,20 @@
-# TranterGrey personal MCP — 43 conversation tools and 4 widget tools
+# TranterGrey personal MCP — 51 conversation tools and 4 widget tools
+
+## Private Mux review queue (branch only; approval required for release)
+
+Eight queue tools require new explicit `mux-review:manage` OAuth consent; old
+grants do not expand during renewal. The shared private API uses separate
+`mux-review:read`, `mux-review:write` and `mux-review:configure` scopes. There is
+no queue UI/public adapter or automatic notification/review policy. The queue
+starts disabled, accepts only ready events at/after a fresh activation cutoff,
+and never backfills old work. Dot retains the listener, timing, Deck checks and
+sending decisions. The existing notification UUID retry contract is preserved.
+
+See [contracts, exact schemas, examples, migration, rollback and rollout checklist](mux-review-queue.md).
+Only TG_DATA migration `0074_mux_review_queue.sql` is added. Release Pages and MCP
+separately after approval. Refresh TG plugin metadata and reconnect with the new
+queue consent; sending remains a separate `notifications:send` permission.
+
 
 ## Library timeline metadata (local, pending release)
 

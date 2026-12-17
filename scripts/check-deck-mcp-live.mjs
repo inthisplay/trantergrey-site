@@ -18,7 +18,7 @@ const registration=await request('/register',{method:'POST',body:JSON.stringify(
 assert.equal(registration.status,201,'OAuth registration');
 const {client_id}=await registration.json();const verifier=crypto.randomUUID()+crypto.randomUUID();
 const challenge=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))).toString('base64url');
-const parameters={client_id,redirect_uri:redirectUri,response_type:'code',code_challenge_method:'S256',code_challenge:challenge,resource:origin+'/mcp',scope:['tg:personal',...(process.argv.includes('--notifications')?['notifications:send']:[]),...(process.argv.includes('--microsites')?['microsites:manage']:[])].join(' ')};
+const parameters={client_id,redirect_uri:redirectUri,response_type:'code',code_challenge_method:'S256',code_challenge:challenge,resource:origin+'/mcp',scope:['tg:personal',...(process.argv.includes('--notifications')?['notifications:send']:[]),...(process.argv.includes('--microsites')?['microsites:manage']:[]),...(process.argv.includes('--mux-review')?['mux-review:manage']:[])].join(' ')};
 const consent=await request('/authorize?'+new URLSearchParams(parameters));assert.equal(consent.status,200,'Consent page');
 const cookie=consent.headers.get('set-cookie').split(';')[0];const transaction=(await consent.text()).match(/name="transaction" value="([^"]+)"/)[1];
 const approved=await request('/authorize',{method:'POST',headers:{origin,cookie},body:new URLSearchParams({transaction,access_code:accessCode})});assert.equal(approved.status,303,'Consent redirect');
@@ -32,7 +32,7 @@ const access_token=renewed.access_token;console.log('Refresh token issued and ro
 const client=new Client({name:'tg-owner-readonly-smoke',version:'0.2.0'});
 try {
   await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${access_token}`}}}));
-  const {tools}=await client.listTools();assert.equal(tools.length,47);console.log('Discovered 47 authenticated tools.');
+  const {tools}=await client.listTools();assert.equal(tools.length,55);console.log('Discovered 55 authenticated tools.');
   for(const name of ['get_page_draft','save_page_draft']) {const tool=tools.find(t=>t.name===name);assert.equal(tool._meta.ui,undefined);assert.equal(tool._meta['openai/outputTemplate'],undefined);}
   const editorUri=tools.find(t=>t.name==='open_page_draft')._meta.ui.resourceUri;assert.equal(editorUri,'ui://trantergrey/draft-editor.html');
   const launcher=(await client.readResource({uri:editorUri})).contents[0];
@@ -71,6 +71,13 @@ try {
     const picker=await call('search_microsite_videos',{limit:3});assert.equal(picker.enabled,true);
     const video=picker.videos.find(v=>v.selectable);if(video)await call('get_microsite_video',{assetId:video.assetId});
     console.log('Microsite listing, original gallery, production URL checks and live Mux picker passed without business writes.');
+  }
+  if(process.argv.includes('--mux-review')) {
+    const documented=JSON.parse(await readFile('docs/mux-review-queue-tools.json','utf8')).tools;
+    for(const tool of documented) assert.deepEqual(tools.find(candidate=>candidate.name===tool.name)?.inputSchema,tool.inputSchema,tool.name+' schema matches release');
+    const queue=await call('get_mux_review_queue'); assert.equal(queue.activationCutoff,null,'New queue remains disabled until Dot explicitly activates future events');
+    const due=await call('list_due_mux_reviews',{limit:1});assert.equal(due.items.length,0);assert.equal(due.nextCursor,null);
+    console.log('Private review queue: schema parity, explicit consent, disabled cutoff and no due work passed without mutations.');
   }
   if(process.argv.includes('--notifications'))await call('list_notification_recipients');
   const columns=await call('list_deck_columns');

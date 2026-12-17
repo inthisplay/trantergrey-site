@@ -30,12 +30,13 @@ const { onRequestGet: readComments } = await import(pathToFileURL(join(temp, 'fu
 const { onRequestPost: linkVideoApi } = await import(pathToFileURL(join(temp, 'functions/api/internal/v1/cards/[id]/videos.mjs')));
 const { videoCommentBody } = await import(pathToFileURL(join(temp, 'functions/_lib/video-comment-body.mjs')));
 after(() => rm(temp, { recursive: true, force: true }));
-const schemas = await Promise.all(['0008_production_board', '0009_production_card_overrides', '0010_production_card_work_fields', '0011_production_card_sort_order', '0012_production_column_controls', '0013_production_comment_blocks', '0015_production_comment_authors', '0051_comment_questions','0059_comment_retries', '0050_production_card_signals', '0035_card_media_gallery', '0017_internal_api_foundation', '0025_production_card_deletions', '0052_card_creation_requests', '0053_mcp_item_requests','0054_integration_health','0055_notifications','0056_client_drive_trash_requests','0057_client_deletion','0018_mux_library_snapshot','0072_mux_download_retention'].map(name => readFile(`migrations/${name}.sql`, 'utf8')));
+const schemas = await Promise.all(['0008_production_board', '0009_production_card_overrides', '0010_production_card_work_fields', '0011_production_card_sort_order', '0012_production_column_controls', '0013_production_comment_blocks', '0015_production_comment_authors', '0051_comment_questions','0059_comment_retries', '0050_production_card_signals', '0035_card_media_gallery', '0017_internal_api_foundation', '0025_production_card_deletions', '0052_card_creation_requests', '0053_mcp_item_requests','0054_integration_health','0055_notifications','0056_client_drive_trash_requests','0057_client_deletion','0018_mux_library_snapshot','0072_mux_download_retention','0074_mux_review_queue'].map(name => readFile(`migrations/${name}.sql`, 'utf8')));
 const refreshNoticeSchema = await readFile('workers/deck-mcp/refresh-notices-schema.sql','utf8');
 const authSchema = await readFile('workers/deck-mcp/auth-schema.sql', 'utf8') + await readFile('workers/deck-mcp/events-schema.sql','utf8');
 const {enqueueMuxReady,deliverEvents,liveSession,pruneSubscriptions}=await import(pathToFileURL(join(temp,'functions/_lib/mcp-events.mjs')));
 const {onRequestPost:muxWebhook}=await import(pathToFileURL(join(temp,'functions/api/webhooks/mux.mjs')));
 const hash = async value => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))).toString('base64url');
+
 
 function binding(db) {
   let batchTail=Promise.resolve();
@@ -142,13 +143,13 @@ test('separate consent tabs survive retries and clear only their own cookie', as
   assert.equal((await submit(first, first.cookie)).status, 400);
 });
 
-test('real MCP client discovers 47 tools and creates one audited card across retries', async t => {
+test('real MCP client discovers 55 tools and creates one audited card across retries', async t => {
   const f = fixture(t); const { access } = await f.token();
   const client = new Client({ name: 'deck-test', version: '1.0' });
   const transport = new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN + '/mcp'), { requestInit: { headers: { Authorization: `Bearer ${access}` } }, fetch: (url, options) => f.fetch(url, options) });
   await client.connect(transport);
   try {
-    const tools = await client.listTools(); assert.equal(tools.tools.length, 47); assert.equal(new Set(tools.tools.map(x => x.name)).size, 47); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
+    const tools = await client.listTools(); assert.equal(tools.tools.length, 55); assert.equal(new Set(tools.tools.map(x => x.name)).size, 55); assert.ok(tools.tools.some(x => x.name === 'report_deck_moves')); for (const tool of tools.tools) assert.equal(typeof tool.annotations.readOnlyHint, 'boolean');
     const widgetUri = tools.tools.find(tool => tool.name === 'get_deck_card')._meta.ui.resourceUri;
     assert.equal(tools.tools.find(tool => tool.name === 'get_video')._meta.ui.resourceUri, widgetUri);
     assert.deepEqual(tools.tools.find(tool => tool.name === 'load_video_preview')._meta.ui.visibility, ['app']);
@@ -1117,7 +1118,7 @@ test('primary microsite consent, shared drafts, atomic publish retries, admin pa
  assert.equal(f.micro.prepare('SELECT COUNT(*) n FROM microsite_drafts').get().n,0);
  assert.equal((await old.call('list_deck_columns')).isError,undefined);
  const stored=f.auth.prepare("SELECT data FROM oauth_records WHERE kind='session'").get();assert.equal(JSON.parse(stored.data).scope,'tg:personal');
- const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,47);for(const name of ['get_page_draft','save_page_draft']){const tool=tools.find(x=>x.name===name);assert.equal(tool._meta.ui,undefined);assert.equal(tool._meta['openai/outputTemplate'],undefined);}assert.equal(tools.find(x=>x.name==='open_page_draft')._meta.ui.resourceUri,'ui://trantergrey/draft-editor.html');assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
+ const a=await connect('tg:personal microsites:manage');const tools=(await a.client.listTools()).tools;assert.equal(tools.length,55);for(const name of ['get_page_draft','save_page_draft']){const tool=tools.find(x=>x.name===name);assert.equal(tool._meta.ui,undefined);assert.equal(tool._meta['openai/outputTemplate'],undefined);}assert.equal(tools.find(x=>x.name==='open_page_draft')._meta.ui.resourceUri,'ui://trantergrey/draft-editor.html');assert.deepEqual(tools.find(x=>x.name==='publish_page_draft')._meta.securitySchemes[0].scopes,['tg:personal','microsites:manage']);
  for(const name of ['check_page_slug','get_design_options','publish_page','list_pages','list_page_drafts','save_page_draft']) { const description=tools.find(tool=>tool.name===name).description; for(const term of ['Pitch Pages','pitch','proposal','microsite']) assert.ok(description.includes(term),name+' exposes '+term+' terminology'); }
  for(const version of ['v2','v3','v4','v5','v6','v7','v8','v9','v10','v11','v12','v13']) {
    const resource=await a.client.readResource({uri:'ui://trantergrey/microsite-workbench-'+version+'.html'});
@@ -1510,4 +1511,50 @@ test('microsite browser workflow keeps one tab through edits, globals delivery, 
  const {micrositeBrowserQA}=await import('./lib/microsite-browser-qa.mjs');
  const environment={MICROSITE_DATA:f.env.MICROSITE_DATA,MICROSITE_FILES:f.env.MICROSITE_FILES,MICROSITE_ORIGIN:'https://trantergrey.com',CONTENT_ORIGIN:'https://content.test',MCP_ORIGIN:f.env.MCP_ORIGIN,MICROSITE_AUTH:{fetch:request=>f.fetch(request.url,{method:request.method,headers:request.headers})}};
  await micrositeBrowserQA(t,{client,call,tools,editorFetch:url=>f.fetch(url,{}),contentFetch:request=>contentWorker.fetch(request,environment),pageCount:()=>f.micro.prepare('SELECT COUNT(*) n FROM microsite_pages').get().n});
+});
+
+test('private Mux review tools require new consent, retain renewal scope, and never send notifications', async t => {
+  const f = fixture(t);
+  const connect = async token => {
+    const client = new Client({name:'review-queue-fixture',version:'1'});
+    await client.connect(new StreamableHTTPClientTransport(new URL(f.env.MCP_ORIGIN+'/mcp'),{requestInit:{headers:{Authorization:`Bearer ${token.access}`}},fetch:(url,options)=>f.fetch(url,options)}));
+    t.after(()=>client.close()); return client;
+  };
+  const old = await f.token(), oldClient = await connect(old);
+  const denied = await oldClient.callTool({name:'get_mux_review_queue',arguments:{}});
+  assert.equal(denied.isError,true); assert.match(denied._meta['mcp/www_authenticate'][0],/mux-review:manage/);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM mux_review_audit').get().n,0);
+  const token = await f.token(undefined,'tg:personal mux-review:manage'), client = await connect(token);
+  const tools = (await client.listTools()).tools.filter(tool=>/mux_review/.test(tool.name));
+  const documented = JSON.parse(await readFile('docs/mux-review-queue-tools.json','utf8')).tools;
+  assert.equal(tools.length,8);
+  for(const tool of tools) {
+    assert.deepEqual(tool._meta.securitySchemes[0].scopes,['tg:personal','mux-review:manage']);
+    assert.equal(tool.annotations.destructiveHint,false); assert.equal(tool.annotations.idempotentHint,true);
+    assert.equal(tool.inputSchema.additionalProperties,false);
+    assert.deepEqual(tool.inputSchema,documented.find(item=>item.name===tool.name).inputSchema,'handoff schemas match real SDK discovery');
+  }
+  const get = await client.callTool({name:'get_mux_review_queue',arguments:{}});
+  assert.equal(get.structuredContent.activationCutoff,null);
+  assert.equal((await client.callTool({name:'list_notification_recipients',arguments:{}})).isError,true,'queue consent does not grant sending');
+  const cutoff = new Date(Date.now()+60000).toISOString();
+  assert.equal((await client.callTool({name:'configure_mux_review_queue',arguments:{activationCutoff:cutoff,requestId:crypto.randomUUID()}})).structuredContent.enabled,true);
+  // Only this in-memory fixture moves the cutoff into the past to exercise tools
+  // without a minute-long sleep. The public configure command is immutable.
+  f.db.prepare('UPDATE mux_review_policy SET activation_cutoff=?').run(Date.now()-86400001);
+  const event = {assetId:'fixtureReview',eventId:crypto.randomUUID(),readyAt:new Date(Date.now()-86400000).toISOString()};
+  event.dueAt=new Date(Date.parse(event.readyAt)+86400000).toISOString();
+  const first=await client.callTool({name:'enqueue_mux_review',arguments:event}); assert.equal(first.structuredContent.created,true);
+  assert.equal((await client.callTool({name:'enqueue_mux_review',arguments:event})).structuredContent.created,false);
+  assert.equal((await client.callTool({name:'list_due_mux_reviews',arguments:{limit:1}})).structuredContent.items.length,1);
+  const claimed=await client.callTool({name:'claim_mux_review',arguments:{assetId:event.assetId,requestId:crypto.randomUUID()}});
+  assert.ok(claimed.structuredContent.claimToken);
+  const frozen=await client.callTool({name:'freeze_mux_review_notification',arguments:{assetId:event.assetId,claimToken:claimed.structuredContent.claimToken,requestId:crypto.randomUUID(),notification:{recipients:['taylor@trantergrey.com'],title:'Fixture only',body:'Not sent',href:'/app/mux'}}});
+  assert.equal(frozen.structuredContent.notificationArguments.requestId,first.structuredContent.item.notificationRequestId);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM team_notifications').get().n,0);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM notification_push_jobs').get().n,0);
+  const refreshed=await f.form('/token',{grant_type:'refresh_token',refresh_token:token.refresh,client_id:token.grant.client_id,resource:f.env.MCP_ORIGIN+'/mcp'});
+  assert.equal((await refreshed.json()).scope,'tg:personal mux-review:manage');
+  const oldRenew=await f.form('/token',{grant_type:'refresh_token',refresh_token:old.refresh,client_id:old.grant.client_id,resource:f.env.MCP_ORIGIN+'/mcp'});
+  assert.equal((await oldRenew.json()).scope,'tg:personal');
 });
