@@ -24,6 +24,7 @@ function fixture(t) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec(`CREATE TABLE client_directory(name TEXT); CREATE TABLE admin_sessions(id TEXT,user_name TEXT,user_email TEXT,expires_at TEXT);
+    CREATE TABLE archive_imports(asset_id TEXT,vimeo_id TEXT); CREATE TABLE archive_videos(vimeo_id TEXT,created_at TEXT);
     INSERT INTO admin_sessions VALUES('session','Tester','test@trantergrey.com','9999');`);
   migrations.forEach(sql => db.exec(sql));
   let beforeBatch = () => {};

@@ -1,5 +1,12 @@
 # TranterGrey personal MCP — 43 conversation tools and 4 widget tools
 
+Watch-page dates now prefer the original Vimeo date from exact recorded
+provenance, falling back to Mux upload time. Shared public watch resolution adds
+`originalCreatedAt`; scoped video `createdAt`/`historicCreatedAt` and MCP tool
+outputs retain their contracts. Deploy Pages and this Worker for the shared
+resolver; no new tool, scope, plugin refresh or reconnection is needed. See
+[date provenance](internal-api.md).
+
 `get_video` project titles and `get_video_workspace` single-video project titles
 now follow the asset's saved library title, matching public/unbranded share pages
 after a Drive import is renamed. Ratio-group titles stay independent. Deploy

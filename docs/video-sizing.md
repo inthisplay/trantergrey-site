@@ -40,9 +40,11 @@ These rules apply to solo videos, all ratio groups, and collection pages/preview
   All branded/unbranded video watch pages show a small muted date directly
   below the title, within the same title block. Use the client eyebrow's DM Mono
   face, 11px size, .08em letter spacing and uppercase, without an “Uploaded” label.
-  Dates use Mux asset creation time
-  formatted in America/New_York; groups use the earliest valid public variant
-  upload. Missing dates are omitted. This adds copy below the title only, without
+  Dates prefer the original Vimeo creation time from an exact saved import or
+  embedded Vimeo ID, falling back to Mux asset creation time. Display in
+  America/New_York; groups use the earliest valid public original date, or the
+  earliest public Mux upload when no original date is available. Missing dates
+  are omitted. This adds copy below the title only, without
   shifting the title, logo, selector or player or changing fitted media dimensions.
 - **Canvas parity:** Branding and client logos must not introduce different
   player width/height caps. Match the public canvas on the same viewport, while

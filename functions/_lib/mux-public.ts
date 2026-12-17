@@ -3,6 +3,9 @@ import type { AdminEnvironment } from './admin';
 import { getMuxWatchAsset, getMuxLibraryAssets, muxSourceThumbnailUrl, muxThumbnailUrl } from './mux';
 import { readMuxMetadata, readVideoProjectStore } from './mux-state';
 import { ratioLabel, videoProjectTitle } from '../../lib/video-projects-shared';
+import publishedLibrarySeed from '../../lib/published-vimeo-library.json';
+
+const vimeoDates = new Map((publishedLibrarySeed.videos as Array<{ id: string; createdAt?: string | null }>).map(video => [video.id, video.createdAt]));
 
 export type PublicVariant = { status: string; processing?: import('../../lib/mux-upload-status').ProcessingProgress | null; assetId: string; label: string; aspectRatio: string | null; playbackId: string; thumbnailUrl: string | null; duration: number; downloadsEnabled: boolean; maxResolution: string | null };
 
@@ -14,6 +17,26 @@ function publicVariant(asset: Awaited<ReturnType<typeof getMuxWatchAsset>>, labe
 
 function uploadedAt(assets: Array<Awaited<ReturnType<typeof getMuxWatchAsset>> | null>) {
   const dates = assets.flatMap(asset => asset?.playbackPolicy === 'public' && asset.createdAt && Number.isFinite(Date.parse(asset.createdAt)) ? [Date.parse(asset.createdAt)] : []);
+  return dates.length ? new Date(Math.min(...dates)).toISOString() : null;
+}
+
+async function originalCreatedAt(env: AdminEnvironment, assets: Array<Awaited<ReturnType<typeof getMuxWatchAsset>> | null>) {
+  const publicAssets = assets.filter((asset): asset is NonNullable<typeof asset> => asset?.playbackPolicy === 'public');
+  if (!publicAssets.length) return null;
+  // Exact import/embedded Vimeo IDs only: a matching filename is not provenance.
+  const rows = await env.TG_DATA.prepare(`SELECT j.asset_id,v.vimeo_id,v.created_at FROM archive_imports j
+    JOIN archive_videos v ON v.vimeo_id=j.vimeo_id WHERE j.asset_id IN (SELECT value FROM json_each(?))
+    UNION ALL SELECT NULL AS asset_id,v.vimeo_id,v.created_at FROM archive_videos v
+    WHERE v.vimeo_id IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(publicAssets.map(asset => asset.id)), JSON.stringify(publicAssets.flatMap(asset => asset.vimeoId ? [asset.vimeoId] : [])))
+    .all<{ asset_id: string | null; vimeo_id: string; created_at: string }>();
+  const byAsset = new Map(rows.results.filter(row => row.asset_id).map(row => [row.asset_id, row.created_at]));
+  const byVimeo = new Map(rows.results.map(row => [row.vimeo_id, row.created_at]));
+  const dates = publicAssets.flatMap(asset => {
+    const value = [byAsset.get(asset.id), asset.vimeoId ? byVimeo.get(asset.vimeoId) : null, asset.vimeoId ? vimeoDates.get(asset.vimeoId) : null, asset.historicCreatedAt]
+      .find(date => date && Number.isFinite(Date.parse(date)));
+    return value ? [Date.parse(value)] : [];
+  });
   return dates.length ? new Date(Math.min(...dates)).toISOString() : null;
 }
 
@@ -29,7 +52,7 @@ export async function publicWatchData(env: AdminEnvironment, slug: string) {
     const client = await publicProjectClient(env, project).catch(() => project.client);
     const unbrandedPublicPage = variants.length > 0 || project.unbrandedPublicPage === true;
     const logoKey = await clientPublicLogo(env, {...project, client, unbrandedPublicPage}).catch(() => null);
-    return { shareSlug, uploadedAt: uploadedAt(assets), pending: assets.some(asset => asset?.status === 'preparing'), clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(project.slug)}/logo` : null, title: videoProjectTitle(project, metadata), client, description: project.description, unbrandedPublicPage, variants, collections: store.collections.filter((collection) => project.collectionIds.includes(collection.id)) };
+    return { shareSlug, uploadedAt: uploadedAt(assets), originalCreatedAt: await originalCreatedAt(env, assets), pending: assets.some(asset => asset?.status === 'preparing'), clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(project.slug)}/logo` : null, title: videoProjectTitle(project, metadata), client, description: project.description, unbrandedPublicPage, variants, collections: store.collections.filter((collection) => project.collectionIds.includes(collection.id)) };
   }
   if (!/^[A-Za-z0-9]+$/.test(slug)) return null;
   const asset = await getMuxWatchAsset(env, slug).catch(() => null); if (!asset) return null;
@@ -37,7 +60,7 @@ export async function publicWatchData(env: AdminEnvironment, slug: string) {
   if (asset.playbackPolicy !== 'public') return null;
   const client = await publicProjectClient(env, { client: saved?.client || null, variants: [{assetId:asset.id}] }).catch(() => saved?.client || null);
   const logoKey = variant ? await clientPublicLogo(env, { client, unbrandedPublicPage: true }).catch(() => null) : null;
-  return { shareSlug, uploadedAt: uploadedAt([asset]), pending: asset.status === 'preparing', clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(asset.id)}/logo` : null, title: saved?.title || asset.title, client: client || '', description: '', unbrandedPublicPage: Boolean(variant), variants: variant ? [variant] : [], collections: [] };
+  return { shareSlug, uploadedAt: uploadedAt([asset]), originalCreatedAt: await originalCreatedAt(env, [asset]), pending: asset.status === 'preparing', clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(asset.id)}/logo` : null, title: saved?.title || asset.title, client: client || '', description: '', unbrandedPublicPage: Boolean(variant), variants: variant ? [variant] : [], collections: [] };
 }
 
 export async function publicCollectionData(env: AdminEnvironment, slug: string) {

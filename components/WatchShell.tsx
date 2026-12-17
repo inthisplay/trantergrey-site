@@ -9,15 +9,16 @@ import { CollectionDownloads } from './CollectionDownloads';
 import { VideoModal, type ModalVideo } from './VideoModal';
 import { ratioLabel, type VideoProjectCollection, type VideoProjectVariant } from '@/lib/video-projects-shared';
 
-type VideoData = { uploadedAt?: string | null; pending?: boolean; clientLogoUrl?: string | null; title: string; client: string | null; description: string | null; unbrandedPublicPage: boolean; variants: SoloVideoVariant[]; collections: VideoProjectCollection[] };
+type VideoData = { originalCreatedAt?: string | null; uploadedAt?: string | null; pending?: boolean; clientLogoUrl?: string | null; title: string; client: string | null; description: string | null; unbrandedPublicPage: boolean; variants: SoloVideoVariant[]; collections: VideoProjectCollection[] };
 type CollectionData = { client?: string | null; clientLogoUrl?: string | null; collection: VideoProjectCollection; downloadAssetIds: string[]; projects: Array<{ id: string; title: string; slug: string; client: string | null; variants: VideoProjectVariant[]; thumbnailUrl: string | null; thumbnailAspectRatio?: string | null }> };
 
 function VideoTitle({ video }: { video: VideoData }) {
-  const date = video.uploadedAt ? new Date(video.uploadedAt) : null;
+  const dateValue = video.originalCreatedAt || video.uploadedAt;
+  const date = dateValue ? new Date(dateValue) : null;
   const dateLabel = date && Number.isFinite(date.getTime())
     ? new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }).format(date)
     : null;
-  return <div className="solo-video-title"><h1>{video.title}</h1>{dateLabel && <time className="solo-video-uploaded" dateTime={video.uploadedAt!}>{dateLabel}</time>}</div>;
+  return <div className="solo-video-title"><h1>{video.title}</h1>{dateLabel && <time className="solo-video-uploaded" dateTime={dateValue!}>{dateLabel}</time>}</div>;
 }
 
 export function WatchShell({ unbranded = false, linkBase = '/watch', compactPlayer = false, headerActions = false }: { unbranded?: boolean; linkBase?: string; compactPlayer?: boolean; headerActions?: boolean }) {

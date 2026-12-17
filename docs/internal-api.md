@@ -1,12 +1,17 @@
 # Internal API v1
 
-Public watch data adds nullable `uploadedAt` for the small upload-date line on
-all branded/unbranded video watch pages. It comes from Mux asset creation time,
-or the earliest valid public variant for a ratio group, never project creation
-or update time. The display uses America/New_York. This is presentation metadata;
-the scoped API/MCP already expose asset `createdAt`, so no new tool, permission,
-schema or write operation is needed. Deploy Pages only; existing MCP output is
-unchanged.
+Public watch data exposes nullable `uploadedAt` (Mux asset creation time) and
+additive `originalCreatedAt` (original Vimeo creation time). All branded/unbranded
+watch pages prefer the original date, falling back to the Mux upload date. Each
+field uses the earliest valid public variant date for a ratio group; private
+variant dates are excluded. Dates use America/New_York for display and never use
+project creation/update time. Original dates require an exact saved archive
+import or embedded Vimeo ID; matching filenames alone are not provenance. The
+stored archive takes precedence over the bundled Vimeo archive. No live Vimeo
+request or data migration is needed. Scoped API/MCP asset `createdAt` and
+`historicCreatedAt` retain their meanings, with no new tool, scope or mutation.
+Deploy Pages for the display and MCP for the bundled shared resolver; existing
+tool outputs are unchanged and need no metadata refresh or reconnection.
 
 Session-only replacement can now absorb an untouched automatically assigned solo
 page for the received upload, keeping its issued URL as an alias of the original

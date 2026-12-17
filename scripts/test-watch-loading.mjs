@@ -59,6 +59,35 @@ test('ratio groups use the earliest valid public upload date and never expose pr
  assert.equal((await publicWatchData(f.env,'film')).uploadedAt,null,'unknown dates must not be invented');
  assert.equal(await publicWatchData(f.env,'private'),null);
 });
+test('Drive imports show the original Vimeo date by exact asset mapping even after a rename',async t=>{
+ const f=fixture(t),original='2019-06-10T14:16:51+00:00',uploaded='2026-12-16T22:00:12.000Z';
+ f.saveAsset({...f.asset,title:'Renamed campaign',createdAt:uploaded});f.project.legacySlugs=['old-name'];f.saveProject();
+ f.db.prepare('INSERT INTO archive_imports(asset_id,vimeo_id) VALUES(?,?)').run('asset','341348464');
+ f.db.prepare('INSERT INTO archive_videos(vimeo_id,title,created_at) VALUES(?,?,?)').run('341348464','Original filename',original);
+ for(const slug of ['film','old-name','asset']) {
+  const video=await publicWatchData(f.env,slug);
+  assert.equal(video.originalCreatedAt,'2019-06-10T14:16:51.000Z');assert.equal(video.uploadedAt,uploaded,'Mux upload field retains its meaning');
+ }
+ assert.equal(f.calls(),0,'date lookup does not fetch Mux or Vimeo');
+});
+test('exact embedded Vimeo IDs resolve archive dates and bundled legacy dates without title guesses',async t=>{
+ const f=fixture(t),source=JSON.parse(await readFile('lib/published-vimeo-library.json','utf8')).videos.find(v=>v.createdAt);
+ f.saveAsset({...f.asset,title:'Different filename',vimeoId:source.id,createdAt:'2026-12-16T20:00:00Z'});
+ assert.equal((await publicWatchData(f.env,'film')).originalCreatedAt,new Date(source.createdAt).toISOString());
+ f.db.prepare('INSERT INTO archive_videos(vimeo_id,title,created_at) VALUES(?,?,?)').run(source.id,'Original filename','2015-01-02T12:00:00Z');
+ assert.equal((await publicWatchData(f.env,'film')).originalCreatedAt,'2015-01-02T12:00:00.000Z','stored archive date takes precedence');
+ f.saveAsset({...f.asset,title:'Original filename',createdAt:'2026-12-16T20:00:00Z'});
+ assert.equal((await publicWatchData(f.env,'film')).originalCreatedAt,null,'matching titles alone do not establish provenance');
+});
+test('group original dates exclude private variants and invalid dates retain the upload fallback',async t=>{
+ const f=fixture(t),uploaded='2026-12-16T20:00:00.000Z';
+ f.saveAsset({...f.asset,createdAt:uploaded,vimeoId:'10001'});f.saveAsset({...f.asset,id:'private',vimeoId:'10002',playbackPolicy:'signed'});
+ f.db.exec("INSERT INTO archive_videos(vimeo_id,created_at) VALUES('10001','2019-06-10T14:16:51Z'),('10002','2000-01-01T00:00:00Z')");
+ f.project.variants=[{assetId:'private'},{assetId:'asset'}];f.saveProject();
+ assert.equal((await publicWatchData(f.env,'film')).originalCreatedAt,'2019-06-10T14:16:51.000Z');
+ f.db.exec("UPDATE archive_videos SET created_at='invalid' WHERE vimeo_id='10001'");
+ const video=await publicWatchData(f.env,'film');assert.equal(video.originalCreatedAt,null);assert.equal(video.uploadedAt,uploaded);
+});
 test('saved policy and replacement edits are read immediately without caching project responses',async t=>{
  const f=fixture(t);await publicWatchData(f.env,'film');
  f.db.prepare('INSERT INTO mux_asset_metadata(asset_id,downloads_enabled) VALUES(?,?)').run('asset',0);
