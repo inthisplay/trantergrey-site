@@ -103,6 +103,23 @@ Run `node scripts/test-ratio-group-layout.mjs` and
 browser checks are still required for headers, copy alignment and shadow paint.
 Presentation-only changes do not require API/MCP endpoints or a Worker deployment.
 
+## Mobile PWA archive preview
+
+The Vimeo archive lookup is a separate, authenticated Drive-file preview, using
+its existing native video controls and buffering indicator rather than a Mux
+playback ID. Only the PWA library opts into its compact mobile dock, at widths
+of 760px or less, or short landscape viewports up to 980px wide and 500px
+high. The selected title, Close control, contained video and details
+toggle stay sticky at the top of the archive dialog while results scroll.
+The video canvas is capped at `min(20dvh,128px)` high and uses `object-fit:contain`
+so landscape, square and portrait sources are never cropped or stretched.
+Details/import controls expand separately, and changing layout never mounts a
+second player. Desktop archive and website/admin archive layouts keep their
+existing preview sizing; public watch and ratio-group layouts are unaffected.
+Check narrow phones, short landscape, selection after scrolling, changing clips,
+details expansion, closing, and resizing across 760px before release. This is a
+presentation-only change; the archive API and MCP capabilities are unchanged.
+
 ## Original local test pages
 
 The originals are in `/Users/tsjackson/Documents/ChatGPT/General Chat/`.

@@ -38,3 +38,9 @@
 .workspace:global(.mux-admin) :global(.mux-library-toolbar) {
   margin-top: 0;
 }
+
+@media (max-width: 760px), (max-width: 980px) and (max-height: 500px) {
+  .content :global(.mux-date-filter) {
+    display: none;
+  }
+}

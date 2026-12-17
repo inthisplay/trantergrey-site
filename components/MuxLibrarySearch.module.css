@@ -1,0 +1,78 @@
+.search {
+  --suggestion-surface: #1b1919;
+  --suggestion-text: #d4ceca;
+  --suggestion-muted: #9d9591;
+  --suggestion-active: #302225;
+  position: relative;
+  display: grid;
+  flex: 1;
+  gap: 9px;
+  width: min(620px, 100%);
+  min-width: 0;
+}
+
+:global([data-theme='light']) .search {
+  --suggestion-surface: #fffdfa;
+  --suggestion-text: #393133;
+  --suggestion-muted: #796c70;
+  --suggestion-active: #f4e8e8;
+}
+
+.search:focus-within { z-index: 40; }
+.search > label { width: auto; }
+
+.panel {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 7px);
+  right: 0;
+  left: 0;
+  min-width: 0;
+  border: 1px solid var(--mux-filter-border);
+  background: var(--suggestion-surface);
+  box-shadow: 0 14px 34px #0003;
+}
+
+.caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 15px;
+  border-bottom: 1px solid var(--mux-filter-border);
+  color: var(--suggestion-muted);
+  font: 500 9px/1.4 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.caption small { font: inherit; letter-spacing: 0; }
+.list { max-height: min(320px, 36dvh); overflow-y: auto; overscroll-behavior: contain; }
+
+.option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  min-height: 54px;
+  margin: 0;
+  padding: 12px 15px 12px 13px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--mux-filter-border) 50%, transparent);
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--suggestion-text);
+  font: 400 14px/1.4 var(--sans);
+  text-align: left;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+}
+
+.option:last-child { border-bottom: 0; }
+.option > span { min-width: 0; overflow-wrap: anywhere; }
+.option > small { flex-shrink: 0; color: var(--suggestion-muted); font: 500 9px/1.4 var(--mono); letter-spacing: .05em; text-transform: uppercase; }
+.option mark { padding: 0; background: transparent; color: var(--paper); font-weight: 600; }
+.option[aria-selected='true'],.option:hover { border-left-color: var(--bright); background: var(--suggestion-active); }
+.option:focus-visible { outline: 2px solid var(--bright); outline-offset: -2px; }
