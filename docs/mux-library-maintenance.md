@@ -1,5 +1,72 @@
 # Mux library refresh and webhooks
 
+## Library timeline navigation (local, pending release)
+
+The website and PWA Mux libraries share month sections in Timeline mode. Each
+month starts a card-grid row; its left-side date sticks within that section so
+the next month pushes it out. Card widths and responsive column counts retain
+their existing limits. Client grouping keeps its existing continuous grid.
+The date uses the existing library date/provenance rules; this changes no stored
+dates, watch-page dates, titles, visibility, playback or video-player geometry.
+
+A muted, borderless chevron is centered beneath the date without moving the date
+label, with a 44px tap target. A session-only timeline index reserves all matching
+months before their card details or thumbnails arrive. Each ordered slot identifies
+a loose video, collection, or ratio group, so counts describe displayed cards rather
+than raw variants. Collection placeholders account for the stack’s extra spacing. Skeletons can
+appear within the current month as well as at the destination. Native lazy images
+remain gray until loaded; the browser only requests thumbnails as needed.
+
+The chevron begins one continuous animated scroll toward the reserved next month,
+skipping empty months. That month's metadata loads independently of intervening
+pages; the animation follows its current position without restarting after each
+response. Navigation starts outside React's card-grid render path; month downloads
+continue during the animation, while card hydration waits for arrival (or manual
+cancellation). A smooth velocity curve eases into the destination; a one-pixel
+minimum step prevents rounding from stalling the final few pixels. Card titles
+retain natural wrapping and existing geometry. Exact heights
+are remembered per card/viewport for the session; nearby skeleton-to-card height
+changes animate briefly. Ordinary scrolling preserves the viewed card's position
+when content above it fills. This avoids forcing every card to a worst-case height.
+Reduced-motion preferences disable animation. Wheel/pointer interaction or Escape
+cancels navigation. Month failures keep their slots and offer an explicit Retry;
+filter/group changes cancel navigation. Undated/hidden-match groups are not month
+navigation targets. The final dated month disables its chevron. Client grouping
+retains paginated loading with placeholder batches.
+
+`GET /api/mux/library?timelineIndex=1&timeZone=America%2FNew_York` returns
+`{timelineIndex:[{key,title,eyebrow,count,slots:[{key,kind}]}]}`. Counts/slots cover
+all matches under the existing query/client/status/thumbnail/date filters. No
+thumbnail URLs, titles or playback data are included in this index. `kind` is
+`asset`, `collection`, or `project`; slot keys include that kind and the real ID.
+`timelineMonth=YYYY-MM` returns that month's matching/linked assets, `pageAssetIds`,
+project/collection metadata and the current index. `undated` and
+`hidden-search-matches` are accepted for hydration. Invalid months/time zones return
+400; the default zone is UTC. Historical date-only values stay literal, while ISO
+instants group in the supplied browser time zone. Month reads are grouped UI
+hydration, not general-purpose unbounded video collection reads; ordinary reads
+keep their existing 48/default, 96/maximum pagination.
+
+Both modes retain website-session authorization, shared rate limiting, private
+no-store responses and privacy-safe Connection health errors. An isolate-local
+cache shares concurrent index/month calculations (30-second lifetime, four filter
+snapshots maximum, separated by database binding). Catalog revisions and the
+replacement ledger are checked before/after each read; edits, imports, deletion
+and replacements cannot reuse a stale snapshot. In-flight browser reads are fenced
+off when filters change or a library write starts. No migration is required.
+
+This is presentation/navigation metadata for the website and PWA. Existing scoped
+video API/MCP reads remain paginated and unchanged; no MCP layout tool is needed.
+Eventual release affects Pages only, with no Worker deployment or plugin refresh.
+Verify sticky handoffs, long months, missing-month jumps, end/error states,
+filtering and keyboard focus in website/PWA at desktop, phone and short landscape
+sizes. Regression coverage includes `scripts/test-mux-catalog-consistency.mjs`.
+The regression fixture enforces D1's 100-bound-parameter query limit. Linked asset
+lookups bind IDs as one JSON array, so full-library indexes and large months do
+not fail once the requested IDs exceed an ordinary page. Verify the real local
+`/api/mux/library?timelineIndex=1` response as well as synthetic layout fixtures;
+a failed index otherwise leaves the UI using its paginated fallback.
+
 ## Saved titles on single-video share pages
 
 Single-video projects resolve their display title from the asset's saved library

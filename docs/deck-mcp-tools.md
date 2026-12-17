@@ -1,5 +1,19 @@
 # TranterGrey personal MCP — 43 conversation tools and 4 widget tools
 
+## Library timeline metadata (local, pending release)
+
+The website/PWA's session-only `/api/mux/library` adds `timelineIndex=1` and
+`timelineMonth=YYYY-MM` reads with a browser `timeZone` and existing filters.
+The small index counts ordered displayed cards, including collections and ratio
+groups; month hydration supplies metadata independently of image loading.
+Authorization, private responses, rate limiting and error monitoring are retained.
+Catalog/replacement changes invalidate the bounded server cache. These parameters
+serve UI layout/navigation only; scoped `/videos` and MCP video reads retain their
+existing pagination, scopes and fields. No MCP layout tool, migration, Worker
+release, metadata refresh or reconnection is needed. See
+[timeline contract and validation](mux-library-maintenance.md#library-timeline-navigation-local-pending-release).
+
+
 Watch-page dates now prefer the original Vimeo date from exact recorded
 provenance, falling back to Mux upload time. Shared public watch resolution adds
 `originalCreatedAt`; scoped video `createdAt`/`historicCreatedAt` and MCP tool
@@ -524,17 +538,30 @@ both website boards in the same database transaction. Deploy Pages and the separ
 MCP Worker after applying only migration 0065, since the conditional column handler
 is shared with MCP. No tool metadata refresh or OAuth reconnection is required.
 
-The PWA `/app/deck` uses `GET /api/internal/v1/boards/production` as its revision gate.
-That endpoint now returns `ETag` and accepts `If-None-Match` after `cards:read`
-authorization, using the same revision as the admin board. Its 200 JSON contract is
-unchanged. A per-tab PWA snapshot is shown only after authenticated revalidation.
-Unchanged polls and reloads reuse saved columns/cards. Changed revisions reload
-previously loaded column depths in 30-card pages and recheck the revision after
-paging before publishing the snapshot. Continuous changes retry up to three times.
-Existing Load more behavior and column controls are retained. The PWA board now
-uses the shared visible-tab 15-second/focus updater, paused during dragging, moves,
-color dialogs, card-detail views and manual pagination. Shared card details keep
-their draft-aware updater. PWA drag moves send `expectedUpdatedAt`; rejected moves
+PWA Deck layout update (local implementation, not yet deployed): `/app/deck`
+uses the website's authenticated `GET /api/admin/production-board` snapshot and
+shared revision-aware per-tab reader. This provides every non-deleted card in
+visible columns before filtering, rather than filtering only previously loaded
+30-card pages. Totals count that full set; matching counts include cards in
+collapsed columns. The scoped API/MCP column and paginated card endpoints retain
+their paths, contracts, authorization and revision support for existing callers.
+No new endpoint, scope, tool, migration or Worker deployment is required.
+
+Desktop has the website-style search/client filters, including No client and
+Clear filters. Triage, Not now and Done begin as 58px vertical rails; all columns
+can be expanded/collapsed. Mobile keeps its accordion/touch drag layout and uses
+one compact card/client search with the same themed suggestions as the Mux PWA.
+Search matches all entered words against titles/clients; choosing a suggested
+client selects that exact client. PWA column header/content dividers are removed
+at both sizes, without changing website board styles. Desktop lanes reuse the
+website scroll-edge shadows, showing only the edges with more cards offscreen.
+They update after scrolling, filtering, expanding and resizing.
+
+Unchanged polls and reloads reuse the complete authenticated snapshot. The shared
+visible-tab 15-second/focus updater pauses during dragging, moves, color dialogs
+and card-detail views. An expired session returns to `/app/deck` after sign-in;
+the website reader keeps its own destination. Shared card details retain their
+draft-aware updater. PWA drag moves still send `expectedUpdatedAt`; rejected moves
 retain the current view and report the conflict. In-flight pre-move reads cannot
 publish afterward. Existing callers may continue omitting this optional move field.
 

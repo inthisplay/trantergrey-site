@@ -1,0 +1,53 @@
+.timeline.timeline { display: block; --month-sticky-top: 112px; --month-gutter: 118px; --month-marker-width: 108px; }
+.timeline.pwa { --month-sticky-top: calc(16px + env(safe-area-inset-top)); }
+.month { display: grid; grid-template-columns: 0 minmax(0, 1fr); align-items: start; position: relative; scroll-margin-top: var(--month-sticky-top); }
+.cards { display: grid; grid-column: 2; grid-row: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 34px 22px; padding-bottom: 34px; min-width: 0; }
+.marker { position: sticky; top: var(--month-sticky-top); z-index: 2; grid-column: 1; grid-row: 1; align-self: start; display: grid; justify-items: end; gap: 8px; width: var(--month-marker-width); margin-left: calc(-1 * var(--month-gutter)); color: var(--paper); }
+.label { display: flex; align-items: flex-start; justify-content: flex-end; gap: 8px; width: 100%; }
+.date { position: relative; display: grid; justify-items: end; }
+.date[data-navigable] { padding-bottom: 44px; }
+.label h2 { display: grid; gap: 3px; margin: 0; font: 500 12px/1.25 var(--mono); letter-spacing: .075em; text-transform: uppercase; text-align: right; }
+.label h2 small { color: var(--mux-filter-label, #9d9591); font: 500 9px/1.3 var(--mono); letter-spacing: .08em; }
+.label h2:focus-visible { outline: 2px solid var(--bright); outline-offset: 4px; }
+.label i { margin-top: 10px; width: 7px; height: 7px; flex: 0 0 7px; border: 1px solid var(--bright); border-radius: 50%; background: var(--month-dot-background, #130e0f); box-shadow: 0 0 0 4px var(--month-dot-background, #130e0f); }
+:global([data-theme='light']) .timeline { --month-dot-background: #f2f2f2; }
+.marker .next { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--mux-filter-label, #9d9591); cursor: pointer; }
+.next svg { width: 13px; height: 13px; }
+.marker .next:hover:not(:disabled) { color: var(--paper); }
+.marker .next:focus-visible { color: var(--bright); outline: 0; }
+.next:focus-visible svg { outline: 1px solid var(--bright); outline-offset: 3px; }
+.marker .next:disabled { opacity: .3; cursor: default; }
+.marker .next[aria-busy='true'] { opacity: .8; }
+.next[aria-busy='true'] svg { animation: month-spin .8s linear infinite; }
+@keyframes month-spin { to { transform: rotate(360deg); } }
+
+@media (max-width: 950px) {
+  .timeline.timeline { --month-gutter: 106px; --month-marker-width: 96px; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .timeline.timeline { --month-gutter: 78px; --month-marker-width: 69px; }
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .label { gap: 6px; }
+  .label h2 { font-size: 11px; }
+  .label h2 small { font-size: 9px; }
+}
+@media (prefers-reduced-motion: reduce) { .next[aria-busy='true'] svg { animation: none; } }
+
+.skeletonAnchor { grid-column: 1 / -1; height: 0; min-width: 0; scroll-margin-top: var(--month-sticky-top, 112px); }
+.skeletonAnchor[data-error] { height: auto; color: var(--paper); font: 400 13px/1.5 var(--sans); }
+.skeletonAnchor p { margin: 0; }
+.skeletonAnchor button { margin-left: 8px; border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.skeletonCell { --skeleton-surface: #292525; --skeleton-line: #3c3535; min-width: 0; overflow: hidden; overflow-anchor: none; pointer-events: none; }
+:global([data-theme='light']) .skeletonCell { --skeleton-surface: #e3dedb; --skeleton-line: #d2c9c4; }
+.skeletonThumb { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--skeleton-surface); }
+.skeletonCopy { display: grid; align-content: start; gap: 9px; min-height: 64px; padding-top: 14px; }
+.skeletonCopy i,.skeletonCopy b { display: block; height: 9px; width: 45%; background: var(--skeleton-line); }
+.skeletonCopy b { height: 13px; width: 88%; }
+.skeletonCopy b:last-child { width: 58%; }
+.skeletonCell[data-kind='collection'] .skeletonThumb { margin: 14px 14px 0 0; width: calc(100% - 14px); }
+@media (max-width: 620px) { .skeletonCell[data-kind='collection'] .skeletonThumb { margin: 10px 10px 0 0; width: calc(100% - 10px); } }
+.monthError { grid-column: 1 / -1; color: var(--paper); font: 13px/1.5 var(--sans); }
+.monthError button { border: 0; background: transparent; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.lazyImage[data-loading] { background: #292525; }
+:global([data-theme='light']) .lazyImage[data-loading] { background: #e3dedb; }

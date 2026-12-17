@@ -96,7 +96,7 @@ export async function invalidateMuxBrowseIndex(env: AdminEnvironment) {
     .bind('library').run();
 }
 
-export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: MuxBrowseFilters, options: { includeFacets?: boolean } = {}) {
+export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: MuxBrowseFilters, options: { includeFacets?: boolean; allMatches?: boolean } = {}) {
   const state = await ensureBrowseIndex(env);
   if (!state?.refresh_id) throw new Error('The Mux browse index could not be prepared.');
   const where = ['b.refresh_id = ?', currentBrowseAsset]; const values: unknown[] = [state.refresh_id];
@@ -116,7 +116,7 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
   const total = await env.TG_DATA.prepare(`SELECT COUNT(*) AS count FROM mux_library_browse_assets b ${join} WHERE ${condition}`).bind(...values).first<{ count: number }>();
   const limit = Math.max(1, Math.min(filters.limit || 48, 96)); const cursor = Math.max(0, filters.cursor || 0);
   const hiddenOrder = includeHiddenMatches ? "CASE WHEN b.library_status = 'hidden' THEN 1 ELSE 0 END, " : '';
-  const rows = await env.TG_DATA.prepare(`SELECT b.asset_id, b.value FROM mux_library_browse_assets b ${join} WHERE ${condition} ORDER BY ${hiddenOrder}b.created_at DESC, b.asset_id DESC LIMIT ? OFFSET ?`).bind(...values, limit, cursor).all<BrowseAssetRow>();
+  const rows = await env.TG_DATA.prepare(`SELECT b.asset_id, b.value FROM mux_library_browse_assets b ${join} WHERE ${condition} ORDER BY ${hiddenOrder}b.created_at DESC, b.asset_id DESC${options.allMatches ? '' : ' LIMIT ? OFFSET ?'}`).bind(...values, ...(options.allMatches ? [] : [limit, cursor])).all<BrowseAssetRow>();
   let assets = rows.results.flatMap((row) => { const asset = parseBrowseAsset(row.value); return asset ? [asset] : []; });
   let totalCount = total?.count || 0;
   // FTS covers normal title/client/tag searches cheaply. Preserve the previous
@@ -133,7 +133,7 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
     );
     if (includeHiddenMatches) matches.sort((a, b) => Number(a.libraryStatus === 'hidden') - Number(b.libraryStatus === 'hidden'));
     totalCount = matches.length;
-    assets = matches.slice(cursor, cursor + limit);
+    assets = options.allMatches ? matches : matches.slice(cursor, cursor + limit);
   }
   const page = { assets, pageAssetIds: assets.map((asset) => asset.id), total: totalCount, nextCursor: cursor + assets.length < totalCount ? cursor + assets.length : null };
   if (options.includeFacets === false) return page;
@@ -154,7 +154,9 @@ export async function readMuxLibraryBrowsePage(env: AdminEnvironment, filters: M
 export async function readMuxBrowseAssetsById(env: AdminEnvironment, ids: Iterable<string>) {
   const state = await ensureBrowseIndex(env); const unique = [...new Set(ids)];
   if (!state?.refresh_id || !unique.length) return [];
-  const rows = await env.TG_DATA.prepare(`SELECT value, (SELECT replacement_asset_id FROM mux_asset_replacements r WHERE r.asset_id=mux_library_browse_assets.asset_id) AS replacedByAssetId, (SELECT asset_id FROM mux_asset_replacements r WHERE r.replacement_asset_id=mux_library_browse_assets.asset_id) AS replacesAssetId FROM mux_library_browse_assets WHERE refresh_id = ? AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=mux_library_browse_assets.asset_id) AND asset_id IN (${unique.map(() => '?').join(', ')})`).bind(state.refresh_id, ...unique).all<{ value: string; replacedByAssetId: string | null; replacesAssetId: string | null }>();
+  // A timeline can include the entire catalog. Keep its ID list within D1's
+  // parameter limit by binding one JSON array rather than one parameter per ID.
+  const rows = await env.TG_DATA.prepare(`SELECT value, (SELECT replacement_asset_id FROM mux_asset_replacements r WHERE r.asset_id=mux_library_browse_assets.asset_id) AS replacedByAssetId, (SELECT asset_id FROM mux_asset_replacements r WHERE r.replacement_asset_id=mux_library_browse_assets.asset_id) AS replacesAssetId FROM mux_library_browse_assets WHERE refresh_id = ? AND NOT EXISTS (SELECT 1 FROM mux_asset_deletions d WHERE d.asset_id=mux_library_browse_assets.asset_id) AND asset_id IN (SELECT value FROM json_each(?))`).bind(state.refresh_id, JSON.stringify(unique)).all<{ value: string; replacedByAssetId: string | null; replacesAssetId: string | null }>();
   return rows.results.flatMap((row) => { const asset = parseBrowseAsset(row.value); return asset ? [{ ...asset, replacedByAssetId: row.replacedByAssetId, replacesAssetId: row.replacesAssetId }] : []; });
 }
 

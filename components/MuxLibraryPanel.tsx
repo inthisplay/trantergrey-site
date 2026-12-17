@@ -19,7 +19,7 @@ import { UiIcon } from '@/components/UiIcon';
 import { uiIconMarkup } from '@/lib/ui-icons';
 import { PlaybackIcon } from './PlaybackIcon';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode } from 'react';
+import { Fragment, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
 import { Check, ChevronDown, Copy, ExternalLink, EyeOff, Label, Refresh, Server, SettingsCog, Trash, Upload, UserPlus } from 'pixelarticons/react';
@@ -32,15 +32,13 @@ import { ClientPicker } from './ClientPicker';
 import { MuxThemeToggle } from './MuxThemeToggle';
 import { MuxVideoPlayer, SoloVideoPlayer, type SoloVideoVariant } from './SoloVideoPlayer';
 import { VideoModal } from './VideoModal';
+import timelineStyles from './MuxLibraryTimeline.module.css';
+import { buildMuxDisplayItems, groupMuxDisplayItems, muxDisplayItemKey, type LibraryDisplayItem, type TimelineMonthIndex } from '@/lib/mux-library-layout';
 
 type LibraryStatus = MatchedMuxLibraryAsset['libraryStatus'];
 type StatusFilter = LibraryStatus | 'all' | 'visible';
 type GroupMode = 'date' | 'client';
 type BulkAction = 'ratio' | 'project' | 'collection' | 'add-to-collection' | 'client' | 'detach' | 'delete' | 'remove-collection' | null;
-type LibraryDisplayItem =
-  | { kind: 'asset'; asset: MatchedMuxLibraryAsset }
-  | { kind: 'collection'; collection: VideoProjectCollection; assets: MatchedMuxLibraryAsset[]; representative: MatchedMuxLibraryAsset }
-  | { kind: 'project'; project: VideoProject; assets: MatchedMuxLibraryAsset[]; representative: MatchedMuxLibraryAsset };
 type LibraryDropTarget = { kind: 'asset' | 'collection' | 'project'; id: string };
 type PendingLibraryDrop = { sources: MatchedMuxLibraryAsset[]; target: MatchedMuxLibraryAsset };
 type UploadState = { id: string; name: string; title: string; client: string; tags: string; variantLabel: string; assetId?: string; uploadId?: string; processing?: ProcessingProgress | null; progress: number; state: 'uploading' | 'processing' | 'complete' | 'error'; error?: string; notice?: string; saving?: boolean; thumbnailFailed?: boolean };
@@ -126,48 +124,23 @@ function thumbnailFrame(asset: MatchedMuxLibraryAsset): { kind: ThumbnailFrameKi
   return { kind: 'landscape', label: null };
 }
 
+function LazyLibraryImage({ source, className = '' }: { source: string; className?: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return <img className={`${className} ${timelineStyles.lazyImage}`} data-loading={!loaded || undefined} src={source} alt="" loading="lazy" decoding="async" onLoad={() => setLoaded(true)} onError={() => setLoaded(true)} />;
+}
+
 function LibraryThumbnail({ asset }: { asset: MatchedMuxLibraryAsset }) {
   if (!asset.thumbnailUrl) return <span>Preview unavailable</span>;
   const source = asset.thumbnailUrl.includes('image.mux.com/') ? asset.thumbnailUrl.replace(/([?&])width=\d+/, '$1width=800') : asset.thumbnailUrl;
   const frame = thumbnailFrame(asset);
-  if (frame.kind === 'landscape') return <img src={source} alt="" loading="lazy" decoding="async" />;
+  if (frame.kind === 'landscape') return <LazyLibraryImage key={source} source={source} />;
   return <span className={`mux-library-thumbnail-frame mux-library-thumbnail-frame--${frame.kind}`}>
-    <img className="mux-library-thumbnail-backdrop" src={source} alt="" loading="lazy" decoding="async" />
-    <img className="mux-library-thumbnail-artwork" src={source} alt="" loading="lazy" decoding="async" />
+    <LazyLibraryImage key={`${source}-backdrop`} className="mux-library-thumbnail-backdrop" source={source} />
+    <LazyLibraryImage key={`${source}-artwork`} className="mux-library-thumbnail-artwork" source={source} />
     <span className="mux-library-thumbnail-ratio">{frame.label}</span>
   </span>;
 }
 
-function dateParts(createdAt: string | null) {
-  if (!createdAt) return { key: 'undated', eyebrow: 'Date unavailable', title: 'Undated' };
-  const dateOnly = createdAt.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (dateOnly) {
-    const [, year, month] = dateOnly;
-    return {
-      key: `${year}-${month}`,
-      eyebrow: year,
-      title: new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' }).format(new Date(`${year}-${month}-15T12:00:00Z`)),
-    };
-  }
-  const date = new Date(createdAt);
-  if (Number.isNaN(date.getTime())) return { key: 'undated', eyebrow: 'Date unavailable', title: 'Undated' };
-  return {
-    key: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`,
-    eyebrow: String(date.getFullYear()),
-    title: new Intl.DateTimeFormat('en', { month: 'short' }).format(date),
-  };
-}
-
-function libraryDate(asset: MatchedMuxLibraryAsset) {
-  return asset.historicCreatedAt || asset.createdAt;
-}
-
-function libraryDateTimestamp(asset: MatchedMuxLibraryAsset) {
-  const value = libraryDate(asset);
-  if (!value) return Number.NEGATIVE_INFINITY;
-  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00` : value);
-  return Number.isNaN(date.getTime()) ? Number.NEGATIVE_INFINITY : date.getTime();
-}
 
 function parseTags(value: string) {
   return Array.from(new Set(value.split(',').map((tag) => tag.trim()).filter(Boolean)));
@@ -217,7 +190,43 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const [combinedSearchValue, setCombinedSearchValue] = useState('');
   const [dateRange, setDateRange] = useState<MuxDateRange | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('visible');
+  const timeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
   const [groupMode, setGroupMode] = useState<GroupMode>('date');
+  const monthSections = useRef(new Map<string, HTMLElement>());
+  const [pendingNextMonth, setPendingNextMonth] = useState<{ key: string; filters: string } | null>(null);
+  const monthScrollCleanup = useRef<(() => void) | null>(null);
+  const pendingMonthRef = useRef(pendingNextMonth);
+  const [timelineVersion, setTimelineVersion] = useState(0);
+  const [timelineIndex, setTimelineIndex] = useState<TimelineMonthIndex[] | null>(null);
+  const [timelineMonthItems, setTimelineMonthItems] = useState<Record<string, LibraryDisplayItem[]>>({});
+  const [timelineMonthErrors, setTimelineMonthErrors] = useState<Record<string, boolean>>({});
+  const timelineEpoch = useRef(0);
+  const monthReads = useRef(new Map<string, AbortController>());
+  const monthCache = useRef(new Map<string, LibraryDisplayItem[]>());
+  const monthErrors = useRef(new Set<string>());
+  // Downloads continue during month navigation; hydrate the card grid on arrival
+  // so a large React commit cannot interrupt the active animation.
+  const deferredMonthUpdates = useRef(new Map<string, () => void>());
+  const flushMonthUpdates = useCallback(() => {
+    const updates = [...deferredMonthUpdates.current.values()]; deferredMonthUpdates.current.clear();
+    if (updates.length) startTransition(() => updates.forEach(apply => apply()));
+  }, []);
+  const slotHeights = useRef(new Map<string, number>());
+  const fillingSlots = useRef(new Map<string, number>());
+  const layoutAnchors = useRef<{ key: string; top: number }[]>([]);
+  const layoutAnchorRelease = useRef<(() => void) | null>(null);
+  const anchorLock = useRef({ count: 0, original: '' });
+  const lockScrollAnchor = useCallback(() => {
+    const root = document.scrollingElement as HTMLElement | null;
+    if (anchorLock.current.count++ === 0) { anchorLock.current.original = root?.style.getPropertyValue('overflow-anchor') || ''; root?.style.setProperty('overflow-anchor', 'none'); }
+    let released = false;
+    return () => {
+      if (released) return; released = true;
+      if (--anchorLock.current.count === 0) { if (anchorLock.current.original) root?.style.setProperty('overflow-anchor', anchorLock.current.original); else root?.style.removeProperty('overflow-anchor'); }
+    };
+  }, []);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  useEffect(() => { const update = () => setViewportWidth(innerWidth); update(); addEventListener('resize', update); return () => removeEventListener('resize', update); }, []);
   const [selectionMove, setSelectionMove] = useState<{ ids: string[]; destination: string; sourceCollectionId?: string } | null>(null);
   const [moveName, setMoveName] = useState('');
   const [moveError, setMoveError] = useState('');
@@ -362,11 +371,13 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   }, [publicLinksOpenInNewTab, publicPageBase]);
 
   const activeLibraryWrites = useRef(0);
+  const libraryWriteVersion = useRef(0);
 
   // Fence off responses begun before or during a save, including filter requests.
   async function libraryFetch(input: string, init?: RequestInit) {
     if (!init?.method || init.method === 'GET') return fetch(input, init);
     activeLibraryWrites.current++;
+    libraryWriteVersion.current++;
     libraryRequestSequence.current++;
     try {
       const response = await fetch(input, init);
@@ -374,6 +385,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       return response;
     } finally {
       activeLibraryWrites.current--;
+      libraryWriteVersion.current++;
       libraryRequestSequence.current++;
       if (!activeLibraryWrites.current) setRefreshingLibrary(false);
     }
@@ -431,7 +443,9 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
         setMatchedAssetIds((current) => [...new Set([...current, ...(payload.pageAssetIds ?? [])])].filter(id => !confirmedDeletedIds.current.has(id)));
       }
       setResultTotal(payload.total ?? 0); setNextCursor(payload.nextCursor ?? null);
+      if (cursor === null) setTimelineVersion(version => version + 1);
       setError('');
+      return { nextCursor: payload.nextCursor ?? null };
     } catch (reason) {
       if (requestSequence !== libraryRequestSequence.current || activeLibraryWrites.current || filterKey !== JSON.stringify(libraryFilters.current)) return;
       setError(reason instanceof Error ? reason.message : 'Unable to open the Mux library.');
@@ -879,83 +893,235 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     projects.forEach((project) => project.variants.forEach((variant) => map.set(variant.assetId, project)));
     return map;
   }, [projects]);
-  const displayItems = useMemo<LibraryDisplayItem[]>(() => {
-    const assetsByCollectionId = new Map<string, MatchedMuxLibraryAsset[]>();
-    const collectionIdByAssetId = new Map<string, string>();
-    for (const collection of collections) {
-      const collectionAssets: MatchedMuxLibraryAsset[] = [];
-      for (const project of projects) {
-        if (!project.collectionIds.includes(collection.id)) continue;
-        for (const variant of project.variants) {
-          const asset = assetsById.get(variant.assetId);
-          if (!asset || (statusFilter === 'visible' && asset.libraryStatus === 'hidden') || collectionIdByAssetId.has(asset.id)) continue;
-          collectionAssets.push(asset);
-          collectionIdByAssetId.set(asset.id, collection.id);
-        }
-      }
-      if (collectionAssets.length) assetsByCollectionId.set(collection.id, collectionAssets);
-    }
+  const displayItems = useMemo(() => buildMuxDisplayItems({ matches, assets: assets ?? [], projects, collections, statusFilter, showHiddenMatches }), [matches, assets, projects, collections, statusFilter, showHiddenMatches]);
+  const groups = useMemo(() => groupMuxDisplayItems(displayItems, groupMode, showHiddenMatches, timeZone), [displayItems, groupMode, showHiddenMatches, timeZone]);
 
-    const emittedCollections = new Set<string>();
-    const emittedProjects = new Set<string>();
-    return matches.flatMap((asset): LibraryDisplayItem[] => {
-      // Hidden matches stay separate so they cannot supply a visible group's cover.
-      if (showHiddenMatches && asset.libraryStatus === 'hidden') return [{ kind: 'asset', asset }];
-      const collectionId = collectionIdByAssetId.get(asset.id);
-      if (collectionId) {
-        if (emittedCollections.has(collectionId)) return [];
-        const collection = collections.find((item) => item.id === collectionId);
-        const collectionAssets = assetsByCollectionId.get(collectionId);
-        if (!collection || !collectionAssets?.length) return [{ kind: 'asset', asset }];
-        emittedCollections.add(collectionId);
-        return [{ kind: 'collection', collection, assets: collectionAssets, representative: preferredVideoCover(collectionAssets)! }];
+  const timelineParams = useCallback(() => {
+    const filters = libraryFilters.current;
+    const params = new URLSearchParams({ query: filters.query, client: filters.client, status: filters.statusFilter, thumbnail: 'all', timeZone });
+    if (filters.dateRange) { params.set('dateStart', filters.dateRange.start); params.set('dateEnd', filters.dateRange.end); }
+    return params;
+  }, [timeZone]);
+  useEffect(() => {
+    const epoch = ++timelineEpoch.current;
+    monthReads.current.forEach(controller => controller.abort()); monthReads.current.clear();
+    monthCache.current.clear(); monthErrors.current.clear(); deferredMonthUpdates.current.clear();
+    setTimelineMonthItems({}); setTimelineMonthErrors({}); setTimelineIndex(null);
+    if (loadedLibraryKey.current !== JSON.stringify(libraryFilters.current)) return;
+    const controller = new AbortController();
+    const writeVersion = libraryWriteVersion.current;
+    const params = timelineParams(); params.set('timelineIndex', '1');
+    void fetch(`/api/mux/library?${params}`, { cache: 'no-store', signal: controller.signal }).then(async response => {
+      if (!response.ok) return;
+      const payload = await response.json() as { timelineIndex?: TimelineMonthIndex[] };
+      if (!controller.signal.aborted && epoch === timelineEpoch.current && writeVersion === libraryWriteVersion.current && !activeLibraryWrites.current && payload.timelineIndex) setTimelineIndex(payload.timelineIndex);
+    }).catch(() => {});
+    return () => { controller.abort(); monthReads.current.forEach(controller => controller.abort()); monthReads.current.clear(); };
+  }, [timelineVersion, query, client, dateRange, statusFilter, timelineParams]);
+  const loadTimelineMonth = useCallback(async (key: string, retry = false) => {
+    if (monthCache.current.has(key) || monthReads.current.has(key) || (!retry && monthErrors.current.has(key)) || activeLibraryWrites.current) return;
+    const epoch = timelineEpoch.current;
+    const writeVersion = libraryWriteVersion.current;
+    const controller = new AbortController(); monthReads.current.set(key, controller);
+    if (monthErrors.current.delete(key)) setTimelineMonthErrors(current => ({ ...current, [key]: false }));
+    try {
+      const params = timelineParams(); params.set('timelineMonth', key);
+      const response = await fetch(`/api/mux/library?${params}`, { cache: 'no-store', signal: controller.signal });
+      if (response.status === 401) { location.replace(`/login?next=${encodeURIComponent(loginDestination)}`); return; }
+      if (!response.ok) throw new Error('Month unavailable');
+      const payload = await response.json() as { assets: MatchedMuxLibraryAsset[]; pageAssetIds: string[]; projects: VideoProject[]; collections: VideoProjectCollection[]; timelineIndex: TimelineMonthIndex[] };
+      if (controller.signal.aborted || epoch !== timelineEpoch.current || writeVersion !== libraryWriteVersion.current || activeLibraryWrites.current) return;
+      const byId = new Map(payload.assets.map(asset => [asset.id, asset]));
+      const matches = payload.pageAssetIds.flatMap(id => byId.get(id) ? [byId.get(id)!] : []);
+      const filters = libraryFilters.current;
+      const hidden = filters.statusFilter === 'visible' && Boolean(filters.query.trim() || filters.client !== 'All');
+      const items = buildMuxDisplayItems({ matches, assets: payload.assets, projects: payload.projects, collections: payload.collections, statusFilter: filters.statusFilter, showHiddenMatches: hidden });
+      const month = groupMuxDisplayItems(items, 'date', hidden, timeZone).find(month => month.key === key)?.items || [];
+      monthCache.current.set(key, month);
+      const apply = () => {
+        if (epoch !== timelineEpoch.current || writeVersion !== libraryWriteVersion.current || activeLibraryWrites.current) return;
+        const release = lockScrollAnchor(); layoutAnchorRelease.current?.(); layoutAnchorRelease.current = release;
+        layoutAnchors.current = [...monthSections.current.values()].flatMap(section => [...section.querySelectorAll<HTMLElement>('[data-timeline-slot]')]).flatMap(element => {
+          const rect = element.getBoundingClientRect();
+          return rect.bottom > 0 && rect.top < innerHeight ? [{ key: element.dataset.timelineSlot!, top: rect.top + scrollY }] : [];
+        }).slice(0, 3);
+        monthSections.current.get(key)?.querySelectorAll<HTMLElement>('[data-skeleton][data-timeline-slot]').forEach(element => {
+          const slot = element.dataset.timelineSlot;
+          if (slot) fillingSlots.current.set(slot, element.getBoundingClientRect().height);
+        });
+        setTimelineMonthItems(current => ({ ...current, [key]: month }));
+        setTimelineIndex(payload.timelineIndex);
+        setAssets(current => [...new Map([...(current || []), ...payload.assets].map(asset => [asset.id, asset])).values()]);
+        setProjects(payload.projects); setCollections(payload.collections);
+        loadedAdditionalPages.current = true;
+      };
+      if (pendingMonthRef.current) deferredMonthUpdates.current.set(key, apply);
+      else startTransition(apply);
+    } catch {
+      if (!controller.signal.aborted && epoch === timelineEpoch.current && writeVersion === libraryWriteVersion.current && !activeLibraryWrites.current) {
+        monthErrors.current.add(key);
+        const apply = () => { if (epoch === timelineEpoch.current && writeVersion === libraryWriteVersion.current) setTimelineMonthErrors(current => ({ ...current, [key]: true })); };
+        if (pendingMonthRef.current) deferredMonthUpdates.current.set(key, apply); else startTransition(apply);
       }
-      const project = projectByAssetId.get(asset.id);
-      if (!project || project.variants.length < 2) return [{ kind: 'asset', asset }];
-      if (emittedProjects.has(project.id)) return [];
-      const projectAssets = project.variants.map((variant) => ({ variant, asset: assetsById.get(variant.assetId) })).filter((item): item is { variant: VideoProject['variants'][number]; asset: MatchedMuxLibraryAsset } => Boolean(item.asset) && (statusFilter !== 'visible' || item.asset!.libraryStatus !== 'hidden'));
-      if (!projectAssets.length) return [{ kind: 'asset', asset }];
-      emittedProjects.add(project.id);
-      const cover = preferredVideoCover(projectAssets.map(item => item.asset))!;
-      const orderedAssets = [cover, ...projectAssets.filter(item => item.asset.id !== cover.id).map(item => item.asset)];
-      return [{ kind: 'project', project, assets: orderedAssets, representative: orderedAssets[0] }];
+    } finally { if (monthReads.current.get(key) === controller) monthReads.current.delete(key); }
+  }, [timelineParams, timeZone, loginDestination, lockScrollAnchor]);
+  type SkeletonItem = { kind: 'skeleton'; key: string; cardKind: LibraryDisplayItem['kind'] };
+  const renderedGroups = useMemo(() => {
+    if (groupMode !== 'date' || timelineIndex === null) return groups.map(group => ({ ...group, items: group.items as (LibraryDisplayItem | SkeletonItem)[] }));
+    return timelineIndex.map(month => {
+      const items = timelineMonthItems[month.key] || groups.find(group => group.key === month.key)?.items || [];
+      const byKey = new Map(items.map(item => [muxDisplayItemKey(item), item]));
+      return { ...month, items: month.slots.map(slot => byKey.get(slot.key) || { kind: 'skeleton' as const, key: slot.key, cardKind: slot.kind }) };
     });
-  }, [assetsById, collections, matches, projectByAssetId, projects, selectionMode, statusFilter, showHiddenMatches]);
-  const groups = useMemo(() => {
-    const grouped = new Map<string, { key: string; eyebrow: string; title: string; items: LibraryDisplayItem[] }>();
-    const hiddenMatches = showHiddenMatches ? displayItems.filter(item => item.kind === 'asset' && item.asset.libraryStatus === 'hidden') : [];
-    const visibleItems = displayItems.filter(item => !hiddenMatches.includes(item));
-    const orderedItems = groupMode === 'date'
-      ? [...visibleItems].sort((first, second) => {
-        const firstAsset = first.kind === 'asset' ? first.asset : first.representative;
-        const secondAsset = second.kind === 'asset' ? second.asset : second.representative;
-        return libraryDateTimestamp(secondAsset) - libraryDateTimestamp(firstAsset);
-      })
-      : visibleItems;
-    for (const item of orderedItems) {
-      const asset = item.kind === 'asset' ? item.asset : item.representative;
-      const parts = groupMode === 'date'
-        ? dateParts(libraryDate(asset))
-        : { key: clientName(asset), eyebrow: 'Client group', title: clientName(asset) };
-      const group = grouped.get(parts.key) ?? { ...parts, items: [] };
-      group.items.push(item);
-      grouped.set(parts.key, group);
+  }, [groups, groupMode, timelineIndex, timelineMonthItems]);
+  const renderedGroupsRef = useRef(renderedGroups); renderedGroupsRef.current = renderedGroups;
+  useLayoutEffect(() => {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const nodes = [...monthSections.current.values()].flatMap(section => [...section.querySelectorAll<HTMLElement>('[data-timeline-slot]')]);
+    monthSections.current.forEach(section => section.querySelectorAll<HTMLElement>('[data-timeline-slot]:not([data-skeleton])').forEach(element => {
+      const key = element.dataset.timelineSlot!;
+      if (element.getAnimations().some(animation => animation.playState === 'running')) return;
+      const rect = element.getBoundingClientRect();
+      slotHeights.current.set(`${key}:${viewportWidth}`, rect.height);
+      const before = fillingSlots.current.get(key); fillingSlots.current.delete(key);
+      if (!reduced && before && Math.abs(before - rect.height) > 1 && rect.bottom >= 0 && rect.top <= innerHeight + 100) {
+        element.animate([{ height: `${before}px`, overflow: 'clip' }, { height: `${rect.height}px`, overflow: 'clip' }], { duration: 150, easing: 'ease-out' });
+      }
+    }));
+    if (!pendingMonthRef.current) for (const anchor of layoutAnchors.current) {
+      const element = nodes.find(element => element.dataset.timelineSlot === anchor.key);
+      if (!element) continue;
+      const delta = element.getBoundingClientRect().top + scrollY - anchor.top;
+      if (Math.abs(delta) > .5) window.scrollBy({ top: delta, behavior: 'instant' });
+      break;
     }
-    const values = [...grouped.values()];
-    const orderedGroups = groupMode === 'client' ? values.sort((first, second) => first.title.localeCompare(second.title)) : values;
-    if (hiddenMatches.length) orderedGroups.push({ key: 'hidden-search-matches', title: 'Hidden matches', eyebrow: 'Hidden videos', items: hiddenMatches });
-    return orderedGroups;
-  }, [displayItems, groupMode, showHiddenMatches]);
+    layoutAnchors.current = [];
+    layoutAnchorRelease.current?.(); layoutAnchorRelease.current = null;
+  }, [renderedGroups, viewportWidth]);
+  useEffect(() => {
+    if (groupMode !== 'date' || timelineIndex === null) return;
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) {
+        const key = (entry.target as HTMLElement).dataset.month;
+        const month = renderedGroups.find(month => month.key === key);
+        if (key && month?.items.some(item => item.kind === 'skeleton')) void loadTimelineMonth(key);
+      }
+    }, { rootMargin: '700px 0px' });
+    monthSections.current.forEach(section => observer.observe(section));
+    return () => observer.disconnect();
+  }, [groupMode, timelineIndex, renderedGroups, loadTimelineMonth]);
   const hasMoreItems = nextCursor !== null;
+  const timelineFilterKey = JSON.stringify({ groupMode, ...libraryFilters.current });
+  const stopMonthScroll = useCallback(() => { pendingMonthRef.current = null; monthScrollCleanup.current?.(); monthScrollCleanup.current = null; flushMonthUpdates(); }, [flushMonthUpdates]);
+  const startMonthNavigation = useCallback((key: string, filters: string) => {
+    stopMonthScroll();
+    const pending = { key, filters };
+    pendingMonthRef.current = pending;
+    // Busy feedback stays on the small controls, outside the card render path.
+    const indexed = timelineIndex !== null;
+    if (!indexed) startTransition(() => setPendingNextMonth(pending));
+    const buttons = [...monthSections.current.values()].flatMap(section => [...section.querySelectorAll<HTMLButtonElement>('header button')]);
+    const disabled = buttons.map(button => button.disabled);
+    buttons.forEach(button => { button.disabled = true; });
+    const sourceButton = monthSections.current.get(key)?.querySelector<HTMLButtonElement>('header button');
+    sourceButton?.setAttribute('aria-busy', 'true');
+    const cancel = () => { stopMonthScroll(); setPendingNextMonth(null); };
+    const onKey = (event: KeyboardEvent) => { if (['Escape', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) cancel(); };
+    window.addEventListener('wheel', cancel, { passive: true });
+    window.addEventListener('pointerdown', cancel, { passive: true });
+    window.addEventListener('keydown', onKey);
+    const root = document.scrollingElement as HTMLElement | null;
+    const releaseAnchor = lockScrollAnchor();
+    let frame = 0, active = true, last = performance.now(), velocity = 0;
+    const cleanup = () => {
+      if (!active) return;
+      active = false; cancelAnimationFrame(frame);
+      releaseAnchor();
+      buttons.forEach((button, index) => { button.disabled = disabled[index]; });
+      sourceButton?.setAttribute('aria-busy', 'false');
+      window.removeEventListener('wheel', cancel); window.removeEventListener('pointerdown', cancel); window.removeEventListener('keydown', onKey);
+      if (monthScrollCleanup.current === cleanup) monthScrollCleanup.current = null;
+    };
+    const finish = (target?: HTMLElement) => {
+      cleanup();
+      if (pendingMonthRef.current !== pending) return;
+      pendingMonthRef.current = null;
+      if (!indexed) setPendingNextMonth(current => current === pending ? null : current);
+      flushMonthUpdates();
+      target?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+    };
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const step = (now: number) => {
+      if (!active || pendingMonthRef.current !== pending) return;
+      const dt = Math.min(.032, Math.max(.001, (now - last) / 1000)); last = now;
+      const current = renderedGroupsRef.current;
+      const index = current.findIndex(group => group.key === key);
+      if (index < 0) { finish(); return; }
+      const next = current.slice(index + 1).find(group => /^\d{4}-\d{2}$/.test(group.key));
+      const target = next ? monthSections.current.get(next.key) : loadMoreSentinel.current;
+      if (!target) { frame = requestAnimationFrame(step); return; }
+      const margin = Number.parseFloat(getComputedStyle(target).scrollMarginTop) || 0;
+      const maximum = Math.max(0, (root?.scrollHeight || document.documentElement.scrollHeight) - innerHeight);
+      const destination = Math.min(maximum, Math.max(0, scrollY + target.getBoundingClientRect().top - margin));
+      const distance = destination - scrollY;
+      if (next && (Math.abs(distance) < 1.5 || reduced)) { window.scrollTo({ top: destination, behavior: 'instant' }); finish(target); return; }
+      if (reduced) { window.scrollTo({ top: destination, behavior: 'instant' }); }
+      else {
+        if (distance * velocity < 0) velocity = 0;
+        // A soft arrival curve starts braking early and tapers continuously.
+        const desired = Math.sign(distance) * 8000 * Math.tanh(Math.abs(distance) / 1200);
+        velocity += Math.max(-24000 * dt, Math.min(24000 * dt, desired - velocity));
+        // Make progress at fractional-pixel scroll positions instead of a long tail.
+        const movement = Math.sign(distance) * Math.min(Math.abs(distance), Math.max(1, Math.abs(velocity * dt)));
+        window.scrollTo({ top: scrollY + movement, behavior: 'instant' });
+      }
+      frame = requestAnimationFrame(step);
+    };
+    monthScrollCleanup.current = cleanup;
+    frame = requestAnimationFrame(step);
+    const current = renderedGroupsRef.current;
+    const index = current.findIndex(group => group.key === key);
+    const next = current.slice(index + 1).find(group => /^\d{4}-\d{2}$/.test(group.key));
+    if (indexed && next) void loadTimelineMonth(next.key);
+  }, [stopMonthScroll, lockScrollAnchor, timelineIndex, loadTimelineMonth, flushMonthUpdates]);
+  useEffect(() => { if (pendingMonthRef.current && pendingMonthRef.current.filters !== timelineFilterKey) stopMonthScroll(); }, [timelineFilterKey, stopMonthScroll]);
+  useEffect(() => () => { deferredMonthUpdates.current.clear(); stopMonthScroll(); layoutAnchorRelease.current?.(); }, [stopMonthScroll]);
+  useEffect(() => {
+    const pending = pendingNextMonth;
+    if (!pending) return;
+    const cancel = () => {
+      if (pendingMonthRef.current !== pending) return;
+      stopMonthScroll();
+      setPendingNextMonth(null);
+    };
+    if (groupMode !== 'date' || pending.filters !== timelineFilterKey) { cancel(); return; }
+    const index = renderedGroups.findIndex(group => group.key === pending.key);
+    if (index < 0) { cancel(); return; }
+    const next = renderedGroups.slice(index + 1).find(group => /^\d{4}-\d{2}$/.test(group.key));
+    if (next) { if (timelineIndex !== null) void loadTimelineMonth(next.key); return; }
+    if (nextCursor === null) { cancel(); return; }
+    if (refreshingLibrary || activeLibraryReads.current || activeLibraryWrites.current) return;
+    const cursor = nextCursor;
+    void refreshLibrary(cursor).then(result => {
+      // A failed, superseded or non-advancing page must not create a retry loop.
+      if (!result || result.nextCursor === cursor) cancel();
+    });
+  }, [pendingNextMonth, timelineFilterKey, renderedGroups, timelineIndex, nextCursor, refreshingLibrary, stopMonthScroll, loadTimelineMonth]);
   useEffect(() => {
     const sentinel = loadMoreSentinel.current;
-    if (!sentinel || !hasMoreItems) return;
+    if (!sentinel || !hasMoreItems || pendingNextMonth || refreshingLibrary || error || (groupMode === 'date' && timelineIndex !== null)) return;
     const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting) && nextCursor !== null) void refreshLibrary(nextCursor);
+      if (entries.some((entry) => entry.isIntersecting) && nextCursor !== null && !pendingMonthRef.current && !activeLibraryReads.current && !activeLibraryWrites.current) void refreshLibrary(nextCursor);
     }, { rootMargin: '600px 0px' });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [hasMoreItems, nextCursor]);
+  }, [hasMoreItems, nextCursor, pendingNextMonth, refreshingLibrary, error, groupMode, groups, timelineIndex]);
+  const skeletonCards = hasMoreItems ? <Fragment>
+    <div ref={loadMoreSentinel} className={timelineStyles.skeletonAnchor} data-error={Boolean(error) || undefined} role={error ? 'alert' : 'status'}>
+      {error ? <p>More videos couldn’t load. <button type="button" disabled={refreshingLibrary} onClick={() => { if (nextCursor !== null) void refreshLibrary(nextCursor); }}>Retry</button></p> : <span className="sr-only">{refreshingLibrary ? 'Loading more videos…' : 'More videos load as you scroll.'}</span>}
+    </div>
+    {Array.from({ length: 12 }, (_, index) => <div className={`mux-library-flow-cell ${timelineStyles.skeletonCell}`} data-skeleton="true" key={`skeleton-${index}`} aria-hidden="true"><span className={timelineStyles.skeletonThumb} /><span className={timelineStyles.skeletonCopy}><i /><b /><b /></span></div>)}
+  </Fragment> : null;
   const selectedAssets = selectedIds.map((id) => assetsById.get(id)).filter((asset): asset is MatchedMuxLibraryAsset => Boolean(asset));
   const selectionSources = selectedIds.map((id) => projectByAssetId.get(id)?.collectionIds ?? []);
   const singleSourceCollection = selectedIds.length && selectionSources.every((ids) => ids.length === 1 && ids[0] === selectionSources[0][0]) ? collections.find((c) => c.id === selectionSources[0][0]) : undefined;
@@ -1816,30 +1982,31 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       <div className="mux-library-actions"><MuxThemeToggle /><button className={`mux-selection-toggle${selectionMode ? ' active' : ''}`} onClick={() => selectionMode ? exitSelectionMode() : setSelectionMode(true)}>{selectionMode ? 'Cancel selection' : 'Select videos'}</button></div>
     </div>
     <p className="mux-library-result-count"><strong>{resultTotal.toLocaleString()}</strong> of {statusCounts.all.toLocaleString()} assets</p>
-    <DndContext sensors={libraryDndSensors} collisionDetection={pointerWithin} autoScroll={false} onDragStart={(event) => { const data = event.active.data.current; const assetId = String(data?.previewAssetId || ''); if (assetId) { beginLibraryDragPosition(event); setActiveLibraryDrag({ assetId, label: String(data?.dragLabel || '') }); } }} onDragMove={updateLibraryDragPosition} onDragCancel={() => setActiveLibraryDrag(null)} onDragEnd={handleLibraryDragEnd}>{selectionMode && <SelectionDrawer assets={selectedAssets} remove={(id) => setSelectedIds((ids) => ids.filter((item) => item !== id))} close={exitSelectionMode} actions={selectionActions} />}{!statusCounts.all ? <p className="admin-empty">No Mux assets were found in this environment.</p> : !matches.length ? <p className="admin-empty">No videos match those filters.</p> : <div className="mux-library-grid mux-library-flow">{groups.map((group) => group.items.map((item, index) => {
+    <DndContext sensors={libraryDndSensors} collisionDetection={pointerWithin} autoScroll={false} onDragStart={(event) => { const data = event.active.data.current; const assetId = String(data?.previewAssetId || ''); if (assetId) { beginLibraryDragPosition(event); setActiveLibraryDrag({ assetId, label: String(data?.dragLabel || '') }); } }} onDragMove={updateLibraryDragPosition} onDragCancel={() => setActiveLibraryDrag(null)} onDragEnd={handleLibraryDragEnd}>{selectionMode && <SelectionDrawer assets={selectedAssets} remove={(id) => setSelectedIds((ids) => ids.filter((item) => item !== id))} close={exitSelectionMode} actions={selectionActions} />}{!statusCounts.all ? <p className="admin-empty">No Mux assets were found in this environment.</p> : !matches.length ? <p className="admin-empty">No videos match those filters.</p> : <div className={`mux-library-grid mux-library-flow${groupMode === 'date' ? ` ${timelineStyles.timeline}${compactPreviews ? ` ${timelineStyles.pwa}` : ''}` : ''}`}>{renderedGroups.map((group, groupIndex) => { const items = group.items.map((item, index) => {
+      if (item.kind === 'skeleton') return <div className={`mux-library-flow-cell ${timelineStyles.skeletonCell}`} data-skeleton="true" data-kind={item.cardKind} data-timeline-slot={item.key} style={{ height: slotHeights.current.get(`${item.key}:${viewportWidth}`) }} key={item.key} aria-hidden="true"><span className={timelineStyles.skeletonThumb} /><span className={timelineStyles.skeletonCopy}><i /><b /><b /></span></div>;
       const asset = item.kind === 'asset' ? item.asset : item.representative;
-      const marker = index === 0 && <div className="mux-library-time-marker"><span>{groupMode === 'date' ? <><strong>{group.title}</strong><small>{group.eyebrow}</small></> : <strong>{group.title}</strong>}</span><i aria-hidden="true" /></div>;
+      const marker = groupMode !== 'date' && index === 0 && <div className="mux-library-time-marker"><span><strong>{group.title}</strong></span><i aria-hidden="true" /></div>;
 
       if (item.kind === 'collection') {
         const publicHref = `${publicPageBase}/collection/${item.collection.slug}`;
         const previews = [item.representative, ...item.assets.filter((preview) => preview.id !== item.representative.id)].slice(0, 3);
         const actionKey = `collection-${item.collection.id}`;
-        if (selectionMode) return <div className="mux-library-flow-cell mux-library-collection-cell" key={`collection-${item.collection.id}`}>
+        if (selectionMode) return <div className="mux-library-flow-cell mux-library-collection-cell" data-timeline-slot={muxDisplayItemKey(item)} key={`collection-${item.collection.id}`}>
           {marker}
           <MuxLibraryDndCard className="mux-collection-card" dropTarget={{ kind: 'collection', id: item.collection.id }}>
             <button className="mux-library-thumb mux-selectable-thumb mux-collection-stack mux-group-select-thumb" type="button" onClick={() => setSelectingCollectionId(item.collection.id)} aria-label={`Select videos from ${item.collection.name}`}>
-              {previews.map((preview, previewIndex) => <span className={`mux-collection-stack-frame ${previewIndex === 0 ? 'front' : previewIndex === 1 ? 'middle' : 'back'}`} key={preview.id}>{preview.thumbnailUrl ? <img src={preview.thumbnailUrl} alt="" /> : <span>Preview unavailable</span>}</span>)}
+              {previews.map((preview, previewIndex) => <span className={`mux-collection-stack-frame ${previewIndex === 0 ? 'front' : previewIndex === 1 ? 'middle' : 'back'}`} key={preview.id}>{preview.thumbnailUrl ? <LazyLibraryImage key={preview.thumbnailUrl} source={preview.thumbnailUrl} /> : <span>Preview unavailable</span>}</span>)}
               <span className="mux-group-selected-count">{item.assets.filter((asset) => selectedIds.includes(asset.id)).length} of {item.assets.length} selected</span><i>{item.assets.some((asset) => selectedIds.includes(asset.id)) ? <UiIcon name="check" /> : <UiIcon name="plus" />}</i>
             </button>
             <div className="mux-library-card-copy mux-collection-card-copy"><div className="mux-collection-card-meta"><p>Collection · {item.assets.length} videos</p><MuxDeckBadge assets={item.assets} onAdd={() => openDeckGroupPicker(item)} /></div><h2>{item.collection.name}</h2></div>
           </MuxLibraryDndCard>
         </div>;
-        return <div className={`mux-library-flow-cell mux-library-collection-cell${hoveredQuickActionsCard === actionKey ? ' quick-actions-hovered' : ''}${openMobileActions === actionKey ? ' quick-actions-open' : ''}`} key={`collection-${item.collection.id}`} onMouseEnter={() => setHoveredQuickActionsCard(actionKey)} onMouseLeave={() => setHoveredQuickActionsCard((current) => current === actionKey ? '' : current)}>
+        return <div className={`mux-library-flow-cell mux-library-collection-cell${hoveredQuickActionsCard === actionKey ? ' quick-actions-hovered' : ''}${openMobileActions === actionKey ? ' quick-actions-open' : ''}`} data-timeline-slot={muxDisplayItemKey(item)} key={`collection-${item.collection.id}`} onMouseEnter={() => setHoveredQuickActionsCard(actionKey)} onMouseLeave={() => setHoveredQuickActionsCard((current) => current === actionKey ? '' : current)}>
           {marker}
           <MuxLibraryDndCard className="mux-collection-card" draggableAssets={selectionMode ? undefined : item.assets} dragLabel={item.collection.name} dragEnabled={!mobileViewport} dropTarget={{ kind: 'collection', id: item.collection.id }}>
             <div className={`mux-library-thumb mux-library-thumb-with-actions mux-collection-stack${openMobileActions === actionKey ? ' mobile-actions-open' : ''}`}>
               <a className="mux-library-thumb-primary mux-collection-stack-primary" href={`/admin/mux/${item.representative.id}?collection=${encodeURIComponent(item.collection.id)}`} aria-label={`Manage ${item.collection.name}`}>
-                {previews.map((preview, previewIndex) => <span className={`mux-collection-stack-frame ${previewIndex === 0 ? 'front' : previewIndex === 1 ? 'middle' : 'back'}`} key={preview.id}>{preview.thumbnailUrl ? <img src={preview.thumbnailUrl} alt="" /> : <span>Preview unavailable</span>}</span>)}
+                {previews.map((preview, previewIndex) => <span className={`mux-collection-stack-frame ${previewIndex === 0 ? 'front' : previewIndex === 1 ? 'middle' : 'back'}`} key={preview.id}>{preview.thumbnailUrl ? <LazyLibraryImage key={preview.thumbnailUrl} source={preview.thumbnailUrl} /> : <span>Preview unavailable</span>}</span>)}
                 <b>{item.assets.length} videos</b>
               </a>
               <MobileActionsToggle title={item.collection.name} expanded={openMobileActions === actionKey} onClick={() => setOpenMobileActions((current) => current === actionKey ? '' : actionKey)} />
@@ -1856,7 +2023,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
         const allHidden = item.assets.every((asset) => asset.libraryStatus === 'hidden');
         const sharedTags = item.assets[0]?.localTags ?? [];
         const actionKey = `project-${item.project.id}`;
-        return <div className={`mux-library-flow-cell${hoveredQuickActionsCard === actionKey ? ' quick-actions-hovered' : ''}${openMobileActions === actionKey ? ' quick-actions-open' : ''}`} key={`project-${item.project.id}`} onMouseEnter={() => setHoveredQuickActionsCard(actionKey)} onMouseLeave={() => setHoveredQuickActionsCard((current) => current === actionKey ? '' : current)}>
+        return <div className={`mux-library-flow-cell${hoveredQuickActionsCard === actionKey ? ' quick-actions-hovered' : ''}${openMobileActions === actionKey ? ' quick-actions-open' : ''}`} data-timeline-slot={muxDisplayItemKey(item)} key={`project-${item.project.id}`} onMouseEnter={() => setHoveredQuickActionsCard(actionKey)} onMouseLeave={() => setHoveredQuickActionsCard((current) => current === actionKey ? '' : current)}>
           {marker}
           <MuxLibraryDndCard draggableAssets={selectionMode ? undefined : item.assets} dragLabel={item.project.title} dragEnabled={!mobileViewport} dropTarget={{ kind: 'project', id: item.project.id }}>
             <div className={`mux-library-thumb mux-library-thumb-with-actions${openMobileActions === actionKey ? ' mobile-actions-open' : ''}`}>
@@ -1879,14 +2046,31 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       }
 
       const actionKey = `asset-${asset.id}`;
-      return <div className={`mux-library-flow-cell${showHiddenMatches && asset.libraryStatus === 'hidden' ? ' mux-library-hidden-match' : ''}${selectedIds.includes(asset.id) ? ' selected' : ''}${hoveredQuickActionsCard === actionKey ? ' quick-actions-hovered' : ''}${openMobileActions === actionKey ? ' quick-actions-open' : ''}`} key={asset.id} onMouseEnter={() => setHoveredQuickActionsCard(actionKey)} onMouseLeave={() => setHoveredQuickActionsCard((current) => current === actionKey ? '' : current)}>
+      return <div className={`mux-library-flow-cell${showHiddenMatches && asset.libraryStatus === 'hidden' ? ' mux-library-hidden-match' : ''}${selectedIds.includes(asset.id) ? ' selected' : ''}${hoveredQuickActionsCard === actionKey ? ' quick-actions-hovered' : ''}${openMobileActions === actionKey ? ' quick-actions-open' : ''}`} data-timeline-slot={muxDisplayItemKey(item)} key={asset.id} onMouseEnter={() => setHoveredQuickActionsCard(actionKey)} onMouseLeave={() => setHoveredQuickActionsCard((current) => current === actionKey ? '' : current)}>
           {marker}
           <MuxLibraryDndCard draggableAssets={selectionMode ? undefined : [asset]} dragEnabled={!mobileViewport} dropTarget={{ kind: 'asset', id: asset.id }}>
           {selectionMode ? <button className="mux-library-thumb mux-selectable-thumb" type="button" onClick={() => toggleAsset(asset)} aria-pressed={selectedIds.includes(asset.id)} aria-label={`${selectedIds.includes(asset.id) ? 'Deselect' : 'Select'} ${asset.title}`}>{asset.thumbnailUrl && !isProcessingAsset(asset) ? <LibraryThumbnail asset={asset} /> : <ThumbnailFallback />}<ProcessingOverlay asset={asset} /><b>{duration(asset.duration)}</b><i>{selectedIds.includes(asset.id) ? <UiIcon name="check" /> : <UiIcon name="plus" />}</i></button> : <div className={`mux-library-thumb mux-library-thumb-with-actions${openMobileActions === actionKey ? ' mobile-actions-open' : ''}`}><a className="mux-library-thumb-primary" href={`/admin/mux/${asset.id}`} aria-label={`Manage ${asset.title}`}>{asset.thumbnailUrl && !isProcessingAsset(asset) ? <LibraryThumbnail asset={asset} /> : <ThumbnailFallback />}<ProcessingOverlay asset={asset} /><b>{duration(asset.duration)}</b></a><MobileActionsToggle title={asset.title} expanded={openMobileActions === actionKey} onClick={() => setOpenMobileActions((current) => current === actionKey ? '' : actionKey)} /><div className="mux-library-hover-actions" role="group" aria-label={`Actions for ${asset.title}`}><button type="button" disabled={!canPreviewAsset(asset)} title={canPreviewAsset(asset) ? undefined : 'Mux is still preparing this video.'} onClick={() => setPreviewAssetId(asset.id)}><QuickActionLabel icon="view">View</QuickActionLabel></button><button type="button" onClick={() => selectAssetForBulk(asset)}><QuickActionLabel icon="select">Select</QuickActionLabel></button><button type="button" onClick={() => void copyPublicUrl(asset)}><QuickActionLabel icon="copy">{copiedAssetId === asset.id ? 'Copied' : 'Copy URL'}</QuickActionLabel></button><button type="button" disabled={!asset.playbackId || asset.playbackPolicy !== 'public'} onClick={() => void copyPublicUrl(asset, true)}><QuickActionLabel icon="copy">{copiedAssetId === 'unbranded-' + asset.id ? 'Copied' : 'Unbranded URL'}</QuickActionLabel></button><button type="button" disabled={replacingAssetId === asset.id} onClick={() => { setReplaceTargetId(asset.id); replaceInput.current?.click(); }}><QuickActionLabel icon="replace">{replacingAssetId === asset.id ? 'Replacing…' : 'Replace video'}</QuickActionLabel></button><button type="button" onClick={() => void openDeckCardPicker(asset)}><QuickActionLabel icon="manage">Add to Deck</QuickActionLabel></button><a href={publicPath(asset)} target="_blank" rel="noreferrer"><QuickActionLabel icon="public">Public page</QuickActionLabel></a><a href={`/admin/mux/${asset.id}`}><QuickActionLabel icon="manage">Manage</QuickActionLabel></a><button type="button" onClick={() => openClientAssignment([asset])}><QuickActionLabel icon="client">{clientName(asset) === 'Unassigned' ? 'Add client' : 'Change client'}</QuickActionLabel></button><button type="button" onClick={() => { setTagsAssetId(asset.id); setTagsDraft(asset.localTags.join(', ')); }}><QuickActionLabel icon="tags">Tags</QuickActionLabel></button><button type="button" disabled={savingAssetId === asset.id} onClick={() => void changeStatus(asset, asset.libraryStatus === 'published' ? 'unreviewed' : 'published')}><QuickActionLabel icon="publish">{asset.libraryStatus === 'published' ? 'Unpublish' : 'Publish'}</QuickActionLabel></button><button type="button" disabled={savingAssetId === asset.id} onClick={() => void changeStatus(asset, asset.libraryStatus === 'hidden' ? 'unreviewed' : 'hidden')}><QuickActionLabel icon="hide">{asset.libraryStatus === 'hidden' ? 'Unhide' : 'Hide'}</QuickActionLabel></button><button type="button" className="danger" disabled={savingAssetId === asset.id} onClick={() => setDeleteAssetId(asset.id)}><QuickActionLabel icon="delete">Delete</QuickActionLabel></button></div></div>}
           <div className="mux-library-card-copy"><div className="mux-library-card-meta"><span>{clientName(asset)}{hasMuxError(asset) && <em> · Error</em>}</span><div className="mux-library-card-status"><b>{publicationLabel(asset.libraryStatus)}</b><MuxDeckBadge assets={[asset]} onAdd={() => void openDeckCardPicker(asset)} /></div></div>{editingTitleId === asset.id ? <form className="mux-title-edit" onSubmit={(event) => void saveTitle(event, asset)}><input autoFocus value={titleDraft} onChange={(event) => setTitleDraft(event.target.value)} /><button type="submit" disabled={savingAssetId === asset.id}>{savingAssetId === asset.id ? 'Saving…' : 'Save'}</button><button type="button" onClick={() => setEditingTitleId('')}>Cancel</button></form> : <div className="mux-library-title-line"><h2><a href={`/admin/mux/${asset.id}`}>{asset.title}</a></h2><button type="button" className="mux-title-pencil" title="Edit title" aria-label={`Edit title for ${asset.title}`} onClick={() => { setEditingTitleId(asset.id); setTitleDraft(asset.title); }}><UiIcon name="edit" /></button></div>}</div>
           </MuxLibraryDndCard>
         </div>;
-    }))}</div>}<DragOverlay dropAnimation={null}>{activeLibraryDragAsset && <div className="mux-library-drag-overlay"><span>{activeLibraryDragAsset.thumbnailUrl ? <img src={activeLibraryDragAsset.thumbnailUrl} alt="" /> : <ThumbnailFallback />}</span><strong>{activeLibraryDrag?.label || activeLibraryDragAsset.title}</strong></div>}</DragOverlay>{activeLibraryDrag && <div className="mux-drag-scroll-zones" aria-hidden="true"><div className="mux-drag-scroll-zone mux-drag-scroll-zone-up"><b><UiIcon name="up" /></b><span>Scroll up</span></div><div className="mux-drag-scroll-zone mux-drag-scroll-zone-down"><b><UiIcon name="down" /></b><span>Scroll down</span></div></div>}</DndContext>{hasMoreItems && <div ref={loadMoreSentinel} className="mux-library-scroll-sentinel" aria-live="polite">Loading more videos…</div>}
+    });
+      if (groupMode !== 'date') return <Fragment key={group.key}>{items}</Fragment>;
+      const dated = /^\d{4}-\d{2}$/.test(group.key);
+      const nextMonth = renderedGroups.slice(groupIndex + 1).find(next => /^\d{4}-\d{2}$/.test(next.key));
+      const monthName = dated ? new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${group.key}-15T12:00:00Z`)) : group.title;
+      const nextName = nextMonth ? new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${nextMonth.key}-15T12:00:00Z`)) : '';
+      const loading = pendingNextMonth?.key === group.key;
+      const nextLabel = nextMonth ? `Next available month: ${nextName}` : timelineIndex === null && hasMoreItems ? 'Find next available month' : 'Last available month';
+      return <section key={group.key} className={timelineStyles.month} aria-label={`Videos from ${monthName}`} data-month={group.key} ref={element => { if (element) monthSections.current.set(group.key, element); else monthSections.current.delete(group.key); }}>
+        <header className={timelineStyles.marker}>
+          <div className={timelineStyles.label}><div className={timelineStyles.date} data-navigable={dated || undefined}><h2 tabIndex={-1}>{group.title}<small>{group.eyebrow}</small></h2>
+          {dated && <button className={timelineStyles.next} type="button" aria-label={nextLabel} title={nextLabel} aria-busy={loading} disabled={Boolean(pendingNextMonth) || (!nextMonth && !(timelineIndex === null && hasMoreItems))} onClick={() => startMonthNavigation(group.key, timelineFilterKey)}>{loading ? <Refresh aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}</button>}
+          </div><i aria-hidden="true" /></div>
+          {loading && <span className="sr-only" role="status">Moving to the next available month…</span>}
+        </header>
+        <div className={timelineStyles.cards}>{timelineMonthErrors[group.key] && <p className={timelineStyles.monthError} role="alert">This month couldn’t load. <button type="button" onClick={() => void loadTimelineMonth(group.key, true)}>Retry</button></p>}{items}{timelineIndex === null && groupIndex === renderedGroups.length - 1 && skeletonCards}</div>
+      </section>;
+    })}{groupMode !== 'date' && skeletonCards}</div>}<DragOverlay dropAnimation={null}>{activeLibraryDragAsset && <div className="mux-library-drag-overlay"><span>{activeLibraryDragAsset.thumbnailUrl ? <img src={activeLibraryDragAsset.thumbnailUrl} alt="" /> : <ThumbnailFallback />}</span><strong>{activeLibraryDrag?.label || activeLibraryDragAsset.title}</strong></div>}</DragOverlay>{activeLibraryDrag && <div className="mux-drag-scroll-zones" aria-hidden="true"><div className="mux-drag-scroll-zone mux-drag-scroll-zone-up"><b><UiIcon name="up" /></b><span>Scroll up</span></div><div className="mux-drag-scroll-zone mux-drag-scroll-zone-down"><b><UiIcon name="down" /></b><span>Scroll down</span></div></div>}</DndContext>
     {hasFilters && <div className="mux-drive-search">
       <a href={driveSearchUrl} target="_blank" rel="noreferrer">
         Search Google Drive <ExternalLink aria-hidden="true" />
@@ -1946,7 +2130,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     </div></div>}
     {tagsAsset && <div className="mux-bulk-modal" role="dialog" aria-modal="true" onMouseDown={() => !savingAssetId && setTagsAssetId('')}><div onMouseDown={(event) => event.stopPropagation()}><button className="mux-bulk-modal-close" type="button" onClick={() => setTagsAssetId('')} aria-label="Close"><UiIcon name="close" /></button><form className="mux-bulk-simple-form" onSubmit={(event) => void saveTags(event, tagsAsset)}><p>Private tags</p><h3>{tagsAsset.title}</h3><label><span>Comma-separated tags</span><input autoFocus value={tagsDraft} onChange={(event) => setTagsDraft(event.target.value)} /></label>{tagSuggestions(tagsDraft).length > 0 && <div className="mux-tag-suggestions">{tagSuggestions(tagsDraft).map((tag) => <button type="button" key={tag} onClick={() => setTagsDraft((current) => acceptTag(current, tag))}>{tag}</button>)}</div>}<button type="submit" disabled={savingAssetId === tagsAsset.id}>{savingAssetId === tagsAsset.id ? 'Saving…' : 'Save tags'}</button></form></div></div>}
     {tagsProject && <div className="mux-bulk-modal" role="dialog" aria-modal="true" onMouseDown={() => !savingProjectId && setTagsProjectId('')}><div onMouseDown={(event) => event.stopPropagation()}><button className="mux-bulk-modal-close" type="button" onClick={() => setTagsProjectId('')} aria-label="Close"><UiIcon name="close" /></button><form className="mux-bulk-simple-form" onSubmit={(event) => void saveProjectTags(event)}><p>Private tags · shared by all ratios</p><h3>{tagsProject.title}</h3><label><span>Comma-separated tags</span><input autoFocus value={tagsDraft} onChange={(event) => setTagsDraft(event.target.value)} /></label>{tagSuggestions(tagsDraft).length > 0 && <div className="mux-tag-suggestions">{tagSuggestions(tagsDraft).map((tag) => <button type="button" key={tag} onClick={() => setTagsDraft((current) => acceptTag(current, tag))}>{tag}</button>)}</div>}<button type="submit" disabled={savingProjectId === tagsProject.id}>{savingProjectId === tagsProject.id ? 'Saving…' : 'Save tags'}</button></form></div></div>}
-    {managingCollection && <div className="mux-bulk-modal mux-collection-manager-modal" role="dialog" aria-modal="true" onMouseDown={() => !savingCollection && setManagingCollectionId('')}><div onMouseDown={(event) => event.stopPropagation()}><button className="mux-bulk-modal-close" type="button" onClick={() => setManagingCollectionId('')} aria-label="Close"><UiIcon name="close" /></button><CollectionRatioManager key={managingCollection.id} collectionId={managingCollection.id} entries={managingCollectionProjects} videoCount={managingCollectionAssets.length} onDelete={() => { setManagingCollectionId(''); setDeleteCollectionId(managingCollection.id); }} onSaved={refreshLibrary} /><form className="mux-collection-tags-form" onSubmit={(event) => void saveCollectionTags(event)}><label><span>Collection name</span><input value={collectionNameDraft} onChange={(event) => setCollectionNameDraft(event.target.value)} /></label><label><span>Collection tags</span><input value={collectionTagsDraft} onFocus={() => setCollectionTagsFocused(true)} onBlur={() => window.setTimeout(() => setCollectionTagsFocused(false), 150)} onChange={(event) => setCollectionTagsDraft(event.target.value)} /></label><button type="submit" disabled={savingCollection}>{savingCollection ? 'Saving…' : 'Save collection'}</button>{collectionTagsFocused && tagSuggestions(collectionTagsDraft).length > 0 && <div className="mux-tag-suggestions">{tagSuggestions(collectionTagsDraft).map((tag) => <button type="button" key={tag} onMouseDown={(event) => event.preventDefault()} onClick={() => setCollectionTagsDraft((current) => acceptTag(current, tag))}>{tag}</button>)}</div>}</form><div className="mux-collection-manager-list">{managingCollectionProjects.map(({ project, assets: projectAssets }) => {
+    {managingCollection && <div className="mux-bulk-modal mux-collection-manager-modal" role="dialog" aria-modal="true" onMouseDown={() => !savingCollection && setManagingCollectionId('')}><div onMouseDown={(event) => event.stopPropagation()}><button className="mux-bulk-modal-close" type="button" onClick={() => setManagingCollectionId('')} aria-label="Close"><UiIcon name="close" /></button><CollectionRatioManager key={managingCollection.id} collectionId={managingCollection.id} entries={managingCollectionProjects} videoCount={managingCollectionAssets.length} onDelete={() => { setManagingCollectionId(''); setDeleteCollectionId(managingCollection.id); }} onSaved={async () => { await refreshLibrary(); }} /><form className="mux-collection-tags-form" onSubmit={(event) => void saveCollectionTags(event)}><label><span>Collection name</span><input value={collectionNameDraft} onChange={(event) => setCollectionNameDraft(event.target.value)} /></label><label><span>Collection tags</span><input value={collectionTagsDraft} onFocus={() => setCollectionTagsFocused(true)} onBlur={() => window.setTimeout(() => setCollectionTagsFocused(false), 150)} onChange={(event) => setCollectionTagsDraft(event.target.value)} /></label><button type="submit" disabled={savingCollection}>{savingCollection ? 'Saving…' : 'Save collection'}</button>{collectionTagsFocused && tagSuggestions(collectionTagsDraft).length > 0 && <div className="mux-tag-suggestions">{tagSuggestions(collectionTagsDraft).map((tag) => <button type="button" key={tag} onMouseDown={(event) => event.preventDefault()} onClick={() => setCollectionTagsDraft((current) => acceptTag(current, tag))}>{tag}</button>)}</div>}</form><div className="mux-collection-manager-list">{managingCollectionProjects.map(({ project, assets: projectAssets }) => {
       const representative = preferredVideoCover(projectAssets.map(item => item.asset));
       const allPublished = projectAssets.every(({ asset }) => asset.libraryStatus === 'published');
       const allHidden = projectAssets.every(({ asset }) => asset.libraryStatus === 'hidden');

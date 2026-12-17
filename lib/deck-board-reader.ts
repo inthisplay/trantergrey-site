@@ -1,7 +1,7 @@
 const storageKey = 'tg-deck-board-v2';
 
 /** A saved per-tab snapshot is displayed only after an authenticated revalidation. */
-export function createDeckBoardReader<T>() {
+export function createDeckBoardReader<T>(loginDestination = '/admin/production') {
   let etag: string | null = null;
   let board: T | null = null;
   let sequence = 0;
@@ -28,7 +28,7 @@ export function createDeckBoardReader<T>() {
       etag = null;
       board = null;
       try { storage?.removeItem(storageKey); } catch { /* Storage can be disabled. */ }
-      location.replace('/login?next=/admin/production');
+      location.replace(`/login?next=${encodeURIComponent(loginDestination)}`);
       return null;
     }
     // 304 has no JSON body. Reusing the same object also avoids idle rerenders.

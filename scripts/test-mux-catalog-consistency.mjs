@@ -32,7 +32,7 @@ function fixture(t) {
   const env = { MUX_TOKEN_ID: 'fixture', MUX_TOKEN_SECRET: 'fixture', TG_DATA: {
     prepare(sql) {
       let values = [];
-      return { bind(...args) { values = args; return this; },
+      return { bind(...args) { if (args.length > 100) throw new Error('D1 supports at most 100 bound parameters'); values = args; return this; },
         async first() { hook(sql); return db.prepare(sql).get(...values) ?? null; },
         async all() { hook(sql); return { results: db.prepare(sql).all(...values) }; },
         async run() { hook(sql); return db.prepare(sql).run(...values); },
@@ -312,4 +312,70 @@ test('admin video count avoids materializing the ready snapshot and respects del
   await mux.invalidateMuxLibraryCache(f.env);
   assert.equal(await mux.countMuxLibraryAssets(f.env), 0);
   assert.equal(f.calls(), 2, 'invalidated snapshots still use the previous live refresh behavior');
+});
+
+test('timeline index counts displayed collections/groups across every page and hydrates months independently', async t => {
+  const f = fixture(t);
+  f.env.GOOGLE_CLIENT_ID='fixture'; f.env.GOOGLE_CLIENT_SECRET='fixture';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({data:Array.from({length:104},(_,i)=>({id:`film${i}`,status:'ready',created_at:Date.parse(i<2?'2026-12-10T12:00:00Z':i<4?'2026-09-10T12:00:00Z':'2020-01-10T12:00:00Z')/1000,meta:{name:`Film ${i}`},playback_ids:[{id:`play-${i}`,policy:'public'}]}))}));
+  f.db.exec("CREATE TABLE admin_sessions(id TEXT,user_name TEXT,user_email TEXT,expires_at TEXT); INSERT INTO admin_sessions VALUES('fixture','Fixture','fixture@trantergrey.com','9999');");
+  for (const [id,variants,collectionIds] of [['collection-part',['film0','film1'],['collection']],['ratios',['film2','film3'],[]]]) {
+    f.db.prepare('INSERT INTO mux_video_projects VALUES(?,?,?,?,?)').run(id,id,JSON.stringify({id,slug:id,title:id,variants:variants.map((assetId,order)=>({assetId,order})),collectionIds}),'now','now');
+  }
+  f.db.prepare('INSERT INTO mux_video_collections VALUES(?,?,?,?,?)').run('collection','collection',JSON.stringify({id:'collection',slug:'collection',name:'Collection',tags:[]}),'now','now');
+  const tasks=[];
+  const request=async params=> {
+    const response=await route.onRequestGet({env:f.env,request:new Request(`https://fixture.test/api/mux/library?status=visible&${params}`,{headers:{Cookie:'tg_admin=fixture'}}),waitUntil:task=>tasks.push(task)});
+    assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');return response.json();
+  };
+  await library.refreshMuxLibraryCatalog(f.env);
+  const initialQueries=[]; f.hook(sql=>initialQueries.push(sql));
+  const [index, concurrent]=await Promise.all([request('timelineIndex=1&timeZone=UTC'),request('timelineIndex=1&timeZone=UTC')]);
+  assert.deepEqual(concurrent,index);
+  assert.equal(initialQueries.filter(sql=>sql.includes('SELECT b.asset_id, b.value')).length,1,'concurrent reads share one calculation');
+  assert.deepEqual(index.timelineIndex.map(m=>[m.key,m.count]),[['2026-12',1],['2026-09',1],['2020-01',100]]);
+  assert.deepEqual(index.timelineIndex[0].slots,[{key:'collection:collection',kind:'collection'}]);
+  assert.deepEqual(index.timelineIndex[1].slots,[{key:'project:ratios',kind:'project'}]);
+  assert.equal('assets' in index,false,'the index sends no thumbnail/title payloads');
+  assert.equal((await library.readMuxLibraryBrowsePage(f.env,{limit:999})).assets.length,96,'ordinary pagination stays capped');
+  const queries=[];f.hook(sql=>queries.push(sql));
+  const month=await request('timelineMonth=2020-01&timeZone=UTC');
+  assert.equal(month.assets.length,100,'a target month is independently available beyond the first page');
+  assert.equal(month.pageAssetIds.length,100);
+  assert.ok(!queries.some(sql=>sql.includes('SELECT b.asset_id, b.value')),'month reuses the revision-checked snapshot');
+  const collection=await request('timelineMonth=2026-12&timeZone=UTC');
+  assert.deepEqual(collection.assets.map(a=>a.id).sort(),['film0','film1']);
+  await state.patchMuxMetadata(f.env,'film4',{status:'hidden'});
+  const changed=await request('timelineIndex=1&timeZone=UTC');
+  assert.equal(changed.timelineIndex.find(m=>m.key==='2020-01').count,99,'a metadata write invalidates the count cache');
+  const search=await request('timelineIndex=1&timeZone=UTC&query=Film');
+  assert.equal(search.timelineIndex.at(-1).key,'hidden-search-matches');
+  assert.equal(search.timelineIndex.at(-1).count,1);
+  f.db.exec("INSERT INTO mux_asset_deletions VALUES('film5','now')");
+  assert.equal((await request('timelineIndex=1&timeZone=UTC')).timelineIndex.find(m=>m.key==='2020-01').count,98,'deletion invalidates the cache');
+  f.db.prepare('INSERT INTO mux_asset_replacements VALUES(?,?,?,?,?)').run('film6','film7','{}','fixture','now');
+  assert.equal((await request('timelineIndex=1&timeZone=UTC')).timelineIndex.find(m=>m.key==='2020-01').count,97,'replacement ledger changes invalidate even without a catalog trigger');
+  const denied=await route.onRequestGet({env:f.env,request:new Request('https://fixture.test/api/mux/library?timelineIndex=1'),waitUntil(){throw Error('unauthenticated reconciliation');}});
+  assert.equal(denied.status,401,'cache hits remain session protected');
+  for (const params of ['timelineIndex=1&timeZone=Invalid/Zone','timelineMonth=2026-13','timelineMonth=invalid']) {
+    const response=await route.onRequestGet({env:f.env,request:new Request(`https://fixture.test/api/mux/library?${params}`,{headers:{Cookie:'tg_admin=fixture'}}),waitUntil:task=>tasks.push(task)});
+    assert.equal(response.status,400);
+  }
+  await Promise.allSettled(tasks);
+});
+
+test('timeline month boundaries use the supplied local timezone and keep original date-only values literal', async t => {
+  const f=fixture(t);
+  t.mock.method(globalThis,'fetch',async()=>Response.json({data:[{id:'boundary',status:'ready',created_at:Date.parse('2026-12-01T00:30:00Z')/1000,meta:{name:'Boundary'},playback_ids:[{id:'play',policy:'public'}]}]}));
+  f.db.exec("CREATE TABLE admin_sessions(id TEXT,user_name TEXT,user_email TEXT,expires_at TEXT); INSERT INTO admin_sessions VALUES('fixture','Fixture','fixture@trantergrey.com','9999');");
+  const index=async zone=>{
+    const tasks=[];
+    const response=await route.onRequestGet({env:f.env,request:new Request('https://fixture.test/api/mux/library?timelineIndex=1&timeZone='+zone,{headers:{Cookie:'tg_admin=fixture'}}),waitUntil:task=>tasks.push(task)});
+    assert.equal(response.status,200);const data=await response.json();await Promise.allSettled(tasks);return data.timelineIndex;
+  };
+  assert.equal((await index('UTC'))[0].key,'2026-12');
+  assert.equal((await index('America/New_York'))[0].key,'2026-11');
+  f.db.exec("INSERT INTO archive_imports VALUES('boundary','date-only',NULL); INSERT INTO archive_videos VALUES('date-only','Boundary','2019-06-01',NULL,NULL)");
+  await library.invalidateMuxBrowseIndex(f.env);
+  assert.equal((await index('America/Los_Angeles'))[0].key,'2019-06');
 });

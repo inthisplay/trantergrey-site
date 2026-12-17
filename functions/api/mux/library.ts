@@ -6,6 +6,7 @@ import { readMuxDeckPlacements } from '../../_lib/mux-deck-placements';
 import type { MatchedMuxLibraryAsset } from '../../../lib/mux-matching';
 import type { VideoProject } from '../../../lib/video-projects-shared';
 import { videoProjectTitle } from '../../../lib/video-projects-shared';
+import { readMuxTimelineSnapshot } from '../../_lib/mux-library-timeline';
 
 type Context = { request: Request; env: AdminEnvironment; waitUntil(promise: Promise<unknown>): void };
 
@@ -85,6 +86,22 @@ export async function onRequestGet({ request, env, waitUntil }: Context) {
       dateStart: url.searchParams.get('dateStart') || '',
       dateEnd: url.searchParams.get('dateEnd') || '',
     };
+    const timelineIndex = url.searchParams.get('timelineIndex') === '1';
+    const timelineMonth = url.searchParams.get('timelineMonth');
+    if (timelineIndex || timelineMonth !== null) {
+      const timeZone = url.searchParams.get('timeZone') || 'UTC';
+      try { new Intl.DateTimeFormat('en', { timeZone }).format(); }
+      catch { return Response.json({ error: 'Invalid timeline time zone.' }, { status: 400, headers: { 'Cache-Control': 'private, no-store' } }); }
+      if (timelineMonth !== null && !/^(?:\d{4}-(?:0[1-9]|1[0-2])|undated|hidden-search-matches)$/.test(timelineMonth)) return Response.json({ error: 'Invalid timeline month.' }, { status: 400, headers: { 'Cache-Control': 'private, no-store' } });
+      const { months, groups, assets, pageAssetIds, projects, collections } = await readMuxTimelineSnapshot(env, filters, timeZone);
+      if (timelineMonth === null) return Response.json({ timelineIndex: months }, { headers: { 'Cache-Control': 'private, no-store' } });
+      const group = groups.find(group => group.key === timelineMonth);
+      const selected = new Set(group?.items.flatMap(item => item.kind === 'asset' ? [item.asset.id] : item.assets.map(asset => asset.id)) || []);
+      const selectedAssets = assets.filter(asset => selected.has(asset.id)).map(asset => ({ ...asset }));
+      const placements = await readMuxDeckPlacements(env, selectedAssets);
+      selectedAssets.forEach(asset => { asset.deckPlacements = placements.get(asset.id) || []; });
+      return Response.json({ timelineIndex: months, timelineMonth, assets: selectedAssets, pageAssetIds: pageAssetIds.filter(id => selected.has(id)), projects, collections }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     const continuation = !assetId && !collectionId && filters.cursor > 0 && url.searchParams.get('continuation') === '1';
     const [page, store, metadata] = await Promise.all([
       assetId

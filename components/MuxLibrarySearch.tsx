@@ -3,11 +3,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import styles from './MuxLibrarySearch.module.css';
 
-export function MuxLibrarySearch({ value, suggestions, clients, onChange }: {
+export function MuxLibrarySearch({ value, suggestions, clients, onChange, label = 'Search titles or clients', placeholder = 'Search a title or client', itemLabel = 'Title', theme, disabled = false }: {
   value: string;
   suggestions: string[];
   clients: string[];
   onChange: (value: string) => void;
+  label?: string;
+  placeholder?: string;
+  itemLabel?: string;
+  theme?: 'light' | 'dark';
+  disabled?: boolean;
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -33,18 +38,18 @@ export function MuxLibrarySearch({ value, suggestions, clients, onChange }: {
     setActiveValue(null);
   }
 
-  return <div className={`${styles.search} mux-search`} onBlur={event => {
+  return <div className={`${styles.search} mux-search`} data-theme={theme} onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
       setOpen(false);
       setActiveValue(null);
     }
   }}>
-    <label htmlFor={id}><span>Search titles or clients</span></label>
-    <input ref={input} id={id} role="combobox" aria-autocomplete="list" aria-expanded={expanded}
+    <label htmlFor={id}><span>{label}</span></label>
+    <input ref={input} className={styles.input} id={id} role="combobox" aria-autocomplete="list" aria-expanded={expanded}
       aria-controls={expanded ? `${id}-suggestions` : undefined}
       aria-activedescendant={expanded && activeIndex >= 0 ? `${id}-option-${activeIndex}` : undefined}
       autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-      value={value} onFocus={() => setOpen(true)} placeholder="Search a title or client"
+      value={value} disabled={disabled} onFocus={() => setOpen(true)} placeholder={placeholder}
       onChange={event => { onChange(event.target.value); setOpen(true); setActiveValue(null); }}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return;
@@ -68,7 +73,7 @@ export function MuxLibrarySearch({ value, suggestions, clients, onChange }: {
         }
       }} />
     {expanded && <div className={styles.panel}>
-      <div className={styles.caption}>Suggestions<small>Titles &amp; clients</small></div>
+      <div className={styles.caption}>Suggestions<small>{itemLabel === 'Card' ? 'Cards' : 'Titles'} &amp; clients</small></div>
       <div ref={list} id={`${id}-suggestions`} role="listbox" aria-label="Search suggestions" className={styles.list}>
         {matching.map((suggestion, index) => {
           const start = term ? suggestion.toLocaleLowerCase().indexOf(term) : -1;
@@ -77,7 +82,7 @@ export function MuxLibrarySearch({ value, suggestions, clients, onChange }: {
             onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActiveValue(suggestion)}
             onClick={() => choose(suggestion)}>
             <span>{start < 0 ? suggestion : <>{suggestion.slice(0, start)}<mark>{suggestion.slice(start, start + term.length)}</mark>{suggestion.slice(start + term.length)}</>}</span>
-            <small>{clientNames.has(suggestion.toLocaleLowerCase()) ? 'Client' : 'Title'}</small>
+            <small>{clientNames.has(suggestion.toLocaleLowerCase()) ? 'Client' : itemLabel}</small>
           </button>;
         })}
       </div>

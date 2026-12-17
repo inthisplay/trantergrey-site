@@ -160,6 +160,19 @@ test('failed reads retain the validator and sign-out clears cached private data'
   assert.deepEqual(await reader(), { value: 'new session' });
 });
 
+test('expired desktop board sessions return to the website or PWA entry point', async t => {
+  let redirected = '';
+  const previousLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: { replace: url => { redirected = url; } } });
+  t.after(() => { if (previousLocation) Object.defineProperty(globalThis, 'location', previousLocation); else delete globalThis.location; });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({}, { status: 401 }));
+  for (const destination of ['/admin/production', '/app/deck']) {
+    const reader = destination === '/admin/production' ? modules.reader.createDeckBoardReader() : modules.reader.createDeckBoardReader(destination);
+    assert.equal(await reader(), null);
+    assert.equal(new URL(redirected, 'https://fixture.test').searchParams.get('next'), destination);
+  }
+});
+
 test('shared API and MCP move/comment commands invalidate the website board', async t => {
   const f = fixture(t); const before = (await f.read()).headers.get('ETag');
   await modules.commands.moveProductionCard(f.env, 'card', { columnSourceId: 'done', expectedUpdatedAt: '2026-11-30T12:00:00Z' }, 'Fixture');

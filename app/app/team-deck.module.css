@@ -2,8 +2,26 @@
   overflow: hidden;
 }
 
+.railCount { display: none; }
+.column > .cardCanvas { padding: 0; }
+.scrollShadow { display: none; }
+.filters.filters { margin: 0 0 20px; }
+.noResults { color: #6b6265; font: 14px/1.5 var(--sans); }
+.board:focus-visible { outline: 2px solid #98333d; outline-offset: 3px; }
+
+@media (max-width: 980px) {
+  .filters.filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+  .filters > :global(.mux-search) { grid-column: 1 / -1; width: 100%; }
+  .filters :global(.production-board-filter-count) { align-self: center; }
+  .filters :global(.production-board-clear-filters) { justify-self: end; margin: 0; }
+}
+
 .column[open] {
   border-top: 4px solid var(--deck-selected-bg);
+}
+
+.column.column[open] > summary {
+  border-bottom: 0;
 }
 
 .column > summary {
@@ -125,19 +143,64 @@
   .board.board {
     grid-template-columns: none;
     grid-auto-flow: column;
-    grid-auto-columns: minmax(280px, 1fr);
-    align-items: start;
+    grid-auto-columns: minmax(240px, 1fr);
+    height: max(280px, calc(100dvh - 310px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    align-items: stretch;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     padding-bottom: 16px;
   }
 
   .board > .column {
+    position: relative;
     min-width: 0;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .board > .column[open] { display: flex; flex-direction: column; }
+  .board > .column[open]::details-content { display: contents; }
+  .board > .column > summary { flex-shrink: 0; }
+  .board .cardCanvas { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+  .board .scrollShadow { display: block; }
+  .board .scrollShadow[data-visible='true'] { opacity: 1; }
+
+  .board > .column:not([open]) > summary {
+    position: relative;
+    justify-content: flex-start;
+    align-items: center;
+    flex-direction: column;
+    height: 100%;
+    padding: 18px 0;
+    border: 0;
+  }
+
+  .board > .column:not([open]) > summary > h2 {
+    display: block !important;
+    flex: none;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    white-space: nowrap;
+  }
+
+  .board > .column:not([open]) > summary > h2 small,
+  .board > .column:not([open]) :global(.deck-pwa-column-menu),
+  .board > .column:not([open]) > summary::after { display: none; }
+
+  .board > .column:not([open]) .railCount {
+    position: absolute;
+    display: block;
+    right: 0;
+    bottom: 16px;
+    left: 0;
+    text-align: center;
+    font: 500 9px var(--mono);
+    color: inherit;
   }
 
   .board .cardList {
-    max-height: max(240px, calc(100dvh - 310px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
     overscroll-behavior-y: contain;
   }
@@ -253,6 +316,7 @@
   .splitDrag > .column[data-drag-source] { grid-column: 2; grid-row: 1 / -1; animation: dragSourceIn .42s cubic-bezier(.22, 1, .36, 1); }
   .splitDrag > .column[data-drag-source]::details-content { display: contents; }
   .splitDrag > .column[data-drag-source] { display: flex; flex-direction: column; }
+  .splitDrag > .column[data-drag-source] > .cardCanvas { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
   .splitDrag .column > summary { min-height: 60px; padding: 10px; flex-shrink: 0; box-sizing: border-box; }
   .splitDrag .column:not([data-drag-source]) > summary { height: 100%; }
   .splitDrag .column > summary > h2 { font-size: 20px; gap: 6px; overflow-wrap: anywhere; }
