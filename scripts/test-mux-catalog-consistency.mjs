@@ -64,7 +64,7 @@ test('saved metadata and collection/group edits survive an older index publicati
       raced = true;
       f.db.prepare("UPDATE mux_asset_metadata SET title='Newest title' WHERE asset_id='asset'").run();
       f.db.prepare('INSERT INTO mux_video_collections VALUES(?,?,?,?,?)').run('collection','collection',JSON.stringify({id:'collection',name:'New collection',slug:'collection',tags:['new']}),'now','now');
-      f.db.prepare('INSERT INTO mux_video_projects VALUES(?,?,?,?,?)').run('group','group',JSON.stringify({id:'group',slug:'group',title:'New group',variants:[{assetId:'asset'}],collectionIds:['collection']}),'now','now');
+      f.db.prepare('INSERT INTO mux_video_projects VALUES(?,?,?,?,?)').run('group','group',JSON.stringify({id:'group',slug:'group',title:'New group',variants:[{assetId:'asset'},{assetId:'otherRatio'}],collectionIds:['collection']}),'now','now');
     }
   });
   const page = await library.readMuxLibraryBrowsePage(f.env, {});
@@ -74,6 +74,22 @@ test('saved metadata and collection/group edits survive an older index publicati
   assert.equal((await library.readMuxLibraryBrowsePage(f.env, { query: 'New group' })).total, 1);
   assert.equal((await library.readMuxLibraryBrowsePage(f.env, {})).assets[0].title, 'Newest title');
   assert.equal(f.calls(), 1, 'edits and reloads use the local snapshot');
+});
+test('library and API/MCP project reads follow solo asset renames without changing group titles', async t => {
+  const f = fixture(t);
+  f.db.exec(`CREATE TABLE admin_sessions(id TEXT,user_name TEXT,user_email TEXT,expires_at TEXT);
+    INSERT INTO admin_sessions VALUES('session','Tester','test@trantergrey.com','9999');`);
+  f.db.prepare('INSERT INTO mux_video_projects VALUES(?,?,?,?,?)').run('solo','Solo',JSON.stringify({id:'solo',slug:'Solo',title:'Original Drive filename',variants:[{assetId:'asset'}],collectionIds:[]}),'now','now');
+  await state.patchMuxMetadata(f.env,'asset',{title:'Saved campaign title'});
+  assert.equal((await library.readEnrichedMuxLibrary(f.env)).projects[0].title,'Saved campaign title');
+  const response = await route.onRequestGet({env:f.env,request:new Request('https://fixture.test/api/mux/library?id=asset',{headers:{Cookie:'tg_admin=session'}}),waitUntil(){}});
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).projects[0].title,'Saved campaign title');
+  const raw = JSON.parse(f.db.prepare('SELECT value FROM mux_video_projects').get().value);
+  assert.equal(raw.title,'Original Drive filename','reads do not rewrite persisted pages');
+  raw.variants.push({assetId:'otherRatio'});
+  f.db.prepare('UPDATE mux_video_projects SET value=?').run(JSON.stringify(raw));
+  assert.equal((await library.readEnrichedMuxLibrary(f.env)).projects[0].title,'Original Drive filename');
 });
 test('confirmed deletion survives stale Mux listings, concurrent refreshes, and a fresh reader', async t => {
   const f = fixture(t);

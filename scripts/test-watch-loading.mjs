@@ -41,6 +41,24 @@ test('first watch, link preview and collection reads use the ready catalog with 
  assert.equal(f.calls(),0);
  await mux.getMuxLibraryAsset(f.env,'asset');assert.equal(f.calls(),1,'admin reads must remain live');
 });
+test('all solo watch links expose the actual upload timestamp, independent of page creation or renames',async t=>{
+ const f=fixture(t), uploaded='2026-12-17T01:15:00.000Z';
+ f.saveAsset({...f.asset,createdAt:uploaded});f.project.createdAt='2026-12-20T12:00:00.000Z';f.project.legacySlugs=['old-film'];f.saveProject();
+ f.db.prepare('INSERT INTO mux_asset_metadata(asset_id,title) VALUES(?,?)').run('asset','Renamed video');
+ for(const slug of ['film','old-film','asset']) assert.equal((await publicWatchData(f.env,slug)).uploadedAt,uploaded);
+ assert.equal(f.calls(),0,'date reads use the existing snapshot');
+});
+test('ratio groups use the earliest valid public upload date and never expose private variant dates',async t=>{
+ const f=fixture(t);
+ f.saveAsset({...f.asset,createdAt:'2026-12-16T15:00:00Z'});
+ f.saveAsset({...f.asset,id:'tall',createdAt:'2026-12-15T22:00:00Z'});
+ f.saveAsset({...f.asset,id:'private',createdAt:'2026-01-01T00:00:00Z',playbackPolicy:'signed'});
+ f.project.variants=[{assetId:'private'},{assetId:'asset'},{assetId:'tall'}];f.saveProject();
+ assert.equal((await publicWatchData(f.env,'film')).uploadedAt,'2026-12-15T22:00:00.000Z');
+ f.saveAsset({...f.asset,id:'tall',createdAt:'invalid'});f.saveAsset({...f.asset,createdAt:null});
+ assert.equal((await publicWatchData(f.env,'film')).uploadedAt,null,'unknown dates must not be invented');
+ assert.equal(await publicWatchData(f.env,'private'),null);
+});
 test('saved policy and replacement edits are read immediately without caching project responses',async t=>{
  const f=fixture(t);await publicWatchData(f.env,'film');
  f.db.prepare('INSERT INTO mux_asset_metadata(asset_id,downloads_enabled) VALUES(?,?)').run('asset',0);
@@ -62,7 +80,7 @@ test('unbranded project, collection and direct-asset previews use their saved na
  f.db.prepare('INSERT INTO mux_asset_metadata(asset_id,title) VALUES(?,?)').run('asset','Saved asset name');
  assert.equal((await watchPreview(f.env,new URL('https://example.com/watch-u?slug=asset'))).title,'Saved asset name');
  const branded=await watchPreview(f.env,new URL('https://example.com/watch?slug=film'));
- assert.equal(branded.documentTitle,'Client film & review — TranterGrey');assert.equal(branded.siteName,'TranterGrey');
+ assert.equal(branded.documentTitle,'Saved asset name — TranterGrey');assert.equal(branded.siteName,'TranterGrey');
  assert.equal(f.calls(),0);
 });
 test('a private first variant cannot mask public group previews or leak an entirely private collection title',async t=>{

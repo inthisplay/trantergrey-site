@@ -6,6 +6,7 @@ import type { AdminEnvironment } from './admin';
 import { getMuxLibraryAssets, MuxCatalogChanged, muxThumbnailUrl } from './mux';
 import { assignShortVideoUrls, readMuxMetadata, readVideoProjectStore } from './mux-state';
 import type { VideoProject, VideoProjectCollection } from '../../lib/video-projects-shared';
+import { videoProjectTitle } from '../../lib/video-projects-shared';
 import publishedLibrarySeed from '../../lib/published-vimeo-library.json';
 
 const browseIndexLifetimeMs = Number.POSITIVE_INFINITY;
@@ -209,7 +210,7 @@ export async function readEnrichedMuxLibrary(env: AdminEnvironment, options: { f
       historicFolderPath: archived?.folder || source?.folderPath || matched.historicFolderPath,
     } satisfies MatchedMuxLibraryAsset & { thumbnailTime: number; hasCustomThumbnail: boolean; downloadsEnabled: boolean };
   });
-  return { assets, ...store };
+  return { assets, ...store, projects: store.projects.map(project => ({ ...project, title: videoProjectTitle(project, metadata) })) };
 }
 
 /**

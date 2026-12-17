@@ -1,5 +1,27 @@
 # Internal API v1
 
+Public watch data adds nullable `uploadedAt` for the small upload-date line on
+all branded/unbranded video watch pages. It comes from Mux asset creation time,
+or the earliest valid public variant for a ratio group, never project creation
+or update time. The display uses America/New_York. This is presentation metadata;
+the scoped API/MCP already expose asset `createdAt`, so no new tool, permission,
+schema or write operation is needed. Deploy Pages only; existing MCP output is
+unchanged.
+
+Session-only replacement can now absorb an untouched automatically assigned solo
+page for the received upload, keeping its issued URL as an alias of the original
+page. Managed/concurrently edited pages remain protected; source library defaults
+are preserved. This fixes long-encode/catalog races under the existing endpoint
+and retry ledger, without expanding scoped API/MCP grants. See
+[replacement safeguards](mux-library-maintenance.md#snapshot-retention-and-safe-replacement).
+
+Single-video project titles in video detail/workspace reads now follow the saved
+asset title, matching branded/unbranded watch pages and their link previews.
+Ratio groups retain their group title. This corrects existing Drive-import
+renames on read; no data migration, endpoint, scope or write permission changes.
+Library renaming remains session-only; scoped video editing remains a gap.
+See [title resolution and release checks](mux-library-maintenance.md#saved-titles-on-single-video-share-pages).
+
 ## Automatic download MP4s and 180-day retention
 
 New uploads automatically prepare a standard highest-resolution MP4. Tracked

@@ -330,15 +330,16 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   const [replacingProjectId, setReplacingProjectId] = useState('');
   const [replacingAssetId, setReplacingAssetId] = useState('');
   const [replacementProgress, setReplacementProgress] = useState<ReplacementProgress | null>(null);
+  const [pendingReplacement, setPendingReplacement] = useState<{ previousAssetId: string; replacementAssetId: string } | null>(null);
   const [deckSelection, setDeckSelection] = useState<{ key: string; title: string; client: string; videos: UploadDeckVideo[]; group?: MuxDeckGroup } | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
 
   useEffect(() => {
-    if (!uploads.length && !replacementProgress) return;
+    if (!uploads.length && !replacementProgress && !pendingReplacement) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [uploads.length, replacementProgress]);
+  }, [uploads.length, replacementProgress, pendingReplacement]);
 
   useEffect(() => {
     const media = window.matchMedia('(max-width: 760px), (pointer: coarse)');
@@ -608,7 +609,31 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
     }
   }
 
+  async function applyReplacement(previousAssetId: string, replacementAssetId: string) {
+    let payload: { project?: VideoProject; error?: string } | undefined;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      const swap = await libraryFetch('/api/admin/mux-assets/replace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetId: previousAssetId, replacementAssetId }) });
+      payload = await jsonResponse<{ project?: VideoProject; error?: string }>(swap);
+      if (swap.ok && payload.project) break;
+      if (!payload.error?.includes('still processing')) throw new Error(payload.error || 'Could not swap the replacement video.');
+      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+    }
+    if (!payload?.project) throw new Error('Mux is still processing the replacement. Retry applying the received video in a moment.');
+    setPendingReplacement(null);
+    await refreshLibrary();
+    setWorkspaceMessage(`Replacement is live at /watch/${payload.project.slug}. The original is retained for recovery and no longer appears as a separate library entry.`);
+  }
+
+  async function retryReplacement() {
+    if (!pendingReplacement) return;
+    setReplacingAssetId(pendingReplacement.previousAssetId);
+    try { await applyReplacement(pendingReplacement.previousAssetId, pendingReplacement.replacementAssetId); }
+    catch (reason) { setWorkspaceMessage(reason instanceof Error ? reason.message : 'Could not apply the replacement.'); }
+    finally { setReplacingAssetId(''); }
+  }
+
   async function replaceVideo(file: File, previousAssetId: string, batch = { current: 1, total: 1 }) {
+    if (pendingReplacement) { setWorkspaceMessage('Finish applying the received replacement before uploading another one.'); return false; }
     setReplacingAssetId(previousAssetId);
     setReplacementProgress({ fileName: file.name, progress: 0, stage: 'uploading', ...batch });
     setWorkspaceMessage('Uploading replacement to Mux…');
@@ -629,18 +654,9 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
       setReplacementProgress((current) => current ? { ...current, progress: 100, stage: 'processing' } : current);
       setWorkspaceMessage('Replacement uploaded. Waiting for Mux to process it…');
       const replacementAssetId = await waitForMuxAsset(upload.id);
+      setPendingReplacement({ previousAssetId, replacementAssetId });
       setReplacementProgress((current) => current ? { ...current, stage: 'swapping' } : current);
-      let payload: { project?: VideoProject; error?: string } | undefined;
-      for (let attempt = 0; attempt < 30; attempt += 1) {
-        const swap = await libraryFetch('/api/admin/mux-assets/replace', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ assetId: previousAssetId, replacementAssetId }) });
-        payload = await jsonResponse<{ project?: VideoProject; error?: string }>(swap);
-        if (swap.ok && payload.project) break;
-        if (!payload.error?.includes('still processing')) throw new Error(payload.error || 'Could not swap the replacement video.');
-        await new Promise((resolve) => window.setTimeout(resolve, 2000));
-      }
-      if (!payload?.project) throw new Error('Mux is still processing the replacement. Please try again in a moment.');
-      await refreshLibrary();
-      setWorkspaceMessage(`Replacement is live at /watch/${payload.project.slug}. The original is retained for recovery and no longer appears as a separate library entry.`);
+      await applyReplacement(previousAssetId, replacementAssetId);
       return true;
     } catch (reason) {
       setWorkspaceMessage(reason instanceof Error ? reason.message : 'Could not replace this video.');
@@ -1742,6 +1758,7 @@ export function MuxLibraryPanel({ combinedSearch = false, loginDestination = '/a
   return <>
     {error && <div className="admin-empty" role="alert"><p>The library could not refresh. Showing the last loaded videos. {error}</p><button type="button" disabled={refreshingLibrary} onClick={() => void refreshLibrary()}>{refreshingLibrary ? 'Retrying…' : 'Try again'}</button>{errorLogLink}</div>}
     {workspaceMessage && <div className="mux-workspace-message" role="status" aria-live="polite">{workspaceMessage}</div>}
+    {pendingReplacement && !replacementProgress && <div className="mux-replacement-recovery" role="status"><p>The replacement file is already uploaded. Retry applying it to the original page.</p><button type="button" disabled={Boolean(replacingAssetId)} onClick={() => void retryReplacement()}>{replacingAssetId ? 'Applying replacement…' : 'Retry replacement'}</button></div>}
     {replacementProgress && <div className="mux-replacement-progress" role="status" aria-live="polite"><div><span>Replacing{replacementProgress.total > 1 ? ` ${replacementProgress.current} of ${replacementProgress.total}` : ''}</span><strong>{replacementProgress.stage === 'uploading' ? `${replacementProgress.progress}% uploaded` : replacementProgress.stage === 'processing' ? `Upload received · ${processingLabel(replacementProgress.processing)}` : 'Updating video page'}</strong></div><p title={replacementProgress.fileName}>{replacementProgress.fileName}</p><MuxProcessingProgress uploadPercent={replacementProgress.stage === 'uploading' ? replacementProgress.progress : undefined} processing={replacementProgress.processing} /><small>Keep this tab open until the replacement is applied.</small></div>}
     <input ref={replaceInput} className="mux-upload-input" type="file" accept="video/*,.m4v,.mkv" onChange={(event) => { const file = event.target.files?.[0]; if (file && replaceTargetId) void replaceVideo(file, replaceTargetId); }} />
     <input ref={groupReplaceInput} className="mux-upload-input" type="file" accept="video/*,.m4v,.mkv" multiple onChange={(event) => { const project = projects.find((item) => item.id === replaceProjectId); if (!project) return; const projectAssets = project.variants.map((variant) => assetsById.get(variant.assetId)).filter((asset): asset is MatchedMuxLibraryAsset => Boolean(asset)); void replaceProjectVideos(Array.from(event.target.files ?? []), project, projectAssets); }} />

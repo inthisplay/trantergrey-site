@@ -1,7 +1,7 @@
 import type { AdminEnvironment } from './admin';
 import { getMuxWatchAsset, muxThumbnailUrl } from './mux';
 import { readMuxMetadata, readVideoProjectStore } from './mux-state';
-import { preferredVideoCover } from '../../lib/video-projects-shared';
+import { preferredVideoCover, videoProjectTitle } from '../../lib/video-projects-shared';
 
 const logo = '/assets/tg-logo-white-red.png';
 
@@ -29,7 +29,7 @@ export async function watchPreview(env: AdminEnvironment, url: URL) {
   if (!asset) return null;
   const assetId = asset.id;
   const saved = metadata?.[assetId];
-  const title = collection?.name || project?.title || (asset?.playbackPolicy === 'public' ? saved?.title || asset.title : null);
+  const title = collection?.name || (project && videoProjectTitle(project, metadata || {})) || (asset?.playbackPolicy === 'public' ? saved?.title || asset.title : null);
   if (!title) return null;
   const image = asset?.playbackPolicy === 'public' && asset.playbackId
     ? saved?.thumbnailTime != null ? muxThumbnailUrl(asset.playbackId, saved.thumbnailTime) : asset.thumbnailUrl

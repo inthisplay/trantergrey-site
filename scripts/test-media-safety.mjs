@@ -9,13 +9,14 @@ import { build } from 'esbuild';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 const dir=await mkdtemp(join(tmpdir(),'tg-media-safety-'));
 const modules={};
-for(const [name,path] of Object.entries({replace:'functions/_lib/replace-video.ts',route:'functions/api/admin/mux-assets/replace.ts',cleanup:'functions/_lib/catalog-retention.ts',mux:'functions/_lib/mux.ts',attachment:'functions/api/admin/production-board/attachments/[id].ts',upload:'functions/api/admin/production-board/[id]/attachments.ts'})) {
+for(const [name,path] of Object.entries({state:'functions/_lib/mux-state.ts',replace:'functions/_lib/replace-video.ts',route:'functions/api/admin/mux-assets/replace.ts',cleanup:'functions/_lib/catalog-retention.ts',mux:'functions/_lib/mux.ts',attachment:'functions/api/admin/production-board/attachments/[id].ts',upload:'functions/api/admin/production-board/[id]/attachments.ts'})) {
  await build({entryPoints:[path],bundle:true,platform:'node',format:'esm',outfile:join(dir,name+'.mjs')});
  modules[name]=await import(pathToFileURL(join(dir,name+'.mjs')));
 }
 after(()=>rm(dir,{recursive:true,force:true}));
 const migration=await readFile('migrations/0058_media_safety.sql','utf8');
 const consistency=await readFile('migrations/0064_mux_catalog_consistency.sql','utf8');
+const shortUrls=await readFile('migrations/0073_mux_short_url_assignments.sql','utf8');
 function fixture(){
  const db=new DatabaseSync(':memory:');
  db.exec(`PRAGMA foreign_keys=ON;
@@ -26,6 +27,8 @@ function fixture(){
  CREATE TABLE mux_video_projects(id TEXT PRIMARY KEY,slug TEXT UNIQUE,value TEXT,created_at TEXT,updated_at TEXT);
  CREATE TABLE mux_video_collections(value TEXT,updated_at TEXT);
  CREATE TABLE mux_asset_metadata(asset_id TEXT PRIMARY KEY,title TEXT,client TEXT,tags TEXT,status TEXT,thumbnail_time REAL,downloads_enabled INTEGER,updated_at TEXT);
+ CREATE TABLE archive_imports(asset_id TEXT,vimeo_id TEXT,upload_id TEXT);
+ CREATE TABLE archive_videos(vimeo_id TEXT,title TEXT,created_at TEXT,client TEXT,folder TEXT);
  CREATE TABLE production_attachments(source_id TEXT,filename TEXT,content_type TEXT,r2_key TEXT,status TEXT);
  `);
  for(const name of ['0017_internal_api_foundation','0018_mux_library_snapshot','0019_mux_library_browse_index'])db.exec(schemas[name]);
@@ -38,6 +41,8 @@ function fixture(){
  db.prepare('INSERT INTO mux_video_projects VALUES(?,?,?,?,?)').run(project.id,project.slug,JSON.stringify(project),'now','now');
  db.exec('CREATE TABLE client_directory(name TEXT PRIMARY KEY)');
  db.exec(consistency);
+ db.exec(shortUrls);
+ db.prepare("UPDATE mux_library_snapshot_state SET refreshed_at=? WHERE id='library'").run(new Date().toISOString());
  let fail=false,race;
  const env={GOOGLE_CLIENT_ID:'fixture',GOOGLE_CLIENT_SECRET:'fixture',MUX_TOKEN_ID:'fixture',MUX_TOKEN_SECRET:'fixture',TG_DATA:{prepare(sql){let values=[];return {bind(...v){values=v;return this},async first(){return db.prepare(sql).get(...values)||null},async all(){return {results:db.prepare(sql).all(...values)}},async run(){return db.prepare(sql).run(...values)},execute(){return db.prepare(sql).all(...values)}}},async batch(stmts){race?.();race=null;db.exec('BEGIN');try{for(let i=0;i<stmts.length;i++){if(fail&&i===4)throw Error('injected');stmts[i].execute()}db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}}}};
  return {db,env,fail:()=>{fail=true},race:fn=>{race=fn}};
@@ -68,6 +73,60 @@ test('same asset is rejected before any external request; database failure and c
  assert.equal(JSON.parse(f.db.prepare('SELECT value FROM mux_video_projects').get().value).variants[0].assetId,'old');
  }finally{f.db.close()}
  const g=fixture();try{g.race(()=>g.db.exec("UPDATE mux_video_projects SET value=json_set(value,'$.title','Concurrent edit')"));await assert.rejects(()=>modules.replace.replaceVideo(g.env,'old','new','fixture'));assert.equal(g.db.prepare('SELECT COUNT(*) n FROM mux_asset_replacements').get().n,0);}finally{g.db.close()}
+});
+function seedAutomaticPage(f,patch={}) {
+ const page={id:'auto-page',slug:'Auto',title:'New filename',client:null,description:null,unbrandedPublicPage:false,variants:[{assetId:'new',label:'16:9',aspectRatio:'16:9',order:0}],collectionIds:[],createdAt:'auto-time',updatedAt:'auto-time',...patch};
+ f.db.prepare('INSERT INTO mux_video_projects VALUES(?,?,?,?,?)').run(page.id,page.slug,JSON.stringify(page),page.createdAt,page.updatedAt);
+ f.db.prepare('INSERT INTO mux_short_url_assignments VALUES(?,?,?,?,?,?)').run(page.id,'new',page.slug,null,'system:mux-catalog','auto-time');
+ return page;
+}
+test('long-processing replacement absorbs its untouched automatic page, retaining both URLs and retry identity',async()=>{
+ const f=fixture();try{
+ const env={...f.env,TG_DATA:{...f.env.TG_DATA,async batch(statements){await f.env.TG_DATA.batch(statements);return statements.map(()=>({meta:{changes:1}}));}}};
+ await modules.state.assignShortVideoUrls(env,[{id:'new',title:'New filename',createdAt:new Date(Date.now()-6*60*1000).toISOString(),status:'ready',playbackId:'newPlay',playbackPolicy:'public',aspectRatio:'16:9'}]);
+ const auto=f.db.prepare("SELECT project_id,slug FROM mux_short_url_assignments WHERE asset_id='new'").get();
+ assert.ok(auto,'actual catalog maintenance created a page after the upload grace period');
+ const result=await modules.replace.replaceVideo(f.env,'old','new','fixture');
+ assert.equal(result.project.slug,'stable-url');assert.deepEqual(result.project.legacySlugs,[auto.slug]);
+ const pages=f.db.prepare('SELECT value FROM mux_video_projects').all().map(r=>JSON.parse(r.value));
+ assert.equal(pages.length,1);assert.equal(pages[0].variants[0].assetId,'new');
+ assert.equal(f.db.prepare('SELECT slug FROM mux_short_url_assignments WHERE project_id=?').get(auto.project_id).slug,auto.slug,'issued slug remains reserved in its audit ledger');
+ assert.equal(f.db.prepare("SELECT status FROM mux_asset_metadata WHERE asset_id='new'").get().status,'published');
+ assert.equal((await modules.replace.replaceVideo(f.env,'old','new','fixture')).replayed,true);
+ }finally{f.db.close()}
+});
+test('replacement keeps legacy library defaults when no explicit metadata overrides were saved',async()=>{
+ const f=fixture();try{
+ const seed=JSON.parse(await readFile('lib/published-vimeo-library.json','utf8')).videos.find(v=>v.libraryStatus==='published'&&v.client);
+ f.db.exec("UPDATE mux_asset_metadata SET title=NULL,client=NULL,tags=NULL,status=NULL WHERE asset_id='old'");
+ f.db.exec("UPDATE mux_video_projects SET value=json_set(value,'$.client',NULL)");
+ f.db.prepare('INSERT INTO mux_library_assets VALUES(?,?,?,?)').run('old','active',JSON.stringify({id:'old',title:seed.title,vimeoId:seed.id,status:'ready',playbackId:'oldPlay',playbackPolicy:'public'}),'now');
+ await modules.replace.replaceVideo(f.env,'old','new','fixture');
+ const saved=f.db.prepare("SELECT title,client,status FROM mux_asset_metadata WHERE asset_id='new'").get();
+ assert.equal(saved.title,seed.customTitle||seed.title);assert.equal(saved.client,seed.client);assert.equal(saved.status,'published');
+ }finally{f.db.close()}
+});
+test('managed pages cannot be absorbed and concurrent auto-page edits roll the swap back',async()=>{
+ for(const patch of [{updatedAt:'edited'},{collectionIds:['set']},{description:'Managed description'},{client:'Assigned client'},{unbrandedPublicPage:true},{variants:[{assetId:'new'},{assetId:'other'}]}]) {
+  const f=fixture();try{seedAutomaticPage(f,patch);await assert.rejects(()=>modules.replace.replaceVideo(f.env,'old','new','fixture'),/managed video page/);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_video_projects').get().n,2);}finally{f.db.close()}
+ }
+ const f=fixture();try{
+ seedAutomaticPage(f);
+ f.race(()=>f.db.exec("UPDATE mux_video_projects SET value=json_set(value,'$.description','Concurrent edit') WHERE id='auto-page'"));
+ await assert.rejects(()=>modules.replace.replaceVideo(f.env,'old','new','fixture'),/swap could not be completed/);
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_video_projects').get().n,2);
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_asset_replacements').get().n,0);
+ assert.equal(JSON.parse(f.db.prepare("SELECT value FROM mux_video_projects WHERE id='page'").get().value).variants[0].assetId,'old');
+ }finally{f.db.close()}
+});
+test('transaction failure restores an absorbed auto page and cannot lose the original link',async()=>{
+ const f=fixture();try{
+ seedAutomaticPage(f);
+ f.db.exec("CREATE TRIGGER fail_swap BEFORE UPDATE ON mux_video_projects WHEN NEW.id='page' BEGIN SELECT RAISE(ABORT,'fixture'); END;");
+ await assert.rejects(()=>modules.replace.replaceVideo(f.env,'old','new','fixture'));
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_video_projects').get().n,2);
+ assert.equal(f.db.prepare('SELECT COUNT(*) n FROM mux_asset_replacements').get().n,0);
+ }finally{f.db.close()}
 });
 test('replacement route rejects anonymous, foreign-origin and oversized requests',async()=>{
  const f=fixture();try{

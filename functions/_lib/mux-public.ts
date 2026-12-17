@@ -2,7 +2,7 @@ import { clientPublicLogo, publicProjectClient } from './client-public-logo';
 import type { AdminEnvironment } from './admin';
 import { getMuxWatchAsset, getMuxLibraryAssets, muxSourceThumbnailUrl, muxThumbnailUrl } from './mux';
 import { readMuxMetadata, readVideoProjectStore } from './mux-state';
-import { ratioLabel } from '../../lib/video-projects-shared';
+import { ratioLabel, videoProjectTitle } from '../../lib/video-projects-shared';
 
 export type PublicVariant = { status: string; processing?: import('../../lib/mux-upload-status').ProcessingProgress | null; assetId: string; label: string; aspectRatio: string | null; playbackId: string; thumbnailUrl: string | null; duration: number; downloadsEnabled: boolean; maxResolution: string | null };
 
@@ -10,6 +10,11 @@ function publicVariant(asset: Awaited<ReturnType<typeof getMuxWatchAsset>>, labe
   if (!asset.playbackId || asset.playbackPolicy !== 'public') return null;
   const saved = metadata[asset.id];
   return { status: asset.status, processing: asset.processing, assetId: asset.id, label, aspectRatio: asset.aspectRatio, playbackId: asset.playbackId, thumbnailUrl: saved?.thumbnailTime === null || saved?.thumbnailTime === undefined ? asset.thumbnailUrl : muxThumbnailUrl(asset.playbackId, saved.thumbnailTime), duration: asset.duration, downloadsEnabled: saved?.downloadsEnabled !== false, maxResolution: asset.maxResolution };
+}
+
+function uploadedAt(assets: Array<Awaited<ReturnType<typeof getMuxWatchAsset>> | null>) {
+  const dates = assets.flatMap(asset => asset?.playbackPolicy === 'public' && asset.createdAt && Number.isFinite(Date.parse(asset.createdAt)) ? [Date.parse(asset.createdAt)] : []);
+  return dates.length ? new Date(Math.min(...dates)).toISOString() : null;
 }
 
 export async function publicWatchData(env: AdminEnvironment, slug: string) {
@@ -24,7 +29,7 @@ export async function publicWatchData(env: AdminEnvironment, slug: string) {
     const client = await publicProjectClient(env, project).catch(() => project.client);
     const unbrandedPublicPage = variants.length > 0 || project.unbrandedPublicPage === true;
     const logoKey = await clientPublicLogo(env, {...project, client, unbrandedPublicPage}).catch(() => null);
-    return { shareSlug, pending: assets.some(asset => asset?.status === 'preparing'), clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(project.slug)}/logo` : null, title: project.title, client, description: project.description, unbrandedPublicPage, variants, collections: store.collections.filter((collection) => project.collectionIds.includes(collection.id)) };
+    return { shareSlug, uploadedAt: uploadedAt(assets), pending: assets.some(asset => asset?.status === 'preparing'), clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(project.slug)}/logo` : null, title: videoProjectTitle(project, metadata), client, description: project.description, unbrandedPublicPage, variants, collections: store.collections.filter((collection) => project.collectionIds.includes(collection.id)) };
   }
   if (!/^[A-Za-z0-9]+$/.test(slug)) return null;
   const asset = await getMuxWatchAsset(env, slug).catch(() => null); if (!asset) return null;
@@ -32,7 +37,7 @@ export async function publicWatchData(env: AdminEnvironment, slug: string) {
   if (asset.playbackPolicy !== 'public') return null;
   const client = await publicProjectClient(env, { client: saved?.client || null, variants: [{assetId:asset.id}] }).catch(() => saved?.client || null);
   const logoKey = variant ? await clientPublicLogo(env, { client, unbrandedPublicPage: true }).catch(() => null) : null;
-  return { shareSlug, pending: asset.status === 'preparing', clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(asset.id)}/logo` : null, title: saved?.title || asset.title, client: client || '', description: '', unbrandedPublicPage: Boolean(variant), variants: variant ? [variant] : [], collections: [] };
+  return { shareSlug, uploadedAt: uploadedAt([asset]), pending: asset.status === 'preparing', clientLogoUrl: logoKey ? `/api/watch/${encodeURIComponent(asset.id)}/logo` : null, title: saved?.title || asset.title, client: client || '', description: '', unbrandedPublicPage: Boolean(variant), variants: variant ? [variant] : [], collections: [] };
 }
 
 export async function publicCollectionData(env: AdminEnvironment, slug: string) {
@@ -58,7 +63,7 @@ export async function publicCollectionData(env: AdminEnvironment, slug: string) 
     });
     const cover = covers.find((asset) => ratioLabel(asset.aspectRatio) === '16:9') ?? covers[0];
     const client = await publicProjectClient(env, { ...project, variants }).catch(() => project.client);
-    return [{ ...project, client, variants, thumbnailUrl: cover?.thumbnailUrl ?? null, thumbnailAspectRatio: cover?.aspectRatio ?? null }];
+    return [{ ...project, title: videoProjectTitle(project, metadata), client, variants, thumbnailUrl: cover?.thumbnailUrl ?? null, thumbnailAspectRatio: cover?.aspectRatio ?? null }];
   }))).flat();
   const clients = cards.map(project => project.client?.trim() || null);
   const uniqueClients = new Set(clients.map(client => client?.toLowerCase()));
@@ -77,6 +82,6 @@ export async function publicShowcaseData(env: AdminEnvironment, ids: string[]) {
     if (!asset?.playbackId || asset.playbackPolicy !== 'public') return [];
     const saved = metadata[asset.id];
     const thumbnailUrl = muxSourceThumbnailUrl(asset.playbackId!, saved?.thumbnailTime ?? 1);
-    return [{ id, assetId: asset.id, title: project?.title || saved?.title || asset.title, client: project?.client || saved?.client || '', muxPlaybackId: asset.playbackId, thumbnail: thumbnailUrl, duration: asset.duration }];
+    return [{ id, assetId: asset.id, title: (project && videoProjectTitle(project, metadata)) || saved?.title || asset.title, client: project?.client || saved?.client || '', muxPlaybackId: asset.playbackId, thumbnail: thumbnailUrl, duration: asset.duration }];
   });
 }

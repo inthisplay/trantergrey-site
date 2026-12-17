@@ -29,6 +29,11 @@ export type VideoProjectCollection = {
   updatedAt: string;
 };
 
+/** Solo share pages follow the asset's saved title; ratio groups own their title. */
+export function videoProjectTitle(project: VideoProject, metadata: Record<string, { title?: string | null } | undefined>) {
+  return (project.variants.length === 1 && metadata[project.variants[0].assetId]?.title) || project.title;
+}
+
 export function videoProjectSlug(value: string) {
   return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80);
 }

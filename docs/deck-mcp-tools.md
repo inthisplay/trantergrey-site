@@ -1,5 +1,13 @@
 # TranterGrey personal MCP — 43 conversation tools and 4 widget tools
 
+`get_video` project titles and `get_video_workspace` single-video project titles
+now follow the asset's saved library title, matching public/unbranded share pages
+after a Drive import is renamed. Ratio-group titles stay independent. Deploy
+Pages and this Worker; no migration, tool metadata refresh or reconnection is
+needed. Schemas/scopes and read-only grants are unchanged. Library renaming
+remains session-only; API/MCP video editing remains a capability gap. See
+[saved-title resolution](mux-library-maintenance.md#saved-titles-on-single-video-share-pages).
+
 ## Automatic download MP4s and 180-day retention
 
 New uploads automatically prepare a standard highest-resolution MP4. Tracked

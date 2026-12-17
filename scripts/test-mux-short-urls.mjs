@@ -9,11 +9,14 @@ import { build } from 'esbuild';
 
 const dir = await mkdtemp(join(tmpdir(), 'tg-short-urls-'));
 after(() => rm(dir, { recursive: true, force: true }));
-await build({ entryPoints: ['functions/_lib/mux-state.ts', 'functions/api/admin/video-projects/short-urls.ts', 'functions/api/watch/[slug].ts', 'lib/mux-share-url.ts'], bundle: true, platform: 'node', format: 'esm', outdir: dir, outbase: '.' });
+await build({ entryPoints: ['functions/_lib/mux-state.ts', 'functions/_lib/mux-public.ts', 'functions/_lib/watch-preview.ts', 'functions/api/admin/mux-assets/metadata.ts', 'functions/api/admin/video-projects/short-urls.ts', 'functions/api/watch/[slug].ts', 'lib/mux-share-url.ts'], bundle: true, platform: 'node', format: 'esm', outdir: dir, outbase: '.' });
 const load = path => import(pathToFileURL(join(dir, path)));
 const { assignShortVideoUrls } = await load('functions/_lib/mux-state.js');
 const repair = await load('functions/api/admin/video-projects/short-urls.js');
 const watch = await load('functions/api/watch/[slug].js');
+const metadataRoute = await load('functions/api/admin/mux-assets/metadata.js');
+const { publicCollectionData, publicShowcaseData } = await load('functions/_lib/mux-public.js');
+const { watchPreview } = await load('functions/_lib/watch-preview.js');
 const { copyMuxShareUrl, muxShareUrl } = await load('lib/mux-share-url.js');
 const migrations = await Promise.all(['0005_mux_library', '0018_mux_library_snapshot', '0019_mux_library_browse_index', '0058_media_safety', '0064_mux_catalog_consistency', '0073_mux_short_url_assignments'].map(name => readFile(`migrations/${name}.sql`, 'utf8')));
 
@@ -75,6 +78,60 @@ test('private, processing, deleted and replaced videos are never assigned', asyn
   const assets = [f.asset('private',{playbackPolicy:'signed'}), f.asset('processing',{status:'preparing'}), f.asset('deleted'), f.asset('replaced')];
   assert.equal((await assignShortVideoUrls(f.env,assets,{includeRecent:true})).updated,0);
   assert.deepEqual(f.projects(),[]);
+});
+
+test('Manage renames reach existing solo short links, aliases, collections, showcases and both HTML previews', async t => {
+  const f = fixture(t), asset = f.asset();
+  const project = f.seed('drive-page','Ab12',[asset.id],['original-file-name']);
+  project.collectionIds = ['set'];
+  f.db.prepare('UPDATE mux_video_projects SET value=? WHERE id=?').run(JSON.stringify(project),project.id);
+  f.db.prepare('INSERT INTO mux_video_collections VALUES(?,?,?,?,?)').run('set','set',JSON.stringify({id:'set',slug:'set',name:'Collection'}),'now','now');
+  // The provider and the persisted share-page title deliberately retain the old name.
+  t.mock.method(globalThis,'fetch',async url => {
+    const data = {id:asset.id,status:'ready',meta:{title:asset.title},playback_ids:[{id:asset.playbackId,policy:'public'}]};
+    return Response.json({data:String(url).includes('assets?')?[data]:data});
+  });
+  async function assertTitle(title) {
+    for (const slug of ['Ab12','original-file-name',asset.id]) {
+      const response = await watch.onRequestGet({env:f.env,params:{slug}});
+      assert.equal(response.status,200);
+      const {video} = await response.json();
+      assert.equal(video.title,title);
+      assert.equal(video.shareSlug,'Ab12');
+      assert.equal(video.variants[0].assetId,asset.id);
+    }
+    for (const path of ['/watch','/watch-u']) {
+      const preview = await watchPreview(f.env,new URL(`https://fixture.test${path}?slug=Ab12`));
+      assert.equal(preview.title,title);
+      assert.equal(preview.documentTitle,path === '/watch' ? `${title} — TranterGrey` : title);
+    }
+    assert.equal((await publicCollectionData(f.env,'set')).projects[0].title,title);
+    assert.equal((await publicShowcaseData(f.env,['Ab12']))[0].title,title);
+  }
+  // Also repairs titles saved before this release, without rewriting project rows.
+  f.db.prepare('INSERT INTO mux_asset_metadata(asset_id,title,status,updated_at) VALUES(?,?,?,?)').run(asset.id,'Previously saved title','unreviewed','now');
+  await assertTitle('Previously saved title');
+  const response = await metadataRoute.onRequestPost({env:f.env,request:new Request('https://fixture.test/api/admin/mux-assets/metadata',{
+    method:'POST',headers:{Cookie:'tg_admin=session','Content-Type':'application/json'},body:JSON.stringify({assetId:asset.id,title:'New campaign title'}),
+  })});
+  assert.equal(response.status,200);
+  await assertTitle('New campaign title');
+  assert.deepEqual(f.projects(),[project]);
+  assert.equal(f.db.prepare('SELECT status FROM mux_asset_metadata').get().status,'unreviewed');
+});
+
+test('solo pages without a saved title retain their page title; multi-ratio groups keep their own title', async t => {
+  const f = fixture(t);
+  f.seed('solo','Solo',['wide']);
+  f.seed('group','Grp1',['wide','private']);
+  t.mock.method(globalThis,'fetch',async url => {const id=String(url).split('/').at(-1);return Response.json({data:{id,status:'ready',meta:{title:'Provider filename'},playback_ids:[{id:'play'+id,policy:id==='private'?'signed':'public'}]}});});
+  assert.equal((await (await watch.onRequestGet({env:f.env,params:{slug:'Solo'}})).json()).video.title,'Saved title');
+  f.db.prepare('INSERT INTO mux_asset_metadata(asset_id,title,updated_at) VALUES(?,?,?)').run('wide','Individual variant title','now');
+  const group = (await (await watch.onRequestGet({env:f.env,params:{slug:'Grp1'}})).json()).video;
+  assert.equal(group.variants.length,1);
+  assert.equal(group.title,'Saved title','a group with only one public variant still owns its group title');
+  assert.equal((await watchPreview(f.env,new URL('https://fixture.test/watch-u?slug=Grp1'))).title,'Saved title');
+  assert.equal((await watch.onRequestGet({env:f.env,params:{slug:'private'}})).status,404);
 });
 
 test('short links and group ownership survive retries; old named URLs remain aliases', async t => {

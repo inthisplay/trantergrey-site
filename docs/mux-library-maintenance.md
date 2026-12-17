@@ -1,5 +1,26 @@
 # Mux library refresh and webhooks
 
+## Saved titles on single-video share pages
+
+Single-video projects resolve their display title from the asset's saved library
+title, falling back to the project title when there is no override. Drive import
+completion initially copies the source filename into a project; that snapshot
+must not hide a later Manage rename. The shared `videoProjectTitle` resolver is
+used by branded/unbranded watch data, collection entries, showcases, HTML link
+previews, admin library project reads, and scoped API/MCP project reads.
+Multi-variant projects retain their independent group title even when only one
+variant is public. Resolution uses the original variant membership before
+filtering by public playback.
+
+Already-saved renames take effect on the next uncached read without rewriting
+projects, changing URLs, publication, playback policy or player layout. Existing
+watch-response caches and message-app link-preview caches may briefly retain the
+older title. No database migration is needed. Deploy Pages and the MCP Worker;
+tool schemas/scopes are unchanged, so no plugin refresh or reconnection is needed.
+Renaming remains a session-only library-management action; read-only API/MCP
+grants do not gain video-edit permissions. Regression coverage lives in
+`scripts/test-mux-short-urls.mjs` and `scripts/test-mux-catalog-consistency.mjs`.
+
 ## Automatic download MP4s and 180-day retention
 
 New website uploads request one standard `highest` MP4 alongside streaming.
@@ -142,6 +163,23 @@ snapshot. Refresh failures do not delete the previously active generation.
 
 Replacement commits share-page changes, metadata, Deck associations and its retry
 ledger in one D1 transaction. It no longer automatically deletes the old Mux asset.
+Long encodes can outlast catalog maintenance's upload grace period and receive an
+automatic solo page before the swap. Replacement now absorbs only untouched solo
+pages proven by `mux_short_url_assignments` (`system:mux-catalog`, matching
+creation/update/assignment timestamps, no collections, description, client,
+public-style override or aliases). Their issued slugs become aliases of the
+original page and stay reserved in the assignment ledger. Managed or concurrently
+edited pages are preserved and return a conflict. All page deletes, alias updates,
+metadata, association and retry/audit writes commit or roll back together.
+Replacement preserves the source's effective library title/client/tags/status,
+including legacy Vimeo defaults when there is no explicit saved override.
+The library quick-action flow keeps the received replacement ID after a failed
+swap and presents **Retry replacement**, reusing the same upload instead of
+requiring another file transfer. This retry state lasts while the page is open;
+it is not an automatic background replacement or a new persistent write grant.
+Run `node scripts/test-media-safety.mjs` for the long-encode conflict, URL alias,
+legacy metadata, concurrent-edit and rollback regressions. No migration is needed
+beyond existing migration 0073; deploy Pages only for this replacement command.
 The original remains playable under its existing playback policy and continues to
 incur Mux storage charges until explicitly deleted. Old hardcoded comment embeds
 are intentionally retained; share-page URLs point to the revision.

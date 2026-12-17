@@ -1,10 +1,11 @@
 import { recordIntegrationEvent } from '../../_lib/integration-health';
 import { adminResponse, type AdminEnvironment } from '../../_lib/admin';
 import { reconcileMuxLibrary, readEnrichedMuxLibrary, readMuxBrowseAssetsById, readMuxLibraryBrowsePage } from '../../_lib/mux-library';
-import { readVideoProjectStore } from '../../_lib/mux-state';
+import { readMuxMetadata, readVideoProjectStore } from '../../_lib/mux-state';
 import { readMuxDeckPlacements } from '../../_lib/mux-deck-placements';
 import type { MatchedMuxLibraryAsset } from '../../../lib/mux-matching';
 import type { VideoProject } from '../../../lib/video-projects-shared';
+import { videoProjectTitle } from '../../../lib/video-projects-shared';
 
 type Context = { request: Request; env: AdminEnvironment; waitUntil(promise: Promise<unknown>): void };
 
@@ -85,12 +86,14 @@ export async function onRequestGet({ request, env, waitUntil }: Context) {
       dateEnd: url.searchParams.get('dateEnd') || '',
     };
     const continuation = !assetId && !collectionId && filters.cursor > 0 && url.searchParams.get('continuation') === '1';
-    const [page, store] = await Promise.all([
+    const [page, store, metadata] = await Promise.all([
       assetId
         ? readMuxBrowseAssetsById(env, [assetId]).then((assets) => ({ assets, pageAssetIds: assets.map((asset) => asset.id) }))
         : readMuxLibraryBrowsePage(env, filters, { includeFacets: !continuation }),
       readVideoProjectStore(env),
+      readMuxMetadata(env),
     ]);
+    store.projects = store.projects.map(project => ({ ...project, title: videoProjectTitle(project, metadata) }));
     const projectByAssetId = new Map(store.projects.flatMap((project) => project.variants.map((variant) => [variant.assetId, project] as const)));
     const linkedIds = new Set(page.pageAssetIds);
     if (collectionId) {

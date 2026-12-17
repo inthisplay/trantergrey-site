@@ -18,8 +18,12 @@ These rules apply to solo videos, all ratio groups, and collection pages/preview
   top-right of the page, in the shared `WatchHeaderLayout` through
   `WatchHeaderActions`. They are independent of the visible player width and
   must not move when switching ratios. On unbranded pages the action header is
-  positioned outside normal flow: it must add no header row, reserved height or
-  top padding that shifts the centered logo, selector, videos or title. Keep the
+  positioned outside normal flow: it must add no header row or shift the
+  centered client logo. Pages with no usable client logo reserve clearance below
+  the floating buttons: 90px shell top padding on desktop and 84px on phones,
+  preserving a gap before the player/ratio selector. This requested exception
+  moves the logo-less composition down without changing media dimensions.
+  Keep the
   header background transparent and its unused area click-through. The earlier request to constrain buttons
   to the video edges was superseded by this header placement.
 - **Unbranded theme:** Always white, including when the browser/system prefers
@@ -33,6 +37,13 @@ These rules apply to solo videos, all ratio groups, and collection pages/preview
 - **Titles:** Unbranded titles, descriptions and collection links align with the
   measured visible video/composition edges. This alignment changes surrounding
   copy only; never use that narrower width to measure the player canvas.
+  All branded/unbranded video watch pages show a small muted date directly
+  below the title, within the same title block. Use the client eyebrow's DM Mono
+  face, 11px size, .08em letter spacing and uppercase, without an “Uploaded” label.
+  Dates use Mux asset creation time
+  formatted in America/New_York; groups use the earliest valid public variant
+  upload. Missing dates are omitted. This adds copy below the title only, without
+  shifting the title, logo, selector or player or changing fitted media dimensions.
 - **Canvas parity:** Branding and client logos must not introduce different
   player width/height caps. Match the public canvas on the same viewport, while
   retaining the independent compact/modal limits.
