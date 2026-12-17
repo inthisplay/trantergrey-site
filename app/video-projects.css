@@ -257,7 +257,10 @@
 
 .solo-video-title{min-width:0}
 .solo-video-uploaded{
+  position:relative;
   display:block;
+  width:fit-content;
+  max-width:100%;
   margin-top:12px;
   color:#999;
   font:500 11px/1.5 var(--mono);
@@ -265,6 +268,10 @@
   text-transform:uppercase;
 }
 .unbranded-watch-page .solo-video-uploaded{color:#757575}
+.solo-video-date-info{border:0;background:none;padding:0 4px;color:inherit;font:inherit;cursor:help}
+.solo-video-date-info:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.solo-video-date-tooltip{position:absolute;z-index:25;top:calc(100% + 8px);left:0;width:max-content;max-width:min(280px,calc(100vw - 40px));border:1px solid #555;padding:10px 12px;background:#282828;color:#f5f2ed;box-shadow:0 4px 14px rgba(0,0,0,.18);font:400 11px/1.5 var(--mono);letter-spacing:.02em;text-transform:none}
+.unbranded-watch-page .solo-video-date-tooltip{border-color:#d4d4d4;background:#f7f7f7;color:#45494f}
 
 .solo-video-presentation .solo-video-collections{
   margin-bottom:0;

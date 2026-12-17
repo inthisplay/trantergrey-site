@@ -7,6 +7,13 @@ outputs retain their contracts. Deploy Pages and this Worker for the shared
 resolver; no new tool, scope, plugin refresh or reconnection is needed. See
 [date provenance](internal-api.md).
 
+Completed replacements now override the watch-page date with the durable swap
+timestamp. Additive watch fields `replacedAt` and `replacementOriginalDate`
+support an accessible asterisk tooltip with the first retained public version's
+original date. Existing MCP tool outputs, schemas and scopes remain unchanged;
+deploy Pages and this Worker for the shared resolver. No refresh/reconnection or
+migration is needed. See [replacement date rules](internal-api.md).
+
 `get_video` project titles and `get_video_workspace` single-video project titles
 now follow the asset's saved library title, matching public/unbranded share pages
 after a Drive import is renamed. Ratio-group titles stay independent. Deploy
